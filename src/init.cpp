@@ -70,6 +70,7 @@ static const R_CallMethodDef CallEntries[] = {
    CALLDEF(ChangingCovariates, 2),
    CALLDEF(ChangingDyadicCovariates, 2),
    CALLDEF(clearStoredChains, 3),
+   CALLDEF(checkEffectContributions, 7),
    CALLDEF(ConstantCovariates, 2),
    CALLDEF(Constraints, 7),
    CALLDEF(deleteData, 1),
