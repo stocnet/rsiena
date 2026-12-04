@@ -19,6 +19,13 @@
 #include <memory>
 #include <vector>
 #include <cstring>
+#include <cstdint>
+#include <algorithm>
+#include <string>
+#include <system_error>
+#include <atomic>
+#include <mutex>
+#include <thread>
 #include "utils/Profiler.h"
 #include "siena07models.h"
 #include "siena07internals.h"
@@ -121,6 +128,10 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 	{
 		dim += Rf_length(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, i), 0));
 	}
+
+	/* the effects list as plain C++, read once for all periods */
+	vector<StatisticSpec> statisticSpecs;
+	parseStatisticSpecs(EFFECTSLIST, &statisticSpecs);
 
 	/* get the random seed from R into memory */
 	GetRNGstate();
@@ -355,7 +366,7 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 				period);
 			vector<double> statistic(dim);
 			vector<double> score(dim);
-			getStatistics(EFFECTSLIST, &Calculator,
+			computeStatistics(statisticSpecs, &Calculator,
 				period, group, pData, pEpochSimulation.get(),
 				&statistic, &score);  // ABC
 			/* fill up matrices for  return value list */
@@ -483,6 +494,215 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 	SET_VECTOR_ELT(ans, 9, actorStats);
 	UNPROTECT(12);
 	return(ans);
+}
+
+/**
+ * Runs NSIMS independent forward simulations of all periods of all groups,
+ * spread over THREADS threads (the calling thread included).
+ *
+ * This is forwardModel without its options for finite differences, stored
+ * seeds, chains, likelihoods, actor statistics, change contributions and
+ * returned dependent variables, which R must not ask for here.
+ *
+ * Every (simulation, group, period) is one task with its own random stream
+ * (ThreadRandomStream), seeded by a 64-bit number drawn from R's generator
+ * before any thread starts. So the results depend on the R seed only, not on
+ * the number of threads or on which thread runs which task; they differ from
+ * those of forwardModel (other random numbers), within Monte Carlo error.
+ *
+ * Returns a list of NSIMS elements, each list(fra, scores, ntim) with fra and
+ * scores (NULL if !DERIV) dim x totalPeriods matrices as in forwardModel.
+ */
+SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
+	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA)
+{
+	SIENA_PROFILE_SCOPE("C::forwardModelThreaded");
+	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int nGroups = pGroupData->size();
+	int totObservations = totalPeriods(*pGroupData);
+	int nsims = Rf_asInteger(NSIMS);
+	int nThreads = Rf_asInteger(THREADS);
+	int deriv = Rf_asInteger(DERIV);
+	if (nsims < 1 || nsims == NA_INTEGER)
+	{
+		throw std::invalid_argument("forwardModelThreaded: nsims < 1");
+	}
+	if (nThreads < 1 || nThreads == NA_INTEGER)
+	{
+		nThreads = 1;
+	}
+
+	/* model flags as in forwardModel without chains */
+	pModel->needScores(deriv);
+	pModel->needDerivatives(false);
+	pModel->needChain(false);
+	pModel->needChangeContributions(false);
+	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
+	bool conditional = pModel->conditional();
+
+	vector<StatisticSpec> specs;
+	parseStatisticSpecs(EFFECTSLIST, &specs);
+	int dim = specs.size();
+
+	/* the tasks, with seeds from R's generator (on this thread) */
+	struct Task
+	{
+		int sim;
+		int group;
+		int period;
+		int column;
+		std::uint64_t seed;
+	};
+	vector<Task> tasks;
+	GetRNGstate();
+	for (int sim = 0; sim < nsims; sim++)
+	{
+		int column = 0;
+		for (int group = 0; group < nGroups; group++)
+		{
+			int observations = (*pGroupData)[group]->observationCount();
+			for (int period = 0; period < observations - 1; period++)
+			{
+				std::uint64_t hi = (std::uint64_t) (unif_rand() * 4294967296.0);
+				std::uint64_t lo = (std::uint64_t) (unif_rand() * 4294967296.0);
+				Task task = {sim, group, period, column++, (hi << 32) ^ lo};
+				tasks.push_back(task);
+			}
+		}
+	}
+	PutRNGstate();
+
+	/* the return value; workers write into the (disjoint) columns */
+	SEXP ans = PROTECT(Rf_allocVector(VECSXP, nsims));
+	vector<double *> rfra(nsims);
+	vector<double *> rscores(nsims, (double *) 0);
+	vector<double *> rntim(nsims);
+	for (int sim = 0; sim < nsims; sim++)
+	{
+		SEXP one = Rf_allocVector(VECSXP, 3);
+		SET_VECTOR_ELT(ans, sim, one);
+		SEXP fra = Rf_allocMatrix(REALSXP, dim, totObservations);
+		SET_VECTOR_ELT(one, 0, fra);
+		rfra[sim] = REAL(fra);
+		std::fill(rfra[sim], rfra[sim] + (size_t) dim * totObservations, 0.0);
+		if (deriv)
+		{
+			SEXP scores = Rf_allocMatrix(REALSXP, dim, totObservations);
+			SET_VECTOR_ELT(one, 1, scores);
+			rscores[sim] = REAL(scores);
+			std::fill(rscores[sim],
+				rscores[sim] + (size_t) dim * totObservations, 0.0);
+		}
+		SEXP ntim = Rf_allocVector(REALSXP, totObservations);
+		SET_VECTOR_ELT(one, 2, ntim);
+		rntim[sim] = REAL(ntim);
+		std::fill(rntim[sim], rntim[sim] + totObservations, 0.0);
+	}
+
+	std::atomic<size_t> nextTask(0);
+	std::atomic<bool> failed(false);
+	std::mutex errorMutex;
+	string firstError;
+
+	auto worker = [&]()
+	{
+		try
+		{
+			// One simulation object per group, reused for all tasks of this
+			// thread (as forwardModel reuses it for the periods of a group).
+			vector<std::unique_ptr<EpochSimulation> > simulations(nGroups);
+			ThreadRandomStream stream(0);
+			vector<double> statistic(dim);
+			vector<double> score(dim);
+			for (;;)
+			{
+				if (failed.load())
+				{
+					break;
+				}
+				size_t k = nextTask++;
+				if (k >= tasks.size())
+				{
+					break;
+				}
+				const Task & task = tasks[k];
+				Data * pData = (*pGroupData)[task.group];
+				if (!simulations[task.group])
+				{
+					simulations[task.group].reset(
+						new EpochSimulation(pData, pModel));
+				}
+				EpochSimulation * pSimulation =
+					simulations[task.group].get();
+				stream.reseed(task.seed);
+				pSimulation->runEpoch(task.period);
+
+				State state(pSimulation);
+				StatisticCalculator calculator(pData, pModel, &state,
+					task.period);
+				computeStatistics(specs, &calculator, task.period,
+					task.group, pData, pSimulation, &statistic, &score);
+				size_t offset = (size_t) task.column * dim;
+				std::copy(statistic.begin(), statistic.end(),
+					rfra[task.sim] + offset);
+				if (deriv)
+				{
+					std::copy(score.begin(), score.end(),
+						rscores[task.sim] + offset);
+				}
+				if (conditional)
+				{
+					rntim[task.sim][task.column] = pSimulation->time();
+				}
+			}
+		}
+		catch (const std::exception & e)
+		{
+			std::lock_guard<std::mutex> lock(errorMutex);
+			if (!failed.exchange(true))
+			{
+				firstError = e.what();
+			}
+		}
+		catch (...)
+		{
+			std::lock_guard<std::mutex> lock(errorMutex);
+			if (!failed.exchange(true))
+			{
+				firstError = "unknown error in a simulation thread";
+			}
+		}
+	};
+
+	if ((size_t) nThreads > tasks.size())
+	{
+		nThreads = tasks.size();
+	}
+	vector<std::thread> pool;
+	try
+	{
+		for (int i = 1; i < nThreads; i++)
+		{
+			pool.emplace_back(worker);
+		}
+	}
+	catch (const std::system_error &)
+	{
+		// fewer threads than asked for: the ones started (and this one) do it
+	}
+	worker();
+	for (unsigned i = 0; i < pool.size(); i++)
+	{
+		pool[i].join();
+	}
+	if (failed.load())
+	{
+		UNPROTECT(1);
+		throw std::runtime_error(firstError);
+	}
+	UNPROTECT(1);
+	return ans;
 }
 
 /** Does some MH steps for a specified group and period.

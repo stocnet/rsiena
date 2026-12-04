@@ -12,6 +12,10 @@ lib <- normalizePath(args[1], winslash = "/")
 out <- normalizePath(args[2], winslash = "/", mustWork = FALSE)
 only <- if (length(args) >= 3) strsplit(args[3], ",")[[1]] else NULL
 
+## cluster workers (x8, x9) are new R processes: make them load the same
+## RSiena build (they inherit R_LIBS), not the one in the default library
+Sys.setenv(R_LIBS = paste(c(lib, Sys.getenv("R_LIBS")), collapse = ";"))
+.libPaths(c(lib, .libPaths()))
 library(RSiena, lib.loc = lib)
 cat("RSiena loaded from:", find.package("RSiena"), "\n")
 stopifnot(normalizePath(dirname(find.package("RSiena")), winslash = "/") == lib)

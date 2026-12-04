@@ -650,6 +650,17 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		max(1L, as.integer(x$parallelChunkSize))
 	chunkBuffer <- NULL
 	chunkPos <- 0L
+	## Threaded simulations (option RSiena.threads > 1, no cluster): the
+	## independent simulations of phase 1 or 3 are run in batches of
+	## threadBatch by forwardModelThreaded and consumed one per iteration.
+	threads <- sienaThreads()
+	threaded <- (int == 1) && (threads > 1L) &&
+		identical(x$FRANname, "simstats0c") && !x$maxlike &&
+		!z$thetaFromFile && !isTRUE(x$lrt) && simstatsThreadable(zsmall)
+	threadBatch <- if (is.null(x$threadBatchSize)) 8L * threads else
+		max(1L, as.integer(x$threadBatchSize))
+	threadBuffer <- NULL
+	threadPos <- 0L
 	for (nit in nits)
 	{
 		z$nit <- nit
@@ -768,7 +779,18 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 			{
 				x$lrt <- FALSE
 			}
-			if (!x$lrt)
+			if (!x$lrt && threaded)
+			{
+				if (threadPos >= length(threadBuffer))
+				{
+					threadBuffer <- simstats0cThreaded(zsmall, xsmall,
+						min(threadBatch, sum(nits >= nit)), threads)
+					threadPos <- 0L
+				}
+				threadPos <- threadPos + 1L
+				zz <- threadBuffer[[threadPos]]
+			}
+			else if (!x$lrt)
 			{
 				zz <- x$FRAN(zsmall, xsmall)
 			} else {

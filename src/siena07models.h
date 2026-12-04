@@ -28,6 +28,12 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 	SEXP RETURNDATAFRAME);
 
 /**
+ * Runs several forward simulations in threads (see siena07models.cpp).
+ */
+SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
+	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA);
+
+/**
  * Does some MH steps for a specified group and period.
  * For multiple periods, the loop is always constructed in R.
  */

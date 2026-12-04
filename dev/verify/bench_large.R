@@ -1,6 +1,6 @@
 ## Larger synthetic data set (n = 300) for profiling and timing; not part of
 ## the equality checks (run_examples.R).
-## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds]
+## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads]
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
@@ -8,6 +8,8 @@ n3 <- if (length(args) >= 2) as.integer(args[2]) else 200
 out <- if (length(args) >= 3) normalizePath(args[3], winslash = "/",
 	mustWork = FALSE) else NULL
 library(RSiena, lib.loc = lib)
+threads <- if (length(args) >= 4) as.integer(args[4]) else 1L
+options(RSiena.threads = threads)
 old <- setwd(tempdir()); on.exit(setwd(old))
 
 set.seed(20261204)
@@ -47,7 +49,7 @@ alg <- sienaAlgorithmCreate(nsub = 1, n2start = 60, n3 = n3, seed = 31415,
 t0 <- proc.time()[["elapsed"]]
 ans <- siena07(alg, data = dat, effects = eff, batch = TRUE, silent = TRUE)
 el <- proc.time()[["elapsed"]] - t0
-cat(sprintf("bench_large: elapsed %.2f s\n", el))
+cat(sprintf("bench_large: threads %d elapsed %.2f s\n", threads, el))
 print(round(cbind(theta = ans$theta, se = ans$se), 4))
 if (!is.null(out)) saveRDS(list(theta = ans$theta, se = ans$se,
 	elapsed = el), out)

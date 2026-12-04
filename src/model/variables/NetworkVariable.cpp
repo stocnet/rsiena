@@ -1340,7 +1340,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 			egoOutDegree = this->lpNetwork->outDegree(this->lego);
 			if (egoOutDegree > m)
 			{
-					Rf_error("outdegree > primary setting size");
+					throw std::runtime_error("outdegree > primary setting size");
 			}
 //			else if (egoOutDegree < m)
 //			{
@@ -1359,7 +1359,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 		{
 			if (!permIter->valid())
 			{
-				Rf_error( "permIter size differs from setting size");
+				throw std::runtime_error("permIter size differs from setting size");
 			}
 			alter = permIter->actor();
 			permIter->next();
@@ -1462,7 +1462,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 		{
 			if (!permIter->valid())
 			{
-				Rf_error( "permitted iter length != settings permitted size");
+				throw std::runtime_error("permitted iter length != settings permitted size");
 			}
 			alter = permIter->actor();
 			permIter->next();
@@ -1548,7 +1548,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 		Rprintf("this actor = %d\n", (this->lego + 1) );
 		Rprintf("this period = %d\n", (this->period() + 1) );
 		// counting starts at 0
-		Rf_error("total probability non-positive");
+		throw std::runtime_error("total probability non-positive");
 	}
 
 	// delete iter
@@ -1583,7 +1583,7 @@ void NetworkVariable::accumulateScores(int alter) const
 		if (alter >= m) {
 			Rprintf("this->n = %d this->m = %d m = %d alter = %d \n", this->n(),
 					this->m(), m, alter);
-		Rf_error("alter too large");
+		throw std::runtime_error("alter too large");
 	}
 	for (int h = 0; h < m; h++)
 	{
@@ -1592,7 +1592,7 @@ void NetworkVariable::accumulateScores(int alter) const
 	}
 	if (sumPermitted <= 0)
 	{
-		Rf_error("nothing was permitted");
+		throw std::runtime_error("nothing was permitted");
 	}
 	else if (sumPermitted >= 2)
 		// if sumPermitted == 1, no contribution to scores
@@ -1622,7 +1622,7 @@ void NetworkVariable::accumulateScores(int alter) const
 			{
 				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
 					i, this->lego, alter, m);
-				Rf_error("nan score 41");
+				throw std::runtime_error("nan score 41");
 			}
 			evaluationScores[i] = score;
 		}
@@ -1654,7 +1654,7 @@ void NetworkVariable::accumulateScores(int alter) const
 			{
 				if (!permIter->valid())
 				{
-					Rf_error("iterator not valid");
+					throw std::runtime_error("iterator not valid");
 				}
 				j = permIter->actor();
 				permIter->next();
@@ -1693,7 +1693,7 @@ void NetworkVariable::accumulateScores(int alter) const
 			{
 				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
 					i, this->lego, alter, m);
-				Rf_error("nan score 1");
+				throw std::runtime_error("nan score 1");
 			}
 			const EffectInfo * pInfo = rEvaluationEffects[i]->pEffectInfo();
 			double current = this->pSimulation()->score(pInfo);
@@ -1701,7 +1701,7 @@ void NetworkVariable::accumulateScores(int alter) const
 			{
 				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
 					i, this->lego, alter, m);
-				Rf_error("nan score 0");
+				throw std::runtime_error("nan score 0");
 			}
 			this->pSimulation()->score(pInfo, current + evaluationScores[i]);
 		}

@@ -33,12 +33,11 @@ LogTable * LogTable::lpInstance = 0;
  */
 LogTable * LogTable::instance()
 {
-	if (!LogTable::lpInstance)
-	{
-		LogTable::lpInstance = new LogTable();
-	}
+	// Thread-safe one-time construction (simulations may run in several
+	// threads; see forwardModelThreaded).
+	static LogTable * pInstance = new LogTable();
 
-	return LogTable::lpInstance;
+	return pInstance;
 }
 
 
@@ -49,13 +48,14 @@ LogTable::LogTable()
 {
 	this->ltable = new double[LIMIT];
 
-	// Leave the entries undefined, so they can be computed on demand.
+	// All entries are computed here, so that lookups only read the table
+	// (safe from several threads).
 
 	this->ltable[0] = 0.0;
 
 	for (int i = 1; i < LIMIT; i++)
 	{
-		this->ltable[i] = -1;
+		this->ltable[i] = std::log((double) i);
 	}
 }
 

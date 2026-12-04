@@ -7,6 +7,7 @@
  *
  * Description: This file contains the implementation of the Model class.
  *****************************************************************************/
+#include <stdexcept>
 #include <R_ext/Print.h>
 #include <R_ext/Error.h>
 #include <vector>
@@ -381,7 +382,7 @@ double Model::basicRateParameter(LongitudinalData * pDependentVariableData,
 void Model::basicScaleParameter(const Data * pData, int period, double value)
 {
 	if (period >= pData->observationCount() - 1)
-		Rf_error("Array basicScaleParameter out of bounds\n");
+		throw std::runtime_error("Array basicScaleParameter out of bounds\n");
 		
 	if (!this->lbasicScaleParameters[pData])
 	{
@@ -406,7 +407,7 @@ void Model::basicScaleParameter(const Data * pData, int period, double value)
 double Model::basicScaleParameter(const Data * pData, int period) const
 {
 	if (period >= pData->observationCount() - 1)
-		Rf_error("Array basicScaleParameter out of bounds\n");
+		throw std::runtime_error("Array basicScaleParameter out of bounds\n");
 
 	std::map<const Data *, double *>::const_iterator iter =
 		this->lbasicScaleParameters.find(pData);

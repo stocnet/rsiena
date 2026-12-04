@@ -638,7 +638,7 @@ void BehaviorVariable::accumulateScores(int difference,
 			this->pSimulation()->score(pEffect->pEffectInfo()) + score);
 		if (R_IsNaN(score))
 		{
-			Rf_error("nan in accumulateScores1");
+			throw std::runtime_error("nan in accumulateScores1");
 		}
 	}
 
@@ -672,7 +672,7 @@ void BehaviorVariable::accumulateScores(int difference,
 		}
 		if (R_IsNaN(score))
 		{
-			Rf_error("nan in accumulateScores2");
+			throw std::runtime_error("nan in accumulateScores2");
 		}
 
 		this->pSimulation()->score(pEffect->pEffectInfo(),
@@ -701,7 +701,7 @@ void BehaviorVariable::accumulateScores(int difference,
 
 		if (R_IsNaN(score))
 		{
-			Rf_error("nan in accumulateScores3");
+			throw std::runtime_error("nan in accumulateScores3");
 		}
 
 		this->pSimulation()->score(pEffect->pEffectInfo(),
