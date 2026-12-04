@@ -95,9 +95,16 @@ private:
 	siena::profiler::Scope SIENA_PROFILE_CONCAT(sienaProfScope, __LINE__)( \
 		SIENA_PROFILE_CONCAT(sienaProfEntry, __LINE__))
 
+// Scope whose name is computed at run time (one map lookup per use: only for
+// coarse-grained places, e.g. one batch of one effect).
+#define SIENA_PROFILE_DYNAMIC_SCOPE(nameExpr) \
+	siena::profiler::Scope SIENA_PROFILE_CONCAT(sienaProfScope, __LINE__)( \
+		siena::profiler::registry.entries[nameExpr])
+
 #else
 
 #define SIENA_PROFILE_SCOPE(name)
+#define SIENA_PROFILE_DYNAMIC_SCOPE(nameExpr)
 
 #endif
 

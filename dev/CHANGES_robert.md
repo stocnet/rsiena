@@ -43,6 +43,7 @@ baseline library: identical.
 | 5 (batched effect contributions) | all 10 runs IDENTICAL |
 | 6 (fast exp, fused logits, network copy) | 9 IDENTICAL, ex4 CLOSE (max diff 7e-12) |
 | 7 (behaviour memo, scores, fused statistics) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
+| 8 (skip unused stores, outAct/transRecTrip batch) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
 
 ---
 
@@ -602,3 +603,46 @@ parallel R job, so absolute times vary)
 | x6_s50_beh | 8.36 s | 4.98 s | 3.64 s |
 | x7_s50_ML | 66.25 s | 29.47 s | 27.25 s |
 | x10_symmetric_B | 0.82 s | 0.75 s | 0.56 s |
+---
+
+## Step 8 — skip unused contribution stores, two more batched effects
+
+Verified: `dev_step8.rds`, 9 runs IDENTICAL, ex4 CLOSE.
+`bench_large` vs baseline: max |Δtheta| = 3e-15, max |Δse| = 6e-13.
+
+### 8.1 Per-effect profile (`Profiler.h`: `SIENA_PROFILE_DYNAMIC_SCOPE`)
+A scope with a run-time name, used once per effect batch in
+`calculateTieFlipContributions` ("NetEff::<effectName>"). It does a map
+lookup per use, so it is profiling-only (empty in normal builds). On
+bench_large it showed that the effects themselves were only about half of
+`tieFlipContributions`. The rest was bookkeeping, mostly scattered stores
+into the per-alter contribution rows.
+
+### 8.2 Contribution rows only stored when someone reads them
+`NetworkVariable::calculateTieFlipContributions`: the rows
+`l{evaluation,endowment,creation}EffectContribution[alter][i]` are read
+only by `accumulateScores` (needScores), `accumulateDerivatives`
+(needDerivatives) and the returnChangeContributions path. The new flag
+`storeContributions = needScores || needDerivatives ||
+needChangeContributions` skips the NaN/0 fills and the stores otherwise,
+e.g. in phase 2 and in ML proposals. The logits (6.3) are still
+accumulated. Results are unchanged.
+
+### 8.3 Batched overrides: `OutdegreeActivityEffect` (outAct) and `TransitiveReciprocatedTripletsEffect` (transRecTrip)
+outAct reads the ego's out-degree once per batch instead of once per
+alter. transRecTrip fetches the two-path and RB tables once
+(`ConfigurationTable::values()`). The expressions are the same as in
+`calculateContribution`. Neither class has subclasses.
+
+### Tried and reverted
+Skipping the normalisation of the tie-flip probability vector in ML
+(`probability()` only needs one entry): no measurable gain (x7 27.8 s vs
+27.3 s), so it was reverted to keep the code simple.
+
+### Timings (normal build; another R job was running on the machine)
+
+| run | baseline | step 7 | step 8 |
+|---|---|---|---|
+| bench_large (n3=200) | 48.36 s | 10.39 s | 9.96 s |
+| x6_s50_beh | 8.36 s | 3.64 s | 3.53 s |
+| x7_s50_ML | 66.25 s | 27.25 s | 27.49 s |
