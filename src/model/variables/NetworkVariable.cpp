@@ -20,6 +20,7 @@
 #include "network/NetworkUtils.h"
 #include "utils/Utils.h"
 #include "utils/Random.h"
+#include "utils/FastMath.h"
 #include "data/ActorSet.h"
 #include "network/Network.h"
 #include "network/OneModeNetwork.h"
@@ -960,7 +961,9 @@ void NetworkVariable::calculateTieFlipContributions()
 		this->lendowmentAlters.resize(maxAlters);
 		this->lcreationAlters.resize(maxAlters);
 		this->lcontributionBuffer.resize(maxAlters);
+		this->ltieFlipLogits.resize(maxAlters);
 	}
+	double * logits = this->ltieFlipLogits.data();
 	int * evaluationAlters = this->levaluationAlters.data();
 	int * endowmentAlters = this->lendowmentAlters.data();
 	int * creationAlters = this->lcreationAlters.data();
@@ -992,6 +995,11 @@ void NetworkVariable::calculateTieFlipContributions()
 		bool permitted = this->lpermitted[alter];
 		bool outTie = this->lpNetworkCache->outTieExists(alter);
 		bool notEgo = twoModeNetwork || alter != this->lego;
+
+		if (permitted)
+		{
+			logits[alter] = 0;
+		}
 
 		if (permitted && notEgo)
 		{
@@ -1044,6 +1052,7 @@ void NetworkVariable::calculateTieFlipContributions()
 	for (int i = 0; i < evaluationEffectCount; i++)
 	{
 		NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
+		const double parameter = pEffect->parameter();
 		pEffect->calculateContributions(evaluationAlters,
 			evaluationAlterCount, buffer);
 		for (int k = 0; k < evaluationAlterCount; k++)
@@ -1056,30 +1065,36 @@ void NetworkVariable::calculateTieFlipContributions()
 				contribution = -contribution;
 			}
 			this->levaluationEffectContribution[a][i] = contribution;
+			logits[a] += parameter * contribution;
 		}
 	}
 
 	for (int i = 0; i < endowmentEffectCount; i++)
 	{
 		NetworkEffect * pEffect = (NetworkEffect *) rEndowmentEffects[i];
+		const double parameter = pEffect->parameter();
 		pEffect->calculateContributions(endowmentAlters,
 			endowmentAlterCount, buffer);
 		for (int k = 0; k < endowmentAlterCount; k++)
 		{
-			this->lendowmentEffectContribution[endowmentAlters[k]][i] =
-				-buffer[k];
+			int a = endowmentAlters[k];
+			double contribution = -buffer[k];
+			this->lendowmentEffectContribution[a][i] = contribution;
+			logits[a] += parameter * contribution;
 		}
 	}
 
 	for (int i = 0; i < creationEffectCount; i++)
 	{
 		NetworkEffect * pEffect = (NetworkEffect *) rCreationEffects[i];
+		const double parameter = pEffect->parameter();
 		pEffect->calculateContributions(creationAlters,
 			creationAlterCount, buffer);
 		for (int k = 0; k < creationAlterCount; k++)
 		{
-			this->lcreationEffectContribution[creationAlters[k]][i] =
-				buffer[k];
+			int a = creationAlters[k];
+			this->lcreationEffectContribution[a][i] = buffer[k];
+			logits[a] += parameter * buffer[k];
 		}
 	}
 
@@ -1335,6 +1350,20 @@ void NetworkVariable::calculateTieFlipProbabilities()
 
 			double contribution = 0;
 
+			if (!needChangeContributions)
+			{
+				// Sum of parameter * contribution, accumulated per alter in
+				// the same order (evaluation, then endowment or creation)
+				// by calculateTieFlipContributions.
+				contribution = this->ltieFlipLogits[alter];
+				if (addUniversalOffset &&
+					!this->lpNetworkCache->outTieExists(alter))
+				{
+					contribution += pData->universalOffset();
+				}
+			}
+			else
+			{
 			const double * evalContr = this->levaluationEffectContribution[alter];
 			for (int i = 0; i < evaluationEffectCount; i++)
 			{
@@ -1386,6 +1415,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 //					contribution += primaryOffset;
 //				}
 			}
+			}
 
 			// The selection probability is the exponential of the total
 			// contribution.
@@ -1421,7 +1451,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 		if (this->lpermitted[alter])
 		{
 			this->lprobabilities[alter] -= 	maxValue;
-			this->lprobabilities[alter] = exp(this->lprobabilities[alter]);
+			this->lprobabilities[alter] = fastExp(this->lprobabilities[alter]);
 			total += this->lprobabilities[alter];
 		}
 		else
@@ -1436,7 +1466,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 	{
 		if (sumPermitted >= 2)
 		{
-			this->lprobabilities[m] = exp(-maxValue); // no-change option
+			this->lprobabilities[m] = fastExp(-maxValue); // no-change option
 			total += this->lprobabilities[m];
 		}
 		else
@@ -1457,6 +1487,9 @@ void NetworkVariable::calculateTieFlipProbabilities()
 	// Normalize
 	if (total > 0)
 	{
+		// multiply by the reciprocal instead of dividing per alter
+		// (not bit-identical; differs in the last bit at most)
+		const double reciprocalTotal = 1.0 / total;
 		// this loop requires that permIter processes its entries in ascending order (which it does)
 		for (int alter = 0; alter < m; alter++)
 		{
@@ -1470,7 +1503,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 					}
 					else
 					{
-						lprobabilities[alter] /= total;
+						lprobabilities[alter] *= reciprocalTotal;
 						permIter->next();
 					}
 				}
@@ -1481,7 +1514,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 			} // else non-settings model
 			else if (lpermitted[alter])
 			{
-				this->lprobabilities[alter] /= total;
+				this->lprobabilities[alter] *= reciprocalTotal;
 			}
 			else
 			{

@@ -28,6 +28,15 @@ maxdiff <- function(x, y) {
 	if (length(d) == 0) 0 else max(d)
 }
 
+## Status per run:
+##   IDENTICAL  every field within 1e-10
+##   CLOSE      the estimates (theta, se, rate) agree within `tol` (default
+##              0.005, i.e. the same to 2 decimals); other fields may differ
+##   DIFFERS    otherwise
+## Optional 3rd argument: tol.
+tol <- if (length(args) >= 3) as.numeric(args[3]) else 0.005
+keyFields <- c("theta", "se", "rate")
+
 allok <- TRUE
 for (nm in union(names(a), names(b))) {
 	if (is.null(a[[nm]]) || is.null(b[[nm]])) {
@@ -36,12 +45,15 @@ for (nm in union(names(a), names(b))) {
 	flds <- setdiff(union(names(a[[nm]]), names(b[[nm]])), "elapsed")
 	d <- sapply(flds, function(f) maxdiff(a[[nm]][[f]], b[[nm]][[f]]))
 	bad <- d[d > 1e-10]
-	status <- if (length(bad) == 0) "IDENTICAL" else "DIFFERS"
-	if (length(bad)) allok <- FALSE
-	cat(sprintf("%-18s %-9s time %7.2fs -> %7.2fs", nm, status,
+	keyd <- d[intersect(keyFields, names(d))]
+	status <- if (length(bad) == 0) "IDENTICAL" else
+		if (all(keyd <= tol)) "CLOSE" else "DIFFERS"
+	if (status == "DIFFERS") allok <- FALSE
+	cat(sprintf("%-19s %-9s time %7.2fs -> %7.2fs", nm, status,
 		a[[nm]]$elapsed, b[[nm]]$elapsed))
-	if (length(bad)) cat("  [", paste(sprintf("%s=%.3g", names(bad), bad),
-		collapse = ", "), "]")
+	if (length(bad)) cat("  [", paste(sprintf("%s=%.2g",
+		names(keyd), keyd), collapse = ", "), "]")
 	cat("\n")
 }
-cat(if (allok) "\nALL RUNS MATCH\n" else "\nSOME RUNS DIFFER\n")
+cat(if (allok) sprintf("\nALL RUNS MATCH (tolerance %g on %s)\n", tol,
+	paste(keyFields, collapse = "/")) else "\nSOME RUNS DIFFER\n")

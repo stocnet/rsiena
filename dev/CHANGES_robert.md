@@ -41,6 +41,7 @@ baseline library: identical.
 | 3 (model-type-B loop guard, R fix) | all 10 runs IDENTICAL |
 | 4 (profiler, hot-path loop invariants) | all 10 runs IDENTICAL |
 | 5 (batched effect contributions) | all 10 runs IDENTICAL |
+| 6 (fast exp, fused logits, network copy) | 9 IDENTICAL, ex4 CLOSE (max diff 7e-12) |
 
 ---
 
@@ -445,3 +446,73 @@ each, so about 860M `exp` calls. `exp` cannot be replaced without changing
 results in the last bits. The real gain for ML is algorithmic:
 `MLSimulation` recomputes the whole distribution of an ego for every
 probability it needs.
+
+---
+
+## Step 6 — fast exp, fused logits, cheaper network reset
+
+From this step on the requirement is **agreement to 2 decimals**
+(estimates within 0.005), not bit-identity. `compare.R` now reports
+IDENTICAL (all fields within 1e-10), CLOSE (theta/se/rate within the
+tolerance, default 0.005; optional 3rd argument) or DIFFERS.
+Verified: `dev/verify/dev_step6.rds`, 9 runs IDENTICAL, `ex4_continuous`
+CLOSE (theta differs by 3e-13, se by 7e-12).
+
+### 6.1 `fastExp` (`src/utils/FastMath.h`, new) — not bit-identical
+**Why.** A micro-benchmark (g++ -O2, Rtools45) showed `std::exp` from
+the Windows UCRT costs **26.6 ns** per call. x7 makes about 860M `exp`
+calls (17M probability calculations × 50 alters), which is about 23 s.
+**What.** Cephes-style exp: exact range reduction with ln2 split in two,
+a rational approximation, and scaling by 2^k through the exponent bits.
+It costs **4.4 ns**, with a maximum relative error of 3e-16 on [-700, 0]
+(1–2 ulp). Arguments outside (-708, 709), NaN and ±Inf go to `std::exp`.
+**Used in:** `NetworkVariable::calculateTieFlipProbabilities` (lines
+1454, 1469) and `BehaviorVariable::calculateProbabilities` (lines 489,
+493, 495). Rare uses of `exp` (ML acceptance ratios, rates, SDE) are
+unchanged.
+
+### 6.2 Normalisation by reciprocal (`NetworkVariable.cpp` line 1492)
+`p[alter] /= total` per alter became `p[alter] *= 1/total`. Not
+bit-identical; it differs by at most the last bit.
+
+### 6.3 Fused logits (`NetworkVariable.cpp` lines 1001, 1050–1095, 1358)
+`calculateTieFlipContributions` now also accumulates
+`logit[alter] += parameter * contribution` while it stores the
+contributions (new member `ltieFlipLogits`). The per-alter order is
+unchanged: evaluation effects in order, then endowment or creation, so
+the sums are bit-identical. `calculateTieFlipProbabilities` reads the
+logit and only adds the settings `universalOffset`, instead of re-reading
+every contribution row and multiplying by the parameters again. The old
+code path is kept for `needChangeContributions` (returnChangeContributions),
+which also fills the change-contribution map.
+
+### 6.4 `Network::operator=` / `OneModeNetwork::operator=` reuse storage
+**Why.** In ML every Metropolis–Hastings step calls `resetVariables`,
+which assigns the observed network to the simulated one. The old
+assignment cleared every map, freed and reallocated both map arrays (and
+the reciprocal-degree array) and inserted every tie again, so every tie
+cost one heap allocation. Profile: `setStateBefore` was 5.4 s of 38 s in
+x7, and `resetVariables` 2.5 s of that.
+**What.** `Network.cpp` line 90: when the dimensions are equal, each map
+is assigned in place (`lpOutTies[i] = rNetwork.lpOutTies[i]`). libstdc++
+reuses the existing tree nodes, so this needs few allocations. The general
+path is kept for different dimensions. `OneModeNetwork.cpp`: the
+reciprocal-degree array is reallocated only when n changes. The result is
+identical.
+
+### 6.5 More profiler scopes
+`MLSimulation.cpp`: setStateBefore, resetVariables, permute,
+insertPermute, deletePermute, move, insertDiagonal, cancelDiagonal.
+
+### Measured effect (normal build, same machine)
+
+| run | baseline | step 5 | step 6 |
+|---|---|---|---|
+| x6_s50_beh | 8.36 s | 6.27 s | 4.98 s (−40% vs baseline) |
+| x7_s50_ML | 66.25 s | 49.03 s | 29.47 s (−56% vs baseline) |
+| ex4_continuous | 1.16 s | 1.11 s | 0.84 s |
+
+Profile x7 after 6.1 (profiled build, so slower): probability calls
+24.1 s, of which contributions 9.1 s; `setStateBefore` 5.4 s;
+`Cache::initialize` 2.3 s; `permissibleChanges` 1.5 s;
+`Epoch::calculateRates` 1.4 s.
