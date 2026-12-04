@@ -144,6 +144,14 @@ private:
 	// Selection probability per each alter
 	double * lprobabilities {};
 
+	// Scratch space for calculateTieFlipContributions (effect-major,
+	// batched): the alters needing evaluation / endowment / creation
+	// contributions, and one batch of contributions. Sized on first use.
+	std::vector<int> levaluationAlters;
+	std::vector<int> lendowmentAlters;
+	std::vector<int> lcreationAlters;
+	std::vector<double> lcontributionBuffer;
+
 	// The cache object for repeated access of various structural properties
 	// of this network during the simulation.
 

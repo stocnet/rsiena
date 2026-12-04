@@ -47,4 +47,23 @@ double TransitiveTriadsEffect::tieStatistic(int alter)
 	return this->pTwoPathTable()->get(alter) / 6.0;
 }
 
+
+/**
+ * Batched contributions: one table lookup per batch (same values as
+ * calculateContribution).
+ */
+void TransitiveTriadsEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const int * twoPaths = this->pTwoPathTable()->values();
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = twoPaths[alters[k]];
+	}
+}
+
 }

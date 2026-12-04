@@ -59,4 +59,30 @@ double TransitiveTripletsEffect::tieStatistic(int alter)
 	return this->pTwoPathTable()->get(alter);
 }
 
+
+/**
+ * Batched contributions: fetches the two-path and in-star tables once
+ * instead of one virtual get() per alter. Same values as
+ * calculateContribution.
+ */
+void TransitiveTripletsEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const int * twoPaths = 0;
+	const int * inStars = 0;
+	if (ltwoPath) twoPaths = this->pTwoPathTable()->values();
+	if (ltwoInStar) inStars = this->pInStarTable()->values();
+	for (int k = 0; k < count; k++)
+	{
+		double contribution = 0;
+		if (twoPaths) contribution += twoPaths[alters[k]];
+		if (inStars) contribution += inStars[alters[k]];
+		out[k] = contribution;
+	}
+}
+
 }

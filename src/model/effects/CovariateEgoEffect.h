@@ -30,6 +30,7 @@ public:
 					const bool simulatedState);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 	virtual bool egoEffect() const;
 
 protected:
