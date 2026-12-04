@@ -108,4 +108,53 @@ double TruncatedOutXEffect::egoStatistic(int ego,
 	}
 	return statistic;
 }
+
+/**
+ * Batched contributions: the truncated count over the ego's out-ties does
+ * not depend on the alter and is computed once (same values as
+ * calculateContribution).
+ */
+void TruncatedOutXEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	int egoOutd = -this->lc;
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+		iter.valid();
+		iter.next())
+	{
+		if (this->value(iter.actor()) > 0)
+		{
+			egoOutd++;
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		double change = 0;
+		if (this->value(alter) > 0)
+		{
+			if (this->outTieExists(alter))
+			{
+				if (egoOutd >= 1)
+				{
+					change = 1;
+				}
+			}
+			else
+			{
+				if (egoOutd >= 0)
+				{
+					change = 1;
+				}
+			}
+		}
+		out[k] = change;
+	}
+}
+
 }

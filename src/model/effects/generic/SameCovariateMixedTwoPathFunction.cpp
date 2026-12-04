@@ -106,4 +106,54 @@ double SameCovariateMixedTwoPathFunction::value(int alter) const
 	return statistic;
 }
 
+/**
+ * Batched values: for every tie ego -> h in the second network with the
+ * covariate condition on h, the alters with a tie h -> alter in the first
+ * network are counted in one pass (integer counts, same values as value()).
+ */
+void SameCovariateMixedTwoPathFunction::values(const int * alters, int count,
+	double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pFirstNetwork = this->pFirstNetwork();
+	const Network * pSecondNetwork = this->pSecondNetwork();
+	this->lcount.assign(pFirstNetwork->m(), 0);
+	double egoValue = this->CovariateMixedNetworkAlterFunction::covvalue(this->ego());
+	for (IncidentTieIterator iter = pSecondNetwork->outTies(this->ego());
+			iter.valid();
+			iter.next())
+	{
+		int h = iter.actor();
+		if (!(this->lexcludeMissing && this->missing(h)))
+		{
+			double diff = fabs(this->CovariateMixedNetworkAlterFunction::covvalue(h) - egoValue);
+			if (this->lsame ? (diff < EPSILON) : (diff >= EPSILON))
+			{
+				for (IncidentTieIterator iterH = pFirstNetwork->outTies(h);
+					iterH.valid();
+					iterH.next())
+				{
+					if (iterH.value() >= 1)
+					{
+						this->lcount[iterH.actor()]++;
+					}
+				}
+			}
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int statistic = 0;
+		if (!(this->lexcludeMissing && this->missing(alter)))
+		{
+			statistic = this->lcount[alter];
+		}
+		out[k] = statistic;
+	}
+}
+
 }

@@ -116,4 +116,56 @@ double ConditionalFunction::value(int alter) const
 	return value;
 }
 
+/**
+ * Batched values: the predicate is evaluated per alter (in order), then the
+ * if- and else-functions get their alters as one batch each.
+ */
+void ConditionalFunction::values(const int * alters, int count,
+	double * out) const
+{
+	this->lifAlters.clear();
+	this->lelseAlters.clear();
+	this->lifIndex.clear();
+	this->lelseIndex.clear();
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = 0;
+		if (this->lpPredicate->value(alters[k]))
+		{
+			if (this->lpIfFunction)
+			{
+				this->lifAlters.push_back(alters[k]);
+				this->lifIndex.push_back(k);
+			}
+		}
+		else if (this->lpElseFunction)
+		{
+			this->lelseAlters.push_back(alters[k]);
+			this->lelseIndex.push_back(k);
+		}
+	}
+	int nIf = static_cast<int>(this->lifAlters.size());
+	if (nIf > 0)
+	{
+		this->lsubValues.resize(nIf);
+		this->lpIfFunction->values(this->lifAlters.data(), nIf,
+			this->lsubValues.data());
+		for (int i = 0; i < nIf; i++)
+		{
+			out[this->lifIndex[i]] = this->lsubValues[i];
+		}
+	}
+	int nElse = static_cast<int>(this->lelseAlters.size());
+	if (nElse > 0)
+	{
+		this->lsubValues.resize(nElse);
+		this->lpElseFunction->values(this->lelseAlters.data(), nElse,
+			this->lsubValues.data());
+		for (int i = 0; i < nElse; i++)
+		{
+			out[this->lelseIndex[i]] = this->lsubValues[i];
+		}
+	}
+}
+
 }

@@ -47,6 +47,7 @@ baseline library: identical.
 | 9 (threaded simulation; default off) | threads=1: 9 IDENTICAL, ex4 CLOSE; threads>1: independent of thread count, within Monte Carlo error (see 9.6) |
 | 10 (nbrNodes as threads, phase 2 scaling, threaded returnDeps) | without nbrNodes: 9 IDENTICAL, ex4 CLOSE; PSOCK + `RSiena.nodeScaling="legacy"`: x8, x9 IDENTICAL; default x8/x9 within Monte Carlo error (see 10.6) |
 | 11 (covariate access, inPopX/outActX family) | all 10 runs IDENTICAL to step 10; `cov_effects_check.R` (MoM and ML) IDENTICAL; bench_large with covariate effects IDENTICAL |
+| 12 (batched activity, triad, distance-2, two-network, interaction effects) | all 10 runs IDENTICAL to step 10; `effects_identity.R` (5 groups, 110 effects) and an ML run IDENTICAL; bench_large `tri` IDENTICAL |
 
 ---
 
@@ -1078,3 +1079,160 @@ only a header it includes has changed. After changing a header, install with
 | bench_large + `cov` effects (n3=200) | 19.73–19.91 s | **11.50–11.63 s** (−41%) |
 | `cov_effects_check.R` (s50, MoM + ML) | 29.4 s | **16.1 s** (−45%) |
 | x6_s50_beh | 3.64 s | 3.47–3.55 s |
+
+---
+
+## Step 12 — batched contributions for many more effects
+
+A survey of all effect classes looked for two kinds of per-alter work that
+could be shared:
+1. Work that does not depend on the alter but was repeated for every alter.
+2. Loops over the ego's ties with a test of a tie to each alter.
+
+This step fixes the cases found. Every change gives **identical results**:
+- Integer counts are the same whatever the order.
+- The two sums of doubles (`transTripX`, `simXTransTrip`, `toU`) start from
+  each alter's initial value and add the same terms in the same order.
+
+**Verification:**
+- `dev_step12.rds`: all 10 runs IDENTICAL to step 10. `cov_effects_check.R`
+  is IDENTICAL to the step 10 build.
+- **New `dev/verify/effects_identity.R`:**
+  - It simulates (simOnly, n3 = 60 or 300) five groups of models in which
+    every changed effect has a nonzero parameter (±0.1). A parameter of 0
+    would hide a wrong contribution.
+  - The groups cover: a constant covariate with missing values, a changing
+    covariate, a behavior variable as covariate, two networks, a dyadic
+    covariate, and user-defined 2- and 3-way interactions.
+  - `sf` and `ssc` are bit-identical between the step 10 build and this build.
+- **ML:** a run with transTripX, altDist2, sameXTransTrip, altXOutAct,
+  homXOutAct and simXTransTrip gives identical theta, covtheta and sf.
+- **bench_large:** new 7th argument `tri`, which adds transTripX,
+  simXTransTrip, altDist2, totDist2 and altXOutAct for x, and sameXTransTrip,
+  homXOutAct and sameXOutAct for a new categorical covariate xc. Results are
+  IDENTICAL. Threads 3 and 8 give identical results.
+
+### 12.1 Distance-2 covariate functions (`CovariateDistance2NetworkFunction.cpp:162`)
+**Problem.** `preprocessEgo` recomputed the total and average alter covariate
+value for **all n actors** on every call, which is O(ties) per ministep.
+**Fix.** Same scheme as `inPopX` (11.2):
+- The arrays are kept for the network state (pointer and
+  `modificationCount`).
+- After a single tie change, only the sender (out-ties) or the receiver
+  (in-ties) is computed again: `computeOutActor` and `computeInActor`
+  (`:215`, `:257`) contain the old loop bodies.
+- With a behavior variable as covariate, everything is recomputed as before.
+
+**Effects:** altDist2, totDist2, altInDist2, totInDist2, simDist2,
+simEgoDist2, simEgoInDist2, and the W variants.
+
+### 12.2 Effects whose ego part was recomputed per alter
+**Change.** Each class now has a `calculateContributions` override that runs
+the loop over the ego's ties once per ministep. The alter terms are applied
+per alter exactly as before. None of these classes has subclasses.
+
+**Classes and effects:**
+- `AlterCovariateActivityEffect.cpp:89` (altXOutAct): the sum of v_h over the
+  ego's out-ties, added in the same order.
+- `SameCovariateActivityEffect.cpp:188` (sameXOutAct, diffXOutAct,
+  sameXReciAct, diffXReciAct): the count of qualifying out-ties.
+- `CrossCovariateActivityEffect.cpp:210` (crossXOutAct): degsame and degdiff.
+- `TruncatedOutXEffect.cpp:117` (outXMore): the truncated count.
+- `HomCovariateActivityEffect.cpp:135` (homXOutAct): here the comparison does
+  involve the alter's value.
+  - The count over all out-ties is computed once for each distinct alter
+    value, using the same comparison.
+  - The alter itself is subtracted when it is an out-neighbour that satisfies
+    the comparison.
+  - With more than 32 distinct values, it falls back to the per-alter code.
+- `AverageDegreeEffect.cpp:91` (avDeg): the total out-degree is summed once
+  instead of once per alter, an O(n) loop. The arithmetic is unchanged,
+  including the integer `2/n` (see the avDeg note below).
+
+**Generic functions** (new `values()` overrides) whose value does not depend on
+the alter:
+- `DegreeFunction.cpp:51` (avDegIntn);
+- `DegreeDistance2Function.cpp:138` (dist2OutInActIntn);
+- `OutActDistance2Function.cpp:139` (outOutActIntn, outOutAvIntn).
+
+`DoubleOutActFunction.cpp:123` (doubleOutAct) counts the common out-neighbours
+once.
+
+### 12.3 Covariate triad effects: per-ministep tables
+**Before.** These effects loop over the ego's out-ties h and test `tieValue`
+(a map lookup) between h and each alter: O(deg(ego) · n · log) per ministep.
+
+**After.** One pass over the ego's out-ties h. For each qualifying h, the
+in-ties or out-ties of h add to a per-actor work array. The work arrays are
+mutable members, so each simulation has its own.
+
+**Effects:**
+- `CovariateTransitiveTripletsEffect.cpp:88` (transTripX) and
+  `SimilarityTransitiveTripletsEffect.cpp:93` (simXTransTrip): sums of
+  doubles, each started from the alter's own initial term.
+- `SameCovariateTransitiveTripletsEffect.cpp:115` (sameXTransTrip,
+  diffXTransTrip).
+- `SameCovariateTransitiveReciprocatedTripletsEffect.cpp:112`
+  (sameXTransRecTrip, diffXTransRecTrip).
+- `HomCovariateTransitiveTripletsEffect.cpp:149` (homXTransTrip,
+  homXTransRecTrip).
+- `JumpCovariateTransitiveTripletsEffect.cpp:134` (jumpXTransTrip).
+
+**Generic two-network functions** (`values()`):
+- `SameCovariateInStarFunction.cpp:95` and `SameCovariateOutStarFunction.cpp:96`
+  (homCovNetNet, jumpFrom, jumpSharedIn, homCovNetNetIn);
+- `SameCovariateTwoPathFunction.cpp:113` (sameWWClosure, diffWWClosure,
+  jumpWWClosure);
+- `DifferentCovariateInStarFunction.cpp:101` and
+  `DifferentCovariateOutStarFunction.cpp:101` (contrastCovNetNet,
+  allDifCovNetNet, and their In variants);
+- `SameCovariateMixedTwoPathFunction.cpp:114` (sameWXClosure, diffWXClosure,
+  homWXClosure, jumpWXClosure, sameXWClosure, diffXWClosure);
+- `WeightedMixedTwoPathFunction.cpp:90` (toU).
+
+The DifferentCovariate*Star functions use the batched path only when
+`lnotBothDifferent` is set, because otherwise the condition involves the alter.
+
+**Not changed:** `MixedOnlyTwoPathEffect` (toAny). Its "no other common
+neighbour" logic has early exits that do not fit a single pass.
+
+### 12.4 Batching passed through composite effects
+- `ConditionalFunction::values` (`ConditionalFunction.cpp:123`) evaluates the
+  predicate per alter, then gives the if- and else-functions their alters as
+  one batch each. Many functions in 12.3 are used inside a
+  `ConditionalFunction`.
+- `NetworkInteractionEffect::calculateContributions`
+  (`NetworkInteractionEffect.cpp:111`): before, user-defined interactions
+  called each component per alter, so their components never used a batched
+  path. Now each component computes its contributions as one batch, and the
+  results are multiplied in the same order (c1 * c2, then *= c3).
+
+### Pre-existing issues found (not changed, results would change)
+- **avDeg** (`AverageDegreeEffect::calculateContribution`).
+  - **The statistic:** s_i = x_i+ (x_++ / n - c).
+  - **The exact change statistic** (with the tie minus without it) is
+    (x_++ + x_i+ + 1)/n - c without a tie to the alter, and
+    (x_++ + x_i+ - 1)/n - c with one. Here x_++ and x_i+ are the current
+    totals.
+  - **What the code computes:** (x_++ + x_i+)/n - c ± `2/n`, so the intended
+    term is ±2/n, where ±1/n would be correct.
+  - **And in fact:** `2/this->pNetwork()->n()` is integer division, so the term
+    is 0 for n > 2. The code therefore uses the midpoint, (x_++ + x_i+)/n - c,
+    which differs from the exact value by 1/n.
+- **sameXTransTrip and family:** `inequalityCondition(int a)` takes an `int`,
+  so the covariate difference is truncated toward zero before it is compared
+  with EPSILON. For a covariate with non-integer differences (after
+  centering, or a continuous covariate), any |difference| < 1 counts as
+  "same".
+
+### Timings (normal build, same machine, idle)
+
+| run | step 10 | step 12 |
+|---|---|---|
+| bench_large + `tri` effects (n = 300, n3 = 200) | 74.99 s | **15.79 s** (4.7×) |
+| ML, s50 with 6 of these effects | 58.5 s | **18.7 s** (3.1×) |
+| `effects_identity.R`, n3 = 300 (s50, 5 groups) | 17.8 s | 8.8 s |
+| — triad effects, constant covariate | 4.13 s | 1.73 s |
+| — distance-2 effects | 4.00 s | 2.16 s |
+| — two-network effects | 4.41 s | 2.11 s |
+| bench_large (standard effects) | 10.33 s | 9.67 s |

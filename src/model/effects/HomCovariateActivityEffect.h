@@ -26,6 +26,7 @@ public:
 	HomCovariateActivityEffect(const EffectInfo * pEffectInfo, bool same);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 
 protected:
 	virtual double tieStatistic(int alter);

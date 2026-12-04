@@ -92,4 +92,62 @@ double DifferentCovariateInStarFunction::value(int alter) const
 	return statistic;
 }
 
+/**
+ * Batched values. If lnotBothDifferent, the condition on h does not involve
+ * the alter, and the alters with a tie to h are counted in one pass over the
+ * ego's ties (integer counts, same values as value()); otherwise value() is
+ * used per alter.
+ */
+void DifferentCovariateInStarFunction::values(const int * alters, int count, double * out) const
+{
+	if (!this->lnotBothDifferent)
+	{
+		for (int k = 0; k < count; k++)
+		{
+			out[k] = this->value(alters[k]);
+		}
+		return;
+	}
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	int size = pNetwork->n() > pNetwork->m() ? pNetwork->n() : pNetwork->m();
+	this->lcount.assign(size, 0);
+	double egoValue = this->CovariateNetworkAlterFunction::covvalue(this->ego());
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+		iter.valid();
+		iter.next())
+	{
+		int h = iter.actor();
+		if (!(this->lexcludeMissing && this->missing(h)))
+		{
+			if (fabs(this->CovariateNetworkAlterFunction::covvalue(h) - egoValue)
+				> EPSILON)
+			{
+				for (IncidentTieIterator iterH = pNetwork->inTies(h);
+					iterH.valid();
+					iterH.next())
+				{
+					if (iterH.value() >= 1)
+					{
+						this->lcount[iterH.actor()]++;
+					}
+				}
+			}
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int statistic = 0;
+		if (!(this->lexcludeMissing && this->missing(alter)))
+		{
+			statistic = this->lcount[alter];
+		}
+		out[k] = statistic;
+	}
+}
+
 }

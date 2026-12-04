@@ -2,6 +2,9 @@
 ## the equality checks (run_examples.R).
 ## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads] [nbrNodes] [n2start|none] [cov]
 ## cov: adds the covariate effects inPopX, outActX, egoXaltX, simRecipX for x
+## tri: adds covariate triad / distance-2 / activity effects (transTripX,
+##      simXTransTrip, altDist2, totDist2, altXOutAct for x; sameXTransTrip,
+##      homXOutAct, sameXOutAct for the constant covariate xc)
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
@@ -14,6 +17,7 @@ options(RSiena.threads = threads)
 nodes <- if (length(args) >= 5) as.integer(args[5]) else 1L
 n2start <- if (length(args) >= 6 && args[6] == "none") NULL else 60
 covEffects <- length(args) >= 7 && args[7] == "cov"
+triEffects <- length(args) >= 7 && args[7] == "tri"
 old <- setwd(tempdir()); on.exit(setwd(old))
 
 set.seed(20261204)
@@ -42,7 +46,8 @@ cov1 <- rnorm(n)
 net <- sienaDependent(array(c(w1, w2, w3), dim = c(n, n, 3)))
 beh <- sienaDependent(cbind(beh1, beh2, beh3), type = "behavior")
 x <- coCovar(cov1)
-dat <- sienaDataCreate(net, beh, x)
+xc <- coCovar(grp %% 4)
+dat <- sienaDataCreate(net, beh, x, xc)
 eff <- getEffects(dat)
 eff <- includeEffects(eff, transTrip, transRecTrip, cycle3, inPop, outAct, gwespFF)
 eff <- includeEffects(eff, egoX, altX, simX, interaction1 = "x")
@@ -52,6 +57,13 @@ if (covEffects)
 {
 	eff <- includeEffects(eff, inPopX, outActX, egoXaltX, simRecipX,
 		interaction1 = "x")
+}
+if (triEffects)
+{
+	eff <- includeEffects(eff, transTripX, simXTransTrip, altDist2, totDist2,
+		altXOutAct, interaction1 = "x")
+	eff <- includeEffects(eff, sameXTransTrip, homXOutAct, sameXOutAct,
+		interaction1 = "xc")
 }
 alg <- sienaAlgorithmCreate(nsub = 1, n2start = n2start, n3 = n3, seed = 31415,
 	projname = NULL)

@@ -38,6 +38,7 @@ public:
 		State * pState, int period, Cache * pCache);
 
 	virtual double value(int alter) const;
+	void values(const int * alters, int count, double * out) const override;
 
 private:
 	bool lroot {}; // should the square root be taken?

@@ -84,4 +84,47 @@ double SimilarityTransitiveTripletsEffect::tieStatistic(int alter)
 	return statistic;
 }
 
+/**
+ * Batched contributions (see CovariateTransitiveTripletsEffect): the terms
+ * sim(ego, h) for two-paths ego -> h -> alter are added per alter in the
+ * order of the ego's out-ties, as in calculateContribution, so the values
+ * are identical.
+ */
+void SimilarityTransitiveTripletsEffect::calculateContributions(
+	const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	this->lacc.resize(pNetwork->m());
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		this->lacc[alter] = this->actor_similarity(this->ego(), alter)
+			* this->pTwoPathTable()->get(alter);
+	}
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+		iter.valid();
+		iter.next())
+	{
+		int h = iter.actor();
+		double simh = this->actor_similarity(this->ego(), h);
+		for (IncidentTieIterator iterH = pNetwork->outTies(h);
+			iterH.valid();
+			iterH.next())
+		{
+			if (iterH.value() >= 1)
+			{
+				this->lacc[iterH.actor()] = this->lacc[iterH.actor()] + simh;
+			}
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->lacc[alters[k]];
+	}
+}
+
 }

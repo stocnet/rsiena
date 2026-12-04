@@ -82,4 +82,40 @@ double AverageDegreeEffect::egoStatistic(int ego, const Network * pNetwork)
 	return pNetwork->outDegree(this->ego())*
 			((totDegree/pNetwork->n()) - this->lcentering);
 }
+
+/**
+ * Batched contributions: the total out-degree is summed once per batch
+ * (same order, so the same values as calculateContribution, including its
+ * integer division 2/n).
+ */
+void AverageDegreeEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	double total = 0;
+	for (int j = 0; j < pNetwork->n(); j++)
+	{
+		total = total + pNetwork->outDegree(j);
+	}
+	double base = (total + pNetwork->outDegree(this->ego()))/pNetwork->n()
+				 - this->lcentering;
+	for (int k = 0; k < count; k++)
+	{
+		double change = base;
+		if (this->outTieExists(alters[k]))
+		{
+			change = change - (2/pNetwork->n());
+		}
+		else
+		{
+			change = change + (2/pNetwork->n());
+		}
+		out[k] = change;
+	}
+}
+
 }

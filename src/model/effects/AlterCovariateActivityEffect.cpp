@@ -81,4 +81,39 @@ double AlterCovariateActivityEffect::tieStatistic(int alter)
 	return contribution;
 }
 
+/**
+ * Batched contributions: the sum over the ego's out-ties does not depend
+ * on the alter and is computed once (same order of additions, so the same
+ * values as calculateContribution).
+ */
+void AlterCovariateActivityEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	double egoSum = 0;
+	const Network * pNetwork = this->pNetwork();
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+			iter.valid();
+			iter.next())
+	{
+		egoSum += this->value(iter.actor());
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		double altervalue = this->value(alter);
+		double contribution = egoSum;
+		if (this->outTieExists(alter))
+		{
+			contribution -= altervalue;
+		}
+		contribution *= (2 * altervalue);
+		contribution += (altervalue * altervalue);
+		out[k] = contribution;
+	}
+}
+
 }

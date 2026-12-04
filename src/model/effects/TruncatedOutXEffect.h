@@ -27,6 +27,7 @@ public:
 	TruncatedOutXEffect(const EffectInfo * pEffectInfo);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 
 protected:
 	virtual double egoStatistic(int ego,

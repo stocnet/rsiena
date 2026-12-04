@@ -92,6 +92,8 @@ void CovariateDistance2NetworkFunction::initialize(const Data * pData,
 	this->laverageInAlterValues = new double[this->pNetwork()->m()];
 	this->ltotalInAlterValues = new double[this->pNetwork()->m()];
 	this->laverageInAlterMissing = new bool[this->pNetwork()->m()];
+	this->lkeptValid = false;
+	this->lpKeptNetwork = 0;
 }
 
 /**
@@ -162,86 +164,132 @@ void CovariateDistance2NetworkFunction::preprocessEgo(int ego)
 	AlterFunction::preprocessEgo(ego);
 	// set up the covariate based on current values of the network
 	const Network * pNetwork = this->pNetwork();
+	int count = pNetwork->modificationCount();
 
-	if (this->loutgoing)
+	// The values do not depend on the ego: keep them while the network and
+	// (for a constant or changing covariate) the covariate do not change.
+	if (this->covariateFixed() && this->lkeptValid &&
+		this->lpKeptNetwork == pNetwork)
 	{
-	for (int i = 0; i < pNetwork->n(); i++)
-	{
-		int numberUsed = 0;
-		this->laverageAlterMissing[i] = true;
-		this->ltotalAlterValues[i] = 0;
-		if (pNetwork->outDegree(i) > 0)
+		if (count == this->lkeptCount)
 		{
-			for (IncidentTieIterator iter = pNetwork->outTies(i);
-				 iter.valid();
-				 iter.next())
+			return;
+		}
+		if (count == this->lkeptCount + 1 && pNetwork->lastChangeSender() >= 0)
+		{
+			if (this->loutgoing)
 			{
-				int j = iter.actor();
-				if (!((this->lexcludeMissing) && (this->missing(j))))
-				{
-					this->ltotalAlterValues[i] += CovariateNetworkAlterFunction::covvalue(j);
-					numberUsed++;
-				}
-			}
-
-			if (numberUsed > 0)
-			{
-				this->laverageAlterValues[i] =
-						(this->ltotalAlterValues[i] / numberUsed);
-				this->laverageAlterMissing[i] = false;
+				this->computeOutActor(pNetwork->lastChangeSender());
 			}
 			else
 			{
-				this->laverageAlterValues[i] = covmean();
+				this->computeInActor(pNetwork->lastChangeReceiver());
 			}
+			this->lkeptCount = count;
+			return;
+		}
+	}
+
+	if (this->loutgoing)
+	{
+		for (int i = 0; i < pNetwork->n(); i++)
+		{
+			this->computeOutActor(i);
+		}
+	}
+	else // not outgoing
+	{
+		for (int i = 0; i < pNetwork->m(); i++)
+		{
+			this->computeInActor(i);
+		}
+	}
+	this->lpKeptNetwork = pNetwork;
+	this->lkeptCount = count;
+	this->lkeptValid = true;
+}
+
+/**
+ * Total and average covariate value over the out-ties of actor i.
+ */
+void CovariateDistance2NetworkFunction::computeOutActor(int i)
+{
+	const Network * pNetwork = this->pNetwork();
+	int numberUsed = 0;
+	this->laverageAlterMissing[i] = true;
+	this->ltotalAlterValues[i] = 0;
+	if (pNetwork->outDegree(i) > 0)
+	{
+		for (IncidentTieIterator iter = pNetwork->outTies(i);
+			 iter.valid();
+			 iter.next())
+		{
+			int j = iter.actor();
+			if (!((this->lexcludeMissing) && (this->missing(j))))
+			{
+				this->ltotalAlterValues[i] += CovariateNetworkAlterFunction::covvalue(j);
+				numberUsed++;
+			}
+		}
+
+		if (numberUsed > 0)
+		{
+			this->laverageAlterValues[i] =
+					(this->ltotalAlterValues[i] / numberUsed);
+			this->laverageAlterMissing[i] = false;
 		}
 		else
 		{
 			this->laverageAlterValues[i] = covmean();
-			this->ltotalAlterValues[i] = 0;
-			this->laverageAlterMissing[i] = false;
 		}
 	}
+	else
+	{
+		this->laverageAlterValues[i] = covmean();
+		this->ltotalAlterValues[i] = 0;
+		this->laverageAlterMissing[i] = false;
 	}
-	else // not outgoing
+}
+
+/**
+ * Total and average covariate value over the in-ties of actor i.
+ */
+void CovariateDistance2NetworkFunction::computeInActor(int i)
+{
+	const Network * pNetwork = this->pNetwork();
+	int numberUsed = 0;
+	this->laverageInAlterMissing[i] = true;
+	this->ltotalInAlterValues[i] = 0;
+	if (pNetwork->inDegree(i) > 0)
 	{
-	for (int i = 0; i < pNetwork->m(); i++)
-	{
-		int numberUsed = 0;
-		this->laverageInAlterMissing[i] = true;
-		this->ltotalInAlterValues[i] = 0;
-		if (pNetwork->inDegree(i) > 0)
+		for (IncidentTieIterator iter = pNetwork->inTies(i);
+			 iter.valid();
+			 iter.next())
 		{
-			for (IncidentTieIterator iter = pNetwork->inTies(i);
-				 iter.valid();
-				 iter.next())
+			int j = iter.actor();
+			if (!((this->lexcludeMissing) && (this->missing(j))))
 			{
-				int j = iter.actor();
-				if (!((this->lexcludeMissing) && (this->missing(j))))
-				{
-					this->ltotalInAlterValues[i] += CovariateNetworkAlterFunction::covvalue(j);
-					numberUsed++;
-				}
+				this->ltotalInAlterValues[i] += CovariateNetworkAlterFunction::covvalue(j);
+				numberUsed++;
 			}
-			if (numberUsed > 0)
-			{
-				this->laverageInAlterValues[i] =
-					(this->ltotalInAlterValues[i] / numberUsed);
-				this->laverageInAlterMissing[i] = false;
-			}
-			else
-			{
-				this->laverageInAlterValues[i] = covmean();
-			}
+		}
+		if (numberUsed > 0)
+		{
+			this->laverageInAlterValues[i] =
+				(this->ltotalInAlterValues[i] / numberUsed);
+			this->laverageInAlterMissing[i] = false;
 		}
 		else
 		{
 			this->laverageInAlterValues[i] = covmean();
-			this->ltotalInAlterValues[i] = 0;
-			this->laverageInAlterMissing[i] = false;
 		}
 	}
-}
+	else
+	{
+		this->laverageInAlterValues[i] = covmean();
+		this->ltotalInAlterValues[i] = 0;
+		this->laverageInAlterMissing[i] = false;
+	}
 }
 
 /**
