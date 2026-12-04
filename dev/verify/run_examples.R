@@ -9,7 +9,7 @@
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
-out <- args[2]
+out <- normalizePath(args[2], winslash = "/", mustWork = FALSE)
 only <- if (length(args) >= 3) strsplit(args[3], ",")[[1]] else NULL
 
 library(RSiena, lib.loc = lib)
@@ -140,7 +140,7 @@ timeit("x10_symmetric_B",
 	siena07(ualg, data = udata, effects = ueff, batch = TRUE, silent = TRUE))
 
 ## merge into an existing result file when only some runs were requested
-outpath <- file.path(old, out)
+outpath <- out
 if (!is.null(only) && file.exists(outpath)) {
 	prev <- readRDS(outpath)$runs
 	prev[names(runs)] <- runs

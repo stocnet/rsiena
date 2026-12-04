@@ -39,6 +39,7 @@ baseline library: identical.
 | 1 (exception safety, small fixes) | all runs IDENTICAL |
 | 2 (chunked parallel phase 3) | all 9 runs IDENTICAL |
 | 3 (model-type-B loop guard, R fix) | all 10 runs IDENTICAL |
+| 4 (profiler, hot-path loop invariants) | all 10 runs IDENTICAL |
 
 ---
 
@@ -248,3 +249,108 @@ to test an `all.equal` result (avoids comparing `class()` with `==`).
   estimation stops early, for a negligible gain.
 * Phase 2 parallel: theta changes every Robbins–Monro iteration, so
   simulations cannot be batched without changing the algorithm.
+
+---
+
+## Step 4 — profiling and hot-path optimizations
+
+All changes in this step keep every floating-point operation in the same
+order (same `+=` sequence, same `max`/`exp`/sum/division), so the results are
+bit-identical. Verified: `dev/verify/dev_step4.rds` vs `baseline.rds`, all
+10 runs IDENTICAL.
+
+### 4.1 Built-in profiler (`src/utils/Profiler.h`, new)
+**Why.** We need to know where simulation time goes before optimizing.
+**What.** With `-DSIENA_PROFILE` (for example
+`$env:PKG_CPPFLAGS="-DSIENA_PROFILE"` before `R CMD INSTALL`),
+`SIENA_PROFILE_SCOPE("name")` times the enclosing scope with
+`std::chrono::steady_clock` and adds the result to a global registry. When
+the DLL is unloaded, the registry writes a table (calls, total seconds,
+µs per call) to the file named in `SIENA_PROFILE_OUT`. Without the define
+the macro is empty, so normal builds have zero overhead.
+Scopes were added in: `EpochSimulation.cpp` (runEpoch, runStep,
+calculateRates, chooseActor, accumulateRateScores), `DependentVariable.cpp`
+(calculateRates), `NetworkVariable.cpp` (makeChange, preprocessEgo,
+calculatePermissibleChanges, calculateTieFlipContributions,
+calculateTieFlipProbabilities, accumulateScores, accumulateDerivatives,
+probability), `BehaviorVariable.cpp` (makeChange, calculateProbabilities,
+probability, accumulateDerivatives), `MLSimulation.cpp` (MLStep,
+updateProbabilities), `StatisticCalculator.cpp` (calculateStatistics),
+`Cache.cpp` (initialize) and `siena07models.cpp` (forwardModel, mlPeriod).
+
+**Profile before step 4** (`x6` = MoM network + behaviour, `x7` = ML):
+
+| scope | x6 | x7 (ML) |
+|---|---|---|
+| forwardModel / mlPeriod | 8.7 s | 64.3 s |
+| Net::tieFlipProbabilities | 5.21 s | 46.2 s (17.1M calls) |
+| of which tieFlipContributions | 2.09 s | 13.3 s |
+| of which permissibleChanges | 0.24 s | 3.7 s |
+| remaining probability loops | ≈2.8 s | ≈28.7 s (≈1.7 µs/call) |
+| Cache::initialize | 0.37 s | 2.35 s |
+
+The effect calculations themselves were *not* the main cost. Most of the
+time went to per-alter, per-effect overhead in the loops that combine
+contributions into probabilities.
+
+### 4.2 `Cache.cpp`: map copied by value (bug-like inefficiency)
+**File:** `src/model/tables/Cache.cpp`, `pTwoNetworkCache` and `initialize`.
+`map<const Network *, TwoNetworkCache *> cacheMap = iter->second;` copied a
+whole `std::map` on each lookup. It is now a reference (`&`). Both functions
+only read the map, so behaviour is unchanged.
+
+### 4.3 `Network` range checks: no `std::string` on the fast path
+**Files:** `src/network/Network.h` lines 98–118, `src/network/Network.cpp`
+(old `checkSenderRange`/`checkReceiverRange`, including the `std::string`
+overload).
+**Why.** `tieValue`, `inTies`, `hasEdge`, `inDegree`, ... called
+`checkReceiverRange(i, std::string("..."))`. That built a heap string on
+*every* call, even though the check almost never fails.
+**What.** The checks are now inline in the header and only compare
+integers. On failure they call the out-of-line `[[noreturn]]`
+`throwSenderRange`/`throwReceiverRange`, which build the same message
+(`message + suffix + ": "` prefix) only then. Callers pass `const char *`
+literals. The overload `inTies(int, const char *)` replaces the
+`std::string` one. Error texts are unchanged.
+
+### 4.4 `NetworkVariable::calculatePermissibleChanges` (lines 838–870)
+`stepType() > -1`, `oneModeNetwork()`, `!upOnly(period)` and
+`!downOnly(period) && outDegree(ego) < maxDegree()` are loop-invariant and
+are now computed once before the alter loop instead of once per alter.
+`Rf_error("size of iterator != size setting")` (line 854) became
+`throw logic_error(...)`, so it unwinds through `SafeCall` (step 1) instead
+of longjmp-ing past destructors. `#include <stdexcept>` was added (line 12).
+
+### 4.5 `NetworkVariable::calculateTieFlipProbabilities` (from line 1222)
+**Why.** For every permitted alter and every effect, the loop called
+`this->pEvaluationFunction()->rEffects()[i]` (2 out-of-line calls),
+`this->pSimulation()->pModel()->needChangeContributions()` (2 out-of-line
+calls) and, for creation alters, `this->stepType()` twice. All of these are
+constant during the call.
+**What.** Before the loops: references to the three effect vectors, the
+`needChangeContributions` flag, `curStepType` and `addUniversalOffset`
+(`stepType == 0 || stepType >= 2`). Inside the loop, the alter's row of each
+contribution array is held in a local `const double *`. The arithmetic
+`contribution += parameter * contribution[alter][i]` is in the same order
+as before.
+`calculateTieFlipContributions` (line 948): the per-alter `stepType()` test
+was replaced by `permIter != 0`, which is equivalent there.
+
+### Measured effect (serial, same machine, `run_examples.R`)
+
+| run | baseline | step 4 |
+|---|---|---|
+| x6_s50_beh (MoM, network + behaviour) | 8.36 s | 6.78 s (−19%) |
+| x7_s50_ML (ML) | 66.25 s | 53.10 s (−20%) |
+| ex4_continuous | 1.16 s | 1.05 s |
+| x10_symmetric_B | 0.82 s | 0.75 s |
+
+### Next candidates (from the profile)
+* `calculateTieFlipContributions`: one virtual `calculateContribution` call
+  per alter per effect. Batch per effect (loop over alters inside the
+  effect) to cut virtual dispatch.
+* `Cache::initialize` (ML: 2.35 s): avoid re-initialising unchanged caches.
+* `EpochSimulation::chooseActor`: cumulative rates are rebuilt every step,
+  even when the rates are constant.
+* ML: `MLStep` makes about 40 probability calls per step. Many recompute
+  the same ego's contributions after an unrelated change.

@@ -9,11 +9,13 @@
  * NetworkVariable class.
  *****************************************************************************/
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 #include <cmath>
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
 #include <Rinternals.h>
+#include "utils/Profiler.h"
 #include "NetworkVariable.h"
 #include "network/NetworkUtils.h"
 #include "utils/Utils.h"
@@ -591,6 +593,7 @@ bool NetworkVariable::canMakeChange(int actor) const
  */
 void NetworkVariable::makeChange(int actor)
 {
+	SIENA_PROFILE_SCOPE("Net::makeChange");
 	int m;
 	this->lego = actor;
 	bool accept = true;
@@ -784,6 +787,7 @@ void NetworkVariable::makeChange(int actor)
  */
 void NetworkVariable::preprocessEgo(int ego)
 {
+	SIENA_PROFILE_SCOPE("Net::preprocessEgo");
 	// Let the effects do their preprocessing.
 
 	this->preprocessEgo(this->pEvaluationFunction(), ego);
@@ -814,6 +818,7 @@ void NetworkVariable::preprocessEgo(const Function * pFunction, int ego)
  */
 void NetworkVariable::calculatePermissibleChanges()
 {
+	SIENA_PROFILE_SCOPE("Net::permissibleChanges");
 	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
 
 	int m = this->m();
@@ -831,14 +836,22 @@ void NetworkVariable::calculatePermissibleChanges()
 		m = curSetting->getSize();
 	}
 
+	// These do not change during the loop below; they were evaluated for
+	// every alter before (out-of-line calls).
+	const bool settingsStep = this->stepType() > -1;
+	const bool oneMode = this->oneModeNetwork();
+	const bool withdrawalPermitted = !pData->upOnly(this->period());
+	const bool creationPermitted = (!pData->downOnly(this->period())) &&
+		this->lpNetwork->outDegree(this->lego) < pData->maxDegree();
+
   // Test each alter if a tie flip to that alter is permitted according to
   // upOnly/downOnly flags and the max degree.
 	for (int ii = 0; ii < m; ii++)
 	{
 		int i = ii;
-		if (this->stepType() > -1) {
+		if (settingsStep) {
 			if (!iter->valid()) {
-				Rf_error( "size of iterator != size setting");
+				throw logic_error("size of iterator != size setting");
 			}
 			i = iter->actor();
 			iter->next();
@@ -846,15 +859,13 @@ void NetworkVariable::calculatePermissibleChanges()
 
 		if (this->lpNetworkCache->outTieExists(i))
 		{
-			this->lpermitted[i] = !pData->upOnly(this->period());
+			this->lpermitted[i] = withdrawalPermitted;
 		}
-		else if (i != this->lego || !this->oneModeNetwork())
+		else if (i != this->lego || !oneMode)
 		{
-			this->lpermitted[i] =
-				// for comparability with siena3 comment this out
-				//	this->pSimulation()->active(this->pReceivers(), i) &&
-				(!pData->downOnly(this->period())) &&
-				this->lpNetwork->outDegree(this->lego) < pData->maxDegree();
+			// for comparability with siena3 this is not checked:
+			//	this->pSimulation()->active(this->pReceivers(), i)
+			this->lpermitted[i] = creationPermitted;
 		}
 		else
 		{
@@ -908,6 +919,7 @@ void NetworkVariable::calculatePermissibleChanges()
  */
 void NetworkVariable::calculateTieFlipContributions()
 {
+	SIENA_PROFILE_SCOPE("Net::tieFlipContributions");
 	int evaluationEffectCount = this->pEvaluationFunction()->rEffects().size();
 	int endowmentEffectCount = this->pEndowmentFunction()->rEffects().size();
 	int creationEffectCount = this->pCreationFunction()->rEffects().size();
@@ -933,7 +945,7 @@ void NetworkVariable::calculateTieFlipContributions()
 	{
 		alter = alteri;
 
-		if (this->stepType() != -1)
+		if (permIter != 0)
 		{
 			if (!permIter->valid()) {
 				Rf_error("permitted iter length != settings permitted size");
@@ -1092,6 +1104,7 @@ void NetworkVariable::calculateTieFlipContributions()
  */
 void NetworkVariable::calculateTieFlipProbabilities()
 {
+	SIENA_PROFILE_SCOPE("Net::tieFlipProbabilities");
 	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
 	// If a settings model, decide what to do. Pre-store probabilities
 	this->getStepType();
@@ -1206,11 +1219,23 @@ void NetworkVariable::calculateTieFlipProbabilities()
 
 	this->calculateTieFlipContributions();
 
-	int evaluationEffectCount = this->pEvaluationFunction()->rEffects().size();
-	int endowmentEffectCount = this->pEndowmentFunction()->rEffects().size();
-	int creationEffectCount = this->pCreationFunction()->rEffects().size();
+	// Loop invariants, hoisted out of the per-alter loops below (these were
+	// out-of-line accessor calls evaluated per alter and per effect).
+	const vector<Effect *> & rEvaluationEffects =
+		this->pEvaluationFunction()->rEffects();
+	const vector<Effect *> & rEndowmentEffects =
+		this->pEndowmentFunction()->rEffects();
+	const vector<Effect *> & rCreationEffects =
+		this->pCreationFunction()->rEffects();
+	int evaluationEffectCount = rEvaluationEffects.size();
+	int endowmentEffectCount = rEndowmentEffects.size();
+	int creationEffectCount = rCreationEffects.size();
+	const bool needChangeContributions =
+		this->pSimulation()->pModel()->needChangeContributions();
+	const int curStepType = this->stepType();
+	const bool addUniversalOffset = (curStepType == 0) || (curStepType >= 2);
 
-	if (this->pSimulation()->pModel()->needChangeContributions()) {
+	if (needChangeContributions) {
 		this->lpChangeContribution =
 				new map<const EffectInfo *, vector<double> >();
 // used to be  >[evaluationEffectCount+endowmentEffectCount+creationEffectCount];
@@ -1283,47 +1308,49 @@ void NetworkVariable::calculateTieFlipProbabilities()
 
 			double contribution = 0;
 
+			const double * evalContr = this->levaluationEffectContribution[alter];
 			for (int i = 0; i < evaluationEffectCount; i++)
 			{
-				Effect * pEffect = this->pEvaluationFunction()->rEffects()[i];
-				contribution += pEffect->parameter()
-					* this->levaluationEffectContribution[alter][i];
-				if (this->pSimulation()->pModel()->needChangeContributions())
+				Effect * pEffect = rEvaluationEffects[i];
+				contribution += pEffect->parameter() * evalContr[i];
+				if (needChangeContributions)
 				{
 					(*this->lpChangeContribution)[pEffect->pEffectInfo()].at(alter) =
-					this->levaluationEffectContribution[alter][i];
+						evalContr[i];
 				}
 			}
 
 			if (this->lpNetworkCache->outTieExists(alter))
 			{
+				const double * endowContr =
+					this->lendowmentEffectContribution[alter];
 				for (int i = 0; i < endowmentEffectCount; i++)
 				{
-					Effect * pEffect = this->pEndowmentFunction()->rEffects()[i];
-					contribution += pEffect->parameter()
-						* this->lendowmentEffectContribution[alter][i];
-					if (this->pSimulation()->pModel()->needChangeContributions())
+					Effect * pEffect = rEndowmentEffects[i];
+					contribution += pEffect->parameter() * endowContr[i];
+					if (needChangeContributions)
 					{
 						(* this->lpChangeContribution)[pEffect->pEffectInfo()].at(alter) =
-							this->lendowmentEffectContribution[alter][i];
+							endowContr[i];
 					}
 				}
 			}
 			else
 			{
+				const double * creatContr =
+					this->lcreationEffectContribution[alter];
 				for (int i = 0; i < creationEffectCount; i++)
 				{
-					Effect * pEffect = this->pCreationFunction()->rEffects()[i];
-					contribution += pEffect->parameter()
-						* this->lcreationEffectContribution[alter][i];
-					if (this->pSimulation()->pModel()->needChangeContributions())
+					Effect * pEffect = rCreationEffects[i];
+					contribution += pEffect->parameter() * creatContr[i];
+					if (needChangeContributions)
 					{
 						(* this->lpChangeContribution)[pEffect->pEffectInfo()].at(alter) =
-							this->lcreationEffectContribution[alter][i];
+							creatContr[i];
 					}
 				}
 //				for settings model:
-				if ((this->stepType() == 0) || (this->stepType() >= 2))
+				if (addUniversalOffset)
 				{
 					contribution += pData->universalOffset();
 				}
@@ -1354,7 +1381,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
 	for (int alteri = 0; alteri < m; alteri++) {
 		alter = alteri;
 
-		if (this->stepType() != -1)
+		if (curStepType != -1)
 		{
 			if (!permIter->valid())
 			{
@@ -1456,6 +1483,7 @@ void NetworkVariable::calculateTieFlipProbabilities()
  */
 void NetworkVariable::accumulateScores(int alter) const
 {
+	SIENA_PROFILE_SCOPE("Net::accumulateScores");
 	int m = this->m();
 	int sumPermitted = 0;
 	Setting* curSetting = 0;
@@ -2352,6 +2380,7 @@ bool NetworkVariable::calculateModelTypeBProbabilities()
  */
 double NetworkVariable::probability(MiniStep * pMiniStep)
 {
+	SIENA_PROFILE_SCOPE("Net::probability(ML)");
 	// Initialize the cache object for the current ego
 	this->pSimulation()->pCache()->initialize(pMiniStep->ego());
 
@@ -2393,6 +2422,7 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
  */
 void NetworkVariable::accumulateDerivatives() const
 {
+	SIENA_PROFILE_SCOPE("Net::accumulateDerivatives");
 	int totalEvaluationEffects = this->pEvaluationFunction()->rEffects().size();
 	int totalEndowmentEffects = this->pEndowmentFunction()->rEffects().size();
 	int totalCreationEffects = this->pCreationFunction()->rEffects().size();

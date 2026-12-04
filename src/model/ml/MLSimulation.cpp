@@ -15,6 +15,7 @@
 #include <cmath>
 #include <R_ext/Error.h>
 #include <memory>
+#include "utils/Profiler.h"
 #include "MLSimulation.h"
 
 #include <Rinternals.h>
@@ -159,6 +160,7 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 	MiniStep * pFirstMiniStep,
 	MiniStep * pLastMiniStep)
 {
+	SIENA_PROFILE_SCOPE("ML::updateProbabilities");
 	// Initialize the variables as of the beginning of the period
 	resetVariables();
 
@@ -321,6 +323,7 @@ void MLSimulation::setUpProbabilityArray()
  */
 void MLSimulation::MLStep()
 {
+	SIENA_PROFILE_SCOPE("ML::MLStep");
 	int stepType = nextIntWithProbabilities(NBRTYPES, this->lprobabilityArray);
 	int c0 = this->lcurrentPermutationLength;
 //	Rf_PrintValue(getChainDF(*this->pChain()));

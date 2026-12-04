@@ -15,6 +15,7 @@
 #include <R_ext/Error.h>
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
+#include "utils/Profiler.h"
 #include "SdeSimulation.h"
 #include "EpochSimulation.h"
 #include "utils/Random.h"
@@ -341,6 +342,7 @@ void EpochSimulation::initialize(int period) {
  * Simulates one complete period for the model and data
  */
 void EpochSimulation::runEpoch(int period) {
+	SIENA_PROFILE_SCOPE("Epoch::runEpoch");
 	this->initialize(period);
 	for (int nIter = 0;; nIter++) {
 		this->runStep();
@@ -377,6 +379,7 @@ void EpochSimulation::runEpoch(int period) {
  * Simulates a single step of the actor-oriented model.
  */
 void EpochSimulation::runStep() {
+	SIENA_PROFILE_SCOPE("Epoch::runStep");
 	this->calculateRates();
 	this->drawTimeIncrement();
 	double nextTime = this->ltime + this->ltau;
@@ -464,6 +467,7 @@ void EpochSimulation::runStep() {
  * the total rates of change for each variable summed over all actors.
  */
 void EpochSimulation::calculateRates() {
+	SIENA_PROFILE_SCOPE("Epoch::calculateRates");
 	this->lgrandTotalRate = 0;
 
 	for (unsigned i = 0; i < this->lvariables.size(); i++) {
@@ -590,6 +594,7 @@ DependentVariable * EpochSimulation::chooseVariable() const {
  * for the given variable.
  */
 int EpochSimulation::chooseActor(const DependentVariable * pVariable) const {
+	SIENA_PROFILE_SCOPE("Epoch::chooseActor");
 	for (int i = 0; i < pVariable->n(); i++) {
 		this->lcummulativeRates[i] = pVariable->rate(i);
 
@@ -607,6 +612,7 @@ int EpochSimulation::chooseActor(const DependentVariable * pVariable) const {
  */
 void EpochSimulation::accumulateRateScores(double tau,
 		const DependentVariable * pSelectedVariable, int selectedActor) {
+	SIENA_PROFILE_SCOPE("Epoch::accumulateRateScores");
 	for (unsigned i = 0; i < this->lvariables.size(); i++) {
 
 		if (this->lvariables[i]->symmetric() && this->lvariables[i]->networkModelTypeB()) {
