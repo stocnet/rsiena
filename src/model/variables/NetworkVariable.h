@@ -87,7 +87,9 @@ private:
 	void preprocessEgo(const Function * pFunction, int ego);
 	void calculatePermissibleChanges();
 	void calculateTieFlipContributions();
-	void calculateTieFlipProbabilities();
+	// onlyAlter >= 0: only lprobabilities[onlyAlter] is normalized (the others
+	// keep their unnormalized values); for ML steps that need no scores.
+	void calculateTieFlipProbabilities(int onlyAlter = -1);
 	void accumulateScores(int alter) const;
 	void accumulateDerivatives() const;
 	void copyChangeContributions(MiniStep * pMiniStep) const;

@@ -83,6 +83,22 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 		Report(c("The", nbrNodes, "simulations of each iteration are run in",
 				z$nodeThreads, "threads.\n"), outf)
     }
+    ## Maximum likelihood with nbrNodes >= 2 and no cluster given: unless
+    ## options(RSiena.nodeThreads = FALSE) or RSiena.threads = 1, no PSOCK
+    ## processes (one per period) are started. The periods of every
+    ## iteration run in threads anyway (maxlikec), and phase 3 runs
+    ## nbrNodes independent chains per period in threads (z$mlChains).
+    z$mlChains <- 1L
+    if (useCluster && !clusterIter && !length(cl) && nbrNodes >= 2 &&
+		sienaMLNodesAsThreads(z, x))
+    {
+		z$mlChains <- as.integer(nbrNodes)
+		z$int2 <- 1
+		useCluster <- FALSE
+		Report(c("Maximum likelihood: phase 3 uses", nbrNodes,
+				"independent chains per period, run in", sienaThreads(),
+				"threads.\n"), outf)
+    }
     ##
     ##if conditional, FRAN changes z$theta etc
     #######################################################
@@ -441,6 +457,18 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 		stopCluster(cl)
 	}
     z
+}
+
+##@sienaMLNodesAsThreads siena07 Maximum likelihood: nbrNodes as threads?
+## As sienaNodesAsThreads, for maxlikec: not with RSiena.threads = 1, chains,
+## phase2imp or the chain store (then the PSOCK cluster by period is used,
+## as before).
+sienaMLNodesAsThreads <- function(z, x)
+{
+	isTRUE(getOption("RSiena.nodeThreads", TRUE)) && sienaThreadedPath() &&
+		identical(x$FRANname, "maxlikec") && isTRUE(x$maxlike) &&
+		!isTRUE(z$returnChains) && !isTRUE(x$phase2imp) &&
+		!isTRUE(as.logical(z$addChainToStore))
 }
 
 ##@sienaNodesAsThreads siena07 Run the nbrNodes simulations in threads?

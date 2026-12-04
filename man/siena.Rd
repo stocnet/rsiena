@@ -242,16 +242,19 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
  is multiplied by \code{r}.
 
  \emph{Threads.} By default the simulations run in several threads of the
- R process: the periods (and groups) of one simulation, the independent
- simulations of phases 1 and 3, and, for maximum likelihood, phase 3 with
- \code{getOption("RSiena.mlChains", 8)} independent Markov chains per period.
+ R process: the periods (and groups) of one simulation, and the independent
+ simulations of phases 1 and 3. For maximum likelihood, the periods run in
+ parallel threads, and with \code{nbrNodes} \eqn{\ge 2} phase 3 uses
+ \code{nbrNodes} independent Markov chains per period, run in threads (no
+ separate R processes are started).
  The number of threads is the number of physical cores, at most 8; set it
  with \code{options(RSiena.threads = k)}. The results depend on the seed
- but not on the number of threads, so they are the same on every machine.
- \code{options(RSiena.threads = 1)} gives the serial simulation (and one
- chain for maximum likelihood) of earlier versions of RSiena, with R's
- random numbers, and therefore exactly their results; the threaded results
- differ from these within Monte Carlo error.
+ (and \code{nbrNodes}) but not on the number of threads, so they are the
+ same on every machine.
+ \code{options(RSiena.threads = 1)} gives the serial simulation of earlier
+ versions of RSiena (and processes for \code{nbrNodes} with maximum
+ likelihood), with R's random numbers, and therefore exactly their results;
+ the threaded results differ from these within Monte Carlo error.
 }
 \value{
   \code{siena} returns an object of class \code{\link{sienaFit}}, some parts of which are:

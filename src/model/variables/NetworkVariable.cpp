@@ -1186,7 +1186,7 @@ void NetworkVariable::calculateTieFlipContributions()
  * calculates the probability of each actor
  * for being chosen as alter for the next tie flip.
  */
-void NetworkVariable::calculateTieFlipProbabilities()
+void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 {
 	SIENA_PROFILE_SCOPE("Net::tieFlipProbabilities");
 	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
@@ -1532,6 +1532,20 @@ void NetworkVariable::calculateTieFlipProbabilities()
 		// multiply by the reciprocal instead of dividing per alter
 		// (not bit-identical; differs in the last bit at most)
 		const double reciprocalTotal = 1.0 / total;
+		if (onlyAlter >= 0 && permIter == 0)
+		{
+			// Only one probability is needed (ML without scores): normalize
+			// it as the loop below would, and leave the others.
+			if (this->lpermitted[onlyAlter])
+			{
+				this->lprobabilities[onlyAlter] *= reciprocalTotal;
+			}
+			else
+			{
+				this->lprobabilities[onlyAlter] = 0;
+			}
+			return;
+		}
 		// this loop requires that permIter processes its entries in ascending order (which it does)
 		for (int alter = 0; alter < m; alter++)
 		{
@@ -1566,11 +1580,14 @@ void NetworkVariable::calculateTieFlipProbabilities()
 	}
 	else
 	{
-		Rprintf("total = %f\n", total);
-		Rprintf("this actor = %d\n", (this->lego + 1) );
-		Rprintf("this period = %d\n", (this->period() + 1) );
-		// counting starts at 0
-		throw std::runtime_error("total probability non-positive");
+		// (no Rprintf: this may run on a worker thread)
+		if (permIter != 0)
+		{
+			delete permIter;
+		}
+		throw std::runtime_error("total probability non-positive (total = " +
+			std::to_string(total) + ", actor " + std::to_string(this->lego + 1) +
+			", period " + std::to_string(this->period() + 1) + ")");
 	}
 
 	// delete iter
@@ -2476,12 +2493,17 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
 	}
 	else
 	{
-		this->calculateTieFlipProbabilities();
-		if (this->pSimulation()->needScores())
+		const bool scores = this->pSimulation()->needScores();
+		const bool derivatives = this->pSimulation()->needDerivatives();
+		// without scores and derivatives only the probability of this alter
+		// is used
+		this->calculateTieFlipProbabilities(scores || derivatives ? -1 :
+			pNetworkChange->alter());
+		if (scores)
 		{
 			this->accumulateScores(pNetworkChange->alter());
 		}
-		if (this->pSimulation()->needDerivatives())
+		if (derivatives)
 		{
 			this->accumulateDerivatives();
 		}
