@@ -28,6 +28,7 @@ public:
 
 	void initialize(int ego);
 	virtual int get(int i);
+	virtual const int * values();
 
 protected:
 	int ego() const;

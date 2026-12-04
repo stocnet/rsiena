@@ -68,6 +68,22 @@ int ConfigurationTable::get(int i)
 }
 
 
+/**
+ * Returns the whole table, recalculated first if the network has changed
+ * (the same check as in get).
+ */
+const int * ConfigurationTable::values()
+{
+	if (this->lpNetwork->modificationCount() != this->llastModificationCount)
+	{
+		this->calculate();
+		this->llastModificationCount = this->lpNetwork->modificationCount();
+	}
+
+	return this->ltable;
+}
+
+
 // ----------------------------------------------------------------------------
 // Section: Accessors
 // ----------------------------------------------------------------------------

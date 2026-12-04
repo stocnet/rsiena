@@ -47,6 +47,9 @@ public:
 	virtual ~ConfigurationTable();
 
 	virtual int get(int i);
+	// The whole (up-to-date) table: values()[i] == get(i). Lets batched
+	// effect code do one virtual call per batch instead of one per alter.
+	virtual const int * values();
 
 protected:
 	NetworkCache * pOwner() const;

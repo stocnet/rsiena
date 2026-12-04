@@ -104,4 +104,7 @@ double IndegreePopularityEffect::tieStatistic(int alter)
 	return statistic;
 }
 
+
+SIENA_NETWORK_BATCH_CONTRIBUTIONS(IndegreePopularityEffect)
+
 }

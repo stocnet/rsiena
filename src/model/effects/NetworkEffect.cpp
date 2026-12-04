@@ -117,20 +117,16 @@ void NetworkEffect::preprocessEgo(int ego)
 
 
 /**
- * Returns if there is a tie from the current ego to the given alter.
+ * Default batched contributions: one virtual calculateContribution call per
+ * alter (exactly what the per-alter loop in NetworkVariable did before).
  */
-bool NetworkEffect::outTieExists(int alter) const
+void NetworkEffect::calculateContributions(const int * alters, int count,
+	double * out) const
 {
-	return this->lpNetworkCache->outTieExists(alter);
-}
-
-
-/**
- * Returns if there is a tie from the given alter to the current ego.
- */
-bool NetworkEffect::inTieExists(int alter) const
-{
-	return this->lpNetworkCache->inTieExists(alter);
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->calculateContribution(alters[k]);
+	}
 }
 
 

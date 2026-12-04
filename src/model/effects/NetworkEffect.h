@@ -13,7 +13,25 @@
 #define NETWORKEFFECT_H_
 
 #include "Effect.h"
+#include "model/tables/NetworkCache.h"
 #include <utility>
+
+// Defines Cls::calculateContributions as a loop over the *qualified*
+// (non-virtual, inlinable) Cls::calculateContribution. Use only in the .cpp
+// of a class from which no other class derives, after the definition of
+// Cls::calculateContribution, and declare the override in the class.
+#define SIENA_NETWORK_BATCH_CONTRIBUTIONS(Cls) \
+	void Cls::calculateContributions(const int * alters, int count, \
+		double * out) const \
+	{ \
+		for (int k = 0; k < count; k++) \
+		{ \
+			out[k] = Cls::calculateContribution(alters[k]); \
+		} \
+	}
+#define SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS \
+	void calculateContributions(const int * alters, int count, \
+		double * out) const override;
 
 namespace siena
 {
@@ -66,6 +84,17 @@ public:
 	 */
 	virtual double calculateContribution(int alter) const = 0;
 
+	/**
+	 * Batched form of calculateContribution: out[k] receives the
+	 * contribution for alters[k], k = 0..count-1. The default calls the
+	 * virtual calculateContribution per alter. Leaf effect classes on the
+	 * hot path override it (see SIENA_NETWORK_BATCH_CONTRIBUTIONS) so that
+	 * the per-alter call is direct and can be inlined. Results must be
+	 * exactly those of calculateContribution.
+	 */
+	virtual void calculateContributions(const int * alters, int count,
+		double * out) const;
+
 	virtual double evaluationStatistic();
 	virtual std::pair<double, double * > evaluationStatistic(bool needActorStatistics);
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
@@ -97,8 +126,15 @@ protected:
 	inline ConfigurationTable * pRBTable() const;
 	inline ConfigurationTable * pFRTable() const;
 	inline ConfigurationTable * pBRTable() const;
-	bool inTieExists(int alter) const;
-	bool outTieExists(int alter) const;
+	// Inline (were out of line in NetworkEffect.cpp): called per alter.
+	bool inTieExists(int alter) const
+	{
+		return this->lpNetworkCache->inTieExists(alter);
+	}
+	bool outTieExists(int alter) const
+	{
+		return this->lpNetworkCache->outTieExists(alter);
+	}
 
 private:
 	// The network this effect is associated with

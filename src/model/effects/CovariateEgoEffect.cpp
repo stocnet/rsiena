@@ -122,4 +122,7 @@ bool CovariateEgoEffect::egoEffect() const
 	return true;
 }
 
+
+SIENA_NETWORK_BATCH_CONTRIBUTIONS(CovariateEgoEffect)
+
 }

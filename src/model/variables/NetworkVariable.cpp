@@ -941,6 +941,34 @@ void NetworkVariable::calculateTieFlipContributions()
 		permIter = curSetting->getPermittedSteps();
 		m = curSetting->getPermittedSize();
 	}
+	// Pass 1: visit the alters in the same order as before (all alters, or
+	// the permitted steps of the setting), fill the NaN / 0 entries, and
+	// collect the alters that need contributions from the effects.
+	//   evaluation: permitted && (two-mode || alter != ego); the sign is
+	//               reversed for tie withdrawals.
+	//   endowment:  permitted && tie to alter exists (withdrawal); negated.
+	//   creation:   permitted && no tie to alter && (two-mode || alter != ego).
+	// Pass 2 (effect-major): each effect computes the contributions for all
+	// its alters in one batched call. Each contribution is a function of the
+	// current state only, so the values are exactly those of the previous
+	// alter-major loop; only the order of the (independent) calls changes.
+
+	int maxAlters = max(m, this->m()) + 1;
+	if ((int) this->levaluationAlters.size() < maxAlters)
+	{
+		this->levaluationAlters.resize(maxAlters);
+		this->lendowmentAlters.resize(maxAlters);
+		this->lcreationAlters.resize(maxAlters);
+		this->lcontributionBuffer.resize(maxAlters);
+	}
+	int * evaluationAlters = this->levaluationAlters.data();
+	int * endowmentAlters = this->lendowmentAlters.data();
+	int * creationAlters = this->lcreationAlters.data();
+	double * buffer = this->lcontributionBuffer.data();
+	int evaluationAlterCount = 0;
+	int endowmentAlterCount = 0;
+	int creationAlterCount = 0;
+
 	for (int alteri = 0; alteri < m; alteri++)
 	{
 		alter = alteri;
@@ -948,7 +976,9 @@ void NetworkVariable::calculateTieFlipContributions()
 		if (permIter != 0)
 		{
 			if (!permIter->valid()) {
-				Rf_error("permitted iter length != settings permitted size");
+				delete permIter;
+				throw logic_error(
+					"permitted iter length != settings permitted size");
 			}
 			alter = permIter->actor();
 			permIter->next();
@@ -959,101 +989,98 @@ void NetworkVariable::calculateTieFlipContributions()
 		// No change, zero contribution; this is done at the end
 		// of calculateTieFlipContributions.
 
-		if (this->lpermitted[alter] && (twoModeNetwork || alter != this->lego))
-		// The second condition seems superfluous,
-		// as (alter == this->lego) is dealt with later.
-		// TODO: check if this can safely be dropped.
+		bool permitted = this->lpermitted[alter];
+		bool outTie = this->lpNetworkCache->outTieExists(alter);
+		bool notEgo = twoModeNetwork || alter != this->lego;
+
+		if (permitted && notEgo)
+		{
+			evaluationAlters[evaluationAlterCount++] = alter;
+		}
+		else if (!permitted)
 		{
 			for (int i = 0; i < evaluationEffectCount; i++)
 			{
-				NetworkEffect * pEffect =
-					(NetworkEffect *) rEvaluationEffects[i];
-				double contribution = pEffect->calculateContribution(alter);
-
-				// Tie withdrawals contribute in the opposite way
-
-				if (this->lpNetworkCache->outTieExists(alter))
-				{
-					contribution = -contribution;
-				}
-
-				this->levaluationEffectContribution[alter][i] = contribution;
-			}
-		}
-		else
-		{
-			if (!this->lpermitted[alter])
-				{
-				for (int i = 0; i < evaluationEffectCount; i++)
-				{
 				this->levaluationEffectContribution[alter][i] = R_NaN;
-				}
 			}
 		}
 
 		// The endowment effects have non-zero contributions on tie
 		// withdrawals only
 		// TODO: Isn't there && (twoModeNetwork || alter != this->lego) missing?
-		if (this->lpNetworkCache->outTieExists(alter) &&
-			this->lpermitted[alter])
+		if (outTie && permitted)
 		{
-			for (int i = 0; i < endowmentEffectCount; i++)
-			{
-				NetworkEffect * pEffect =
-					(NetworkEffect *) rEndowmentEffects[i];
-				this->lendowmentEffectContribution[alter][i] =
-					-pEffect->calculateContribution(alter);
-			}
+			endowmentAlters[endowmentAlterCount++] = alter;
 		}
 		else
 		{
+			double fill = permitted ? 0 : R_NaN;
 			for (int i = 0; i < endowmentEffectCount; i++)
 			{
-				if (!this->lpermitted[alter])
-				{
-					this->lendowmentEffectContribution[alter][i] = R_NaN;
-				}
-				else
-				{
-					this->lendowmentEffectContribution[alter][i] = 0;
-				}
+				this->lendowmentEffectContribution[alter][i] = fill;
 			}
 		}
 
 		// The tie creation effects have non-zero contributions on tie
 		// creation only
 
-		if (!this->lpNetworkCache->outTieExists(alter) &&
-			this->lpermitted[alter] &&
-			(twoModeNetwork || alter != this->lego))
+		if (!outTie && permitted && notEgo)
 		{
-			for (int i = 0; i < creationEffectCount; i++)
-			{
-				NetworkEffect * pEffect =
-					(NetworkEffect *) rCreationEffects[i];
-				double contribution =
-					pEffect->calculateContribution(alter);
-
-				this->lcreationEffectContribution[alter][i] = contribution;
-			}
+			creationAlters[creationAlterCount++] = alter;
 		}
 		else
 		{
+			double fill = permitted ? 0 : R_NaN;
 			for (int i = 0; i < creationEffectCount; i++)
 			{
-				if (!this->lpermitted[alter])
-				{
-					this->lcreationEffectContribution[alter][i] = R_NaN;
-				}
-				else
-				{
-					this->lcreationEffectContribution[alter][i] = 0;
-				}
+				this->lcreationEffectContribution[alter][i] = fill;
 			}
 		}
 	}
 	if (permIter != 0) {
 		delete permIter;
+	}
+
+	for (int i = 0; i < evaluationEffectCount; i++)
+	{
+		NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
+		pEffect->calculateContributions(evaluationAlters,
+			evaluationAlterCount, buffer);
+		for (int k = 0; k < evaluationAlterCount; k++)
+		{
+			int a = evaluationAlters[k];
+			double contribution = buffer[k];
+			// Tie withdrawals contribute in the opposite way
+			if (this->lpNetworkCache->outTieExists(a))
+			{
+				contribution = -contribution;
+			}
+			this->levaluationEffectContribution[a][i] = contribution;
+		}
+	}
+
+	for (int i = 0; i < endowmentEffectCount; i++)
+	{
+		NetworkEffect * pEffect = (NetworkEffect *) rEndowmentEffects[i];
+		pEffect->calculateContributions(endowmentAlters,
+			endowmentAlterCount, buffer);
+		for (int k = 0; k < endowmentAlterCount; k++)
+		{
+			this->lendowmentEffectContribution[endowmentAlters[k]][i] =
+				-buffer[k];
+		}
+	}
+
+	for (int i = 0; i < creationEffectCount; i++)
+	{
+		NetworkEffect * pEffect = (NetworkEffect *) rCreationEffects[i];
+		pEffect->calculateContributions(creationAlters,
+			creationAlterCount, buffer);
+		for (int k = 0; k < creationAlterCount; k++)
+		{
+			this->lcreationEffectContribution[creationAlters[k]][i] =
+				buffer[k];
+		}
 	}
 
 	// need to initialise the no-effect option of alter = this->m() for

@@ -49,4 +49,23 @@ double ThreeCyclesEffect::tieStatistic(int alter)
 	return this->pReverseTwoPathTable()->get(alter) / 3.0;
 }
 
+
+/**
+ * Batched contributions: one table lookup per batch (same values as
+ * calculateContribution).
+ */
+void ThreeCyclesEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const int * reverseTwoPaths = this->pReverseTwoPathTable()->values();
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = reverseTwoPaths[alters[k]];
+	}
+}
+
 }

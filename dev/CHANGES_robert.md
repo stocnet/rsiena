@@ -40,6 +40,7 @@ baseline library: identical.
 | 2 (chunked parallel phase 3) | all 9 runs IDENTICAL |
 | 3 (model-type-B loop guard, R fix) | all 10 runs IDENTICAL |
 | 4 (profiler, hot-path loop invariants) | all 10 runs IDENTICAL |
+| 5 (batched effect contributions) | all 10 runs IDENTICAL |
 
 ---
 
@@ -354,3 +355,93 @@ was replaced by `permIter != 0`, which is equivalent there.
   even when the rates are constant.
 * ML: `MLStep` makes about 40 probability calls per step. Many recompute
   the same ego's contributions after an unrelated change.
+
+---
+
+## Step 5 — batched (effect-major) network effect contributions
+
+Verified: `dev/verify/dev_step5.rds` vs `baseline.rds`, all 10 runs
+IDENTICAL.
+
+### 5.1 New batched interface
+**Files:** `src/model/effects/NetworkEffect.h` / `.cpp`.
+* `virtual void calculateContributions(const int * alters, int count,
+  double * out) const` sets `out[k]` to the contribution for `alters[k]`.
+  The default implementation (`NetworkEffect.cpp`) calls the virtual
+  `calculateContribution` per alter, so every effect works unchanged.
+* Macros `SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS` (in the class) and
+  `SIENA_NETWORK_BATCH_CONTRIBUTIONS(Cls)` (in the `.cpp`) define an
+  override that loops over the *qualified* `Cls::calculateContribution`.
+  That is a direct call the compiler can inline, so there is no virtual
+  dispatch per alter.
+  **Rule:** use them only for classes from which nothing derives. In a
+  derived class the qualified call would bypass an override.
+* `inTieExists` / `outTieExists` moved from `NetworkEffect.cpp` into the
+  header as inline functions (they are called per alter). `NetworkEffect.h`
+  now includes `model/tables/NetworkCache.h`.
+
+### 5.2 `ConfigurationTable::values()`
+**Files:** `src/model/tables/ConfigurationTable.h/.cpp`,
+`EgocentricConfigurationTable.h/.cpp`.
+New virtual `const int * values()` returns the whole table after the same
+"recalculate if stale" check as `get(i)`. Batched effects do one virtual
+call per batch instead of one `get` per alter.
+
+### 5.3 `NetworkVariable::calculateTieFlipContributions` (lines 944–1084)
+**Before:** for each alter, for each effect, a virtual
+`calculateContribution(alter)`.
+**After:**
+1. One pass over the alters, in the same order (all alters, or the
+   setting's permitted steps). It writes the NaN / 0 entries exactly as
+   before and collects three alter lists:
+   * evaluation: `permitted && (twoMode || alter != ego)`
+   * endowment: `permitted && outTie`
+   * creation: `permitted && !outTie && (twoMode || alter != ego)`
+2. For each effect, one `calculateContributions` call over its list. The
+   sign handling is as before: evaluation is negated for withdrawals and
+   endowment is always negated.
+
+Scratch lists and buffer are new members (`NetworkVariable.h`:
+`levaluationAlters`, `lendowmentAlters`, `lcreationAlters`,
+`lcontributionBuffer`). They are sized once, so nothing is allocated per
+call.
+
+**Why results are identical.** Each contribution is a pure function of the
+current state (network, caches, covariates, ego). Effects only read it, and
+the lazily computed configuration tables are deterministic. Only the order
+of the independent calls changes; each stored value is computed the same
+way.
+
+The `Rf_error` in this loop ("permitted iter length != settings permitted
+size") became `throw logic_error`, after deleting the iterator.
+
+### 5.4 Overrides for frequently used effects
+* Generic macro (direct inlined call): `DensityEffect`, `ReciprocityEffect`,
+  `IndegreePopularityEffect`, `CovariateAlterEffect`, `CovariateEgoEffect`,
+  `CovariateSimilarityEffect`.
+* Hand-written, with one table fetch per batch: `TransitiveTripletsEffect`
+  (two-path and in-star tables), `ThreeCyclesEffect` (reverse two-path),
+  `TransitiveTriadsEffect` (two-path). These return early when
+  `count == 0`, so the tables are not computed when no alter needs them.
+None of these classes has subclasses (checked with grep for
+`public <Class>`). Other effects use the default implementation and still
+benefit from the effect-major loop.
+
+### Measured effect
+
+| | step 4 | step 5 |
+|---|---|---|
+| `Net::tieFlipContributions`, x7 (profiled) | 12.67 s | 9.41 s (−26%) |
+| `Net::tieFlipContributions`, x6 (profiled) | 2.01 s | 1.42 s (−29%) |
+| x6_s50_beh total (normal build) | 6.78 s | 6.27 s |
+| x7_s50_ML total (normal build) | 53.10 s | 49.03 s |
+| vs. original baseline | | x6 −25%, x7 −26% |
+
+### Where the time is now (x7, profiled)
+`tieFlipProbabilities` is 37.7 s, of which contributions 9.4 s, permissible
+changes and preprocessing about 1.9 s. Most of the remaining ~26 s is the
+`exp` per alter and the normalisation. There are 17.1M calls with 50 alters
+each, so about 860M `exp` calls. `exp` cannot be replaced without changing
+results in the last bits. The real gain for ML is algorithmic:
+`MLSimulation` recomputes the whole distribution of an ego for every
+probability it needs.
