@@ -43,6 +43,13 @@ public:
 // a method constructed in this way is called a pure method.
 	virtual double value(int alter) const = 0; 
 
+	/**
+	 * Batched form of value: out[k] = value(alters[k]), k = 0..count-1.
+	 * The default calls value per alter; overrides must give exactly the
+	 * same values.
+	 */
+	virtual void values(const int * alters, int count, double * out) const;
+
 private:
 	int lego{};
 };

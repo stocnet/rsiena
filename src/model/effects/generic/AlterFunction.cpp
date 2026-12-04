@@ -63,4 +63,15 @@ void AlterFunction::preprocessEgo(int ego)
 	this->lego = ego;
 }
 
+/**
+ * Batched values: the default calls value() per alter.
+ */
+void AlterFunction::values(const int * alters, int count, double * out) const
+{
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->value(alters[k]);
+	}
+}
+
 }

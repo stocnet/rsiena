@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "CovariateDependentNetworkEffect.h"
+#include "data/ActorSet.h"
 #include "data/ConstantCovariate.h"
 #include "data/ChangingCovariate.h"
 #include "data/BehaviorLongitudinalData.h"
@@ -93,6 +94,7 @@ void CovariateDependentNetworkEffect::initialize(const Data * pData,
 		throw logic_error("Covariate or dependent behavior variable '" +
 			name + "' expected.");
 	}
+	this->cacheCovariate();
 }
 
 
@@ -131,46 +133,86 @@ void CovariateDependentNetworkEffect::initialize(const Data* pData,
 		throw logic_error(
 				"Covariate or dependent behavior variable '" + name + "' expected.");
 	}
+	this->cacheCovariate();
 }
 
 /**
- * Returns the covariate value for the given actor.
- * Note that this differs from what is done in BehaviorEffect,
- * where value is the non-centered and centeredValue is the centered value.
+ * Fills the per-period cache used by the inline value(), missing() and
+ * actor_similarity() (see the header). Called at the end of initialize.
  */
-double CovariateDependentNetworkEffect::value(const int i) const
+void CovariateDependentNetworkEffect::cacheCovariate()
 {
-    double value = 0;
-    
-    if (this->lpConstantCovariate)
-    {
-		value = this->lpConstantCovariate->value(i);
+	this->lcovariateValues = 0;
+	this->lcovariateMissing = 0;
+	this->lchangingCached = false;
+	this->lchangingValues.clear();
+	this->lchangingMissing.clear();
+	this->lbehaviorMean = 0;
+	this->lsimilarityRange = 0;
+	this->lsimilarityMean = 0;
+
+	if (this->lpConstantCovariate)
+	{
+		this->lcovariateValues = this->lpConstantCovariate->values();
+		this->lcovariateMissing = this->lpConstantCovariate->missings();
+		this->lsimilarityRange = this->lpConstantCovariate->range();
+		this->lsimilarityMean = this->lpConstantCovariate->similarityMean();
 	}
 	else if (this->lpChangingCovariate)
-    {
-		value = this->lpChangingCovariate->value(i, this->period() + lSimulatedOffset);
+	{
+		this->lsimilarityRange = this->lpChangingCovariate->range();
+		this->lsimilarityMean = this->lpChangingCovariate->similarityMean();
+		int observation = this->period() + this->lSimulatedOffset;
+		if (observation >= 0 &&
+			observation < this->lpChangingCovariate->observationCount())
+		{
+			int n = this->lpChangingCovariate->pActorSet()->n();
+			this->lchangingValues.resize(n);
+			this->lchangingMissing.resize(n);
+			for (int i = 0; i < n; i++)
+			{
+				this->lchangingValues[i] =
+					this->lpChangingCovariate->value(i, observation);
+				this->lchangingMissing[i] =
+					this->lpChangingCovariate->missing(i, observation);
+			}
+			this->lcovariateValues = this->lchangingValues.data();
+			this->lchangingCached = true;
+		}
 	}
-    else if (this->lpBehaviorData)
-    {
-        value = this->lvalues[i] - this->lpBehaviorData->overallMean();
-    }
-    else
-    {
-        value = this->lcontinuousValues[i] - this->lpContinuousData->overallMean();
-    }
-    
-    return value;
+	else if (this->lpBehaviorData)
+	{
+		this->lbehaviorMean = this->lpBehaviorData->overallMean();
+		this->lsimilarityRange = this->lpBehaviorData->range();
+		this->lsimilarityMean = this->lpBehaviorData->similarityMean();
+	}
+	else if (this->lpContinuousData)
+	{
+		this->lbehaviorMean = this->lpContinuousData->overallMean();
+		this->lsimilarityRange = this->lpContinuousData->range();
+		this->lsimilarityMean = this->lpContinuousData->similarityMean();
+	}
 }
 
+/**
+ * The value of a changing covariate that is not cached (simulated-state
+ * effects): the observation at the end of the period.
+ */
+double CovariateDependentNetworkEffect::changingValueUncached(int i) const
+{
+	return this->lpChangingCovariate->value(i,
+		this->period() + lSimulatedOffset);
+}
 
 /**
- * Returns if the covariate value for the given actor is missing.
+ * Returns if the covariate value for the given actor is missing, for the
+ * cases not cached by cacheCovariate().
  */
-bool CovariateDependentNetworkEffect::missing(int i) const
+bool CovariateDependentNetworkEffect::missingUncached(int i) const
 {
     bool missing = false;
 
-    if (this->lpConstantCovariate)
+	if (this->lpConstantCovariate)
     {
 		missing = this->lpConstantCovariate->missing(i);
 	}
@@ -188,10 +230,9 @@ bool CovariateDependentNetworkEffect::missing(int i) const
         missing = this->lpContinuousData->missing(this->period() + lSimulatedOffset, i);
 
     }
-    
+
     return missing;
 }
-
 
 /**
  * Returns the covariate number of cases.
@@ -259,42 +300,6 @@ double CovariateDependentNetworkEffect::covariateMaximum() const
 	return maxi;
 }
 
-
-/**
- * Returns the centered similarity of the given actors.
- */
-double CovariateDependentNetworkEffect::actor_similarity(int i, int j) const
-{
-	double similarity = 0;
-
-	if (this->lpConstantCovariate)
-	{
-		similarity =
-			this->lpConstantCovariate->similarity(
-				this->lpConstantCovariate->value(i),
-				this->lpConstantCovariate->value(j));
-	}
-	else if (this->lpChangingCovariate)
-	{
-		similarity =
-			this->lpChangingCovariate->similarity(this->value(i),
-				this->value(j));
-	}
-	else if (this->lpBehaviorData)
-	{
-		similarity =
-			this->lpBehaviorData->similarity(this->lvalues[i],
-				this->lvalues[j]);
-	}
-    else
-    {
-        similarity =
-            this->lpContinuousData->similarity(this->lcontinuousValues[i],
-                this->lcontinuousValues[j]);
-    }
-
-	return similarity;
-}
 
 /**
  * Returns the constant covariate associated with this effect.

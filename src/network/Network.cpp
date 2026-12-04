@@ -134,6 +134,8 @@ Network & Network::operator=(const Network & rNetwork) {
 
 		this->ltieCount = rNetwork.ltieCount;
 		this->lmodificationCount++;
+		this->llastChangeSender = -1;
+		this->llastChangeReceiver = -1;
 	}
 
 	if (!isOneMode()) {
@@ -270,6 +272,8 @@ int Network::changeTieValue(int i, int j, int v, ChangeType type) {
 	}
 	// Remember that the network has changed
 	this->lmodificationCount++;
+	this->llastChangeSender = i;
+	this->llastChangeReceiver = j;
 
 	// Act on tie withdrawal or introduction.
 	if (oldValue && !v) {
@@ -342,6 +346,8 @@ void Network::clear() {
 
 	// The network has changed
 	this->lmodificationCount++;
+	this->llastChangeSender = -1;
+	this->llastChangeReceiver = -1;
 
 	// fire network clear event
 	fireNetworkClearEvent();

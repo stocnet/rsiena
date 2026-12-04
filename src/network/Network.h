@@ -91,6 +91,11 @@ public:
 	void removeNetworkChangeListener(INetworkChangeListener* const listener);
 
 	inline int modificationCount() const;
+	// The tie (sender, receiver) changed by the last modification, if that
+	// modification was a single changeTieValue; -1 after bulk changes
+	// (assignment, clear) and initially.
+	int lastChangeSender() const { return this->llastChangeSender; }
+	int lastChangeReceiver() const { return this->llastChangeReceiver; }
 
 protected:
 	virtual int changeTieValue(int i, int j, int v, ChangeType type);
@@ -152,6 +157,8 @@ private:
 	// is changed.
 
 	int lmodificationCount {};
+	int llastChangeSender {-1};
+	int llastChangeReceiver {-1};
 
 };
 
