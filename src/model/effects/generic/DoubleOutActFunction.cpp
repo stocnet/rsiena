@@ -115,4 +115,70 @@ double DoubleOutActFunction::value(int alter) const
 	return statistic;
 }
 
+/**
+ * Batched values: the number of common out-neighbours of the ego in the two
+ * networks does not depend on the alter and is counted once (same values as
+ * value()).
+ */
+void DoubleOutActFunction::values(const int * alters, int count,
+	double * out) const
+{
+	bool counted = false;
+	double common = 0;
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		double statistic = 0;
+		if (this->secondOutTieExists(alter))
+		{
+			if (!counted)
+			{
+				const Network * pFirstNetwork = this->pFirstNetwork();
+				const Network * pSecondNetwork = this->pSecondNetwork();
+				for (CommonNeighborIterator iter(pFirstNetwork->outTies(this->ego()),
+						pSecondNetwork->outTies(this->ego()));
+					iter.valid();
+					iter.next())
+				{
+					common++;
+				}
+				counted = true;
+			}
+			statistic = common;
+			if (lchange)
+			{
+				if (this->lroot)
+				{
+					if (this->firstOutTieExists(alter))
+					{
+						statistic = (statistic * this->lsqrtTable->sqrt(statistic))
+							- ((statistic - 1) * this->lsqrtTable->sqrt(statistic - 1));
+					}
+					else
+					{
+						statistic = ((statistic+1) * this->lsqrtTable->sqrt(statistic+1))
+							- (statistic * this->lsqrtTable->sqrt(statistic));
+					}
+				}
+				else
+				{
+					if (this->firstOutTieExists(alter))
+					{
+						statistic = 2*statistic - 1;
+					}
+					else
+					{
+						statistic = 2*statistic + 1;
+					}
+				}
+			}
+			else if (this->lroot)
+			{
+				statistic = (this->lsqrtTable->sqrt(statistic));
+			}
+		}
+		out[k] = statistic;
+	}
+}
+
 }

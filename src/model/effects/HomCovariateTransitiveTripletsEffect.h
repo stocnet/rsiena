@@ -13,6 +13,7 @@
 #ifndef HOMCOVARIATETRANSITIVETRIPLETSEFFECT_H_
 #define HOMCOVARIATETRANSITIVETRIPLETSEFFECT_H_
 
+#include <vector>
 #include "model/effects/NetworkEffect.h"
 #include "CovariateDependentNetworkEffect.h"
 
@@ -26,6 +27,7 @@ public:
 	HomCovariateTransitiveTripletsEffect(
                    const EffectInfo * pEffectInfo, bool reciprocal);
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 
 protected:
 	virtual double tieStatistic(int alter);
@@ -35,6 +37,10 @@ private:
    // currently not implemented.
 
 	bool lreciprocal {};
+
+	// Per-ministep work array for the batched contributions.
+	mutable std::vector<int> linStars;
+	mutable std::vector<int> ltwoPaths;
 };
 
 }

@@ -12,6 +12,7 @@
 #ifndef COVARIATETRANSITIVETRIPLETSEFFECT_H_
 #define COVARIATETRANSITIVETRIPLETSEFFECT_H_
 
+#include <vector>
 #include "model/effects/NetworkEffect.h"
 #include "CovariateDependentNetworkEffect.h"
 
@@ -28,10 +29,14 @@ public:
 	CovariateTransitiveTripletsEffect(const EffectInfo * pEffectInfo);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 
 protected:
 	virtual double tieStatistic(int alter);
 
+
+	// Per-ministep work array for the batched contributions.
+	mutable std::vector<double> lacc;
 };
 
 }

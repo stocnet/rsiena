@@ -12,6 +12,7 @@
 #ifndef WEIGHTEDMIXEDTWOPATHFUNCTION_H_
 #define WEIGHTEDMIXEDTWOPATHFUNCTION_H_
 
+#include <vector>
 #include "DyadicCovariateMixedNetworkAlterFunction.h"
 
 namespace siena
@@ -27,9 +28,13 @@ public:
 		State * pState, int period, Cache * pCache);
 
 	virtual double value(int alter) const;
+	void values(const int * alters, int count, double * out) const override;
 
 private:
 	bool lexcludeMissing {};
+
+	// Work arrays for the batched values.
+	mutable std::vector<double> lacc;
 };
 
 }

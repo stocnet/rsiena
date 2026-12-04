@@ -202,5 +202,92 @@ double CrossCovariateActivityEffect::endowmentStatistic(Network * pLostTieNetwor
 		"outdegree activity differen-same covariate effect: Endowment effect not supported.");
 }
 
+/**
+ * Batched contributions: degsame and degdiff over the ego's out-ties do not
+ * depend on the alter and are counted once (same values as
+ * calculateContribution).
+ */
+void CrossCovariateActivityEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	double myvalue = this->value(this->ego());
+	const Network * pNetwork = this->pNetwork();
+	int egoSame = 0;
+	int egoDiff = 0;
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+		iter.valid();
+		iter.next())
+	{
+		int h = iter.actor();
+		if (lcondition1(h, myvalue))
+		{
+			egoSame++;
+		}
+		else
+		{
+			egoDiff++;
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int degsame = egoSame;
+		int degdiff = egoDiff;
+		bool alterSame = lcondition1(alter, myvalue);
+		if (this->outTieExists(alter))
+		{
+			if (alterSame)
+			{
+				degsame--;
+			}
+			else
+			{
+				degdiff--;
+			}
+		}
+		double contribution = 0;
+		if (this->lthree)
+		{
+			if (alterSame)
+			{
+				contribution = changeStat(degsame, true) * degdiff;
+			}
+			else
+			{
+				contribution = changeStat(degdiff, false) *  this->lsqrtTable->sqrt(degsame);
+			}
+		}
+		else
+		{
+			if (this->lsqrt)
+			{
+				if (alterSame)
+				{
+					contribution = changeStat(degsame, false) * this->lsqrtTable->sqrt(degdiff);
+				}
+				else
+				{
+					contribution = changeStat(degdiff, true) *  degsame;
+				}
+			}
+			else
+			{
+				if (alterSame)
+				{
+					contribution = changeStat(degsame, false) * degdiff;
+				}
+				else
+				{
+					contribution = changeStat(degdiff, false) * degsame;
+				}
+			}
+		}
+		out[k] = contribution;
+	}
+}
 
 }

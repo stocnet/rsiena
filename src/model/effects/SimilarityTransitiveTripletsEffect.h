@@ -12,6 +12,7 @@
 #ifndef SIMILARITYTRANSITIVETRIPLETSEFFECT_H_
 #define SIMILARITYTRANSITIVETRIPLETSEFFECT_H_
 
+#include <vector>
 #include "model/effects/NetworkEffect.h"
 #include "CovariateDependentNetworkEffect.h"
 
@@ -28,6 +29,7 @@ public:
 	SimilarityTransitiveTripletsEffect(const EffectInfo * pEffectInfo, bool reciprocal);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 
 protected:
 	virtual double tieStatistic(int alter);
@@ -37,6 +39,9 @@ private:
 	// triplets effect is required; currently not implemented.
 
 	bool lreciprocal {};
+
+	// Per-ministep work array for the batched contributions.
+	mutable std::vector<double> lacc;
 };
 
 }

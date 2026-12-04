@@ -107,4 +107,49 @@ double SameCovariateTransitiveTripletsEffect::tieStatistic(int alter)
 	return statistic;
 }
 
+/**
+ * Batched contributions: the number of in-stars ego -> h <- alter with the
+ * condition on h is counted for all alters in one pass over the ego's
+ * out-ties (integer counts, so the same values as calculateContribution).
+ */
+void SameCovariateTransitiveTripletsEffect::calculateContributions(
+	const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	this->lcount.assign(pNetwork->n(), 0);
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+			iter.valid();
+			iter.next())
+	{
+		int h = iter.actor();
+		if (this->inequalityCondition(this->value(h) - this->value(this->ego())))
+		{
+			for (IncidentTieIterator iterH = pNetwork->inTies(h);
+				iterH.valid();
+				iterH.next())
+			{
+				if (iterH.value() >= 1)
+				{
+					this->lcount[iterH.actor()]++;
+				}
+			}
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int contribution1 = 0;
+		if (this->inequalityCondition(this->value(alter) - this->value(this->ego())))
+		{
+			contribution1 = this->pTwoPathTable()->get(alter);
+		}
+		contribution1 += this->lcount[alter];
+		out[k] = contribution1;
+	}
+}
+
 }

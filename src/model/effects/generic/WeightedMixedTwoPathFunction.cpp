@@ -81,4 +81,49 @@ double WeightedMixedTwoPathFunction::value(int alter) const
 	return statistic;
 }
 
+/**
+ * Batched values: for every tie ego -> h in the second network, the dyadic
+ * value w(ego, h) is added to every alter with a tie h -> alter in the first
+ * network. Per alter the terms are added from 0 in the order of the ego's
+ * ties, as in value(), so the values are identical.
+ */
+void WeightedMixedTwoPathFunction::values(const int * alters, int count,
+	double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pFirstNetwork = this->pFirstNetwork();
+	const Network * pSecondNetwork = this->pSecondNetwork();
+	this->lacc.resize(pFirstNetwork->m());
+	for (int k = 0; k < count; k++)
+	{
+		this->lacc[alters[k]] = 0;
+	}
+	for (IncidentTieIterator iter = pSecondNetwork->outTies(this->ego());
+			iter.valid();
+			iter.next())
+	{
+		int h = iter.actor();
+		if (!(this->lexcludeMissing && this->missing(this->ego(),h)))
+		{
+			double w = this->dyadicValue(this->ego(), h);
+			for (IncidentTieIterator iterH = pFirstNetwork->outTies(h);
+				iterH.valid();
+				iterH.next())
+			{
+				if (iterH.value() >= 1)
+				{
+					this->lacc[iterH.actor()] = this->lacc[iterH.actor()] + w;
+				}
+			}
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->lacc[alters[k]];
+	}
+}
+
 }

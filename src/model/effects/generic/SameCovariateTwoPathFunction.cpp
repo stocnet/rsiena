@@ -105,4 +105,53 @@ double SameCovariateTwoPathFunction::value(int alter) const
 	return statistic;
 }
 
+/**
+ * Batched values: for every ego tie h that satisfies the condition, the
+ * alters with the required tie to h are counted in one pass (integer
+ * counts, so the same values as value()).
+ */
+void SameCovariateTwoPathFunction::values(const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	int size = pNetwork->n() > pNetwork->m() ? pNetwork->n() : pNetwork->m();
+	this->lcount.assign(size, 0);
+	double egoValue = this->CovariateNetworkAlterFunction::covvalue(this->ego());
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+		iter.valid();
+		iter.next())
+	{
+		int h = iter.actor();
+		if (!(this->lexcludeMissing && this->missing(h)))
+		{
+			double diff = fabs(this->CovariateNetworkAlterFunction::covvalue(h) - egoValue);
+			if (this->lsame ? (diff < EPSILON) : (diff >= EPSILON))
+			{
+				for (IncidentTieIterator iterH = pNetwork->outTies(h);
+					iterH.valid();
+					iterH.next())
+				{
+					if (iterH.value() >= 1)
+					{
+						this->lcount[iterH.actor()]++;
+					}
+				}
+			}
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int statistic = 0;
+		if (!(this->lexcludeMissing && this->missing(alter)))
+		{
+			statistic = this->lcount[alter];
+		}
+		out[k] = statistic;
+	}
+}
+
 }

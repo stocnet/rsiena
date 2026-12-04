@@ -36,7 +36,8 @@ class CrossCovariateActivityEffect : public CovariateDependentNetworkEffect
 public:
 	CrossCovariateActivityEffect(const EffectInfo * pEffectInfo, bool recip);
 
-	virtual double calculateContribution(int alter) const;	
+	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS	
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 	virtual bool egoEffect() const;
 

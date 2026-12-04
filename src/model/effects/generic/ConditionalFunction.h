@@ -12,6 +12,7 @@
 #ifndef CONDITIONALFUNCTION_H_
 #define CONDITIONALFUNCTION_H_
 
+#include <vector>
 #include "AlterFunction.h"
 
 namespace siena
@@ -49,11 +50,19 @@ public:
 	virtual void preprocessEgo(int ego);
 
 	virtual double value(int alter) const;
+	void values(const int * alters, int count, double * out) const override;
 
 private:
 	AlterPredicate * lpPredicate;
 	AlterFunction * lpIfFunction;
 	AlterFunction * lpElseFunction;
+
+	// Work arrays for the batched values.
+	mutable std::vector<int> lifAlters;
+	mutable std::vector<int> lelseAlters;
+	mutable std::vector<int> lifIndex;
+	mutable std::vector<int> lelseIndex;
+	mutable std::vector<double> lsubValues;
 };
 
 }

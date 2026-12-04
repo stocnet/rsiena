@@ -51,6 +51,15 @@ private:
 	double * ltotalInAlterValues {};
 	bool * laverageInAlterMissing {};
 
+	// The arrays above are kept for the network state (pointer,
+	// modificationCount) lpKeptNetwork / lkeptCount when the covariate is
+	// fixed in the period: after a single tie change only the actor whose
+	// ties changed is computed again (same code, so identical values).
+	const Network * lpKeptNetwork {};
+	int lkeptCount {};
+	bool lkeptValid {};
+	void computeOutActor(int i);
+	void computeInActor(int i);
 };
 
 }

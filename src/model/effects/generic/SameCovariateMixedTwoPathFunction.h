@@ -12,6 +12,7 @@
 #ifndef SAMECOVARIATEMIXEDTWOPATHFUNCTION_H_
 #define SAMECOVARIATEMIXEDTWOPATHFUNCTION_H_
 
+#include <vector>
 #include "CovariateMixedNetworkAlterFunction.h"
 
 namespace siena
@@ -28,10 +29,14 @@ public:
 		State * pState, int period, Cache * pCache);
 
 	virtual double value(int alter) const;
+	void values(const int * alters, int count, double * out) const override;
 
 private:
 	bool lsame {};
 	bool lexcludeMissing {};
+
+	// Work arrays for the batched values.
+	mutable std::vector<int> lcount;
 };
 
 }
