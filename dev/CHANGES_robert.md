@@ -54,6 +54,7 @@ baseline library: identical.
 | 16 (**threads on by default**: other random numbers) | with `options(RSiena.threads = 1)`: all 10 runs IDENTICAL to step 14; default: within Monte Carlo error (see 16.4) |
 | 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
 | 18 (ML: chains = `nbrNodes`, all ML iterations threaded by period; single-alter ML probability; fewer network copies in the statistics) | with `RSiena.threads = 1`: all 10 runs, `ml_check.R`, `effects_identity.R` and the new `missing_check.R` IDENTICAL to step 17; default ML: theta and se within Monte Carlo error (see 18.4) |
+| Benchmark (s50, default `siena07()`; no code change) | serial theta identical to the original; default within Monte Carlo error; speed-up × 4.4–5.5 (see "Benchmark" at the end) |
 
 ---
 
@@ -1808,7 +1809,7 @@ already in equilibrium for theta; they diverge after the first MH run.
   simulation; the chain serial counter is atomic.
 
 ### 17.3 R (`R/maxlikec.r:167-229`, `R/phase3.r:670-682, 812-824`)
-- `sienaMLChains()` (`maxlikec.r:170`): `getOption("RSiena.mlChains", 8)`.
+- (Removed in Step 18.) `sienaMLChains()` (`maxlikec.r:170`): `getOption("RSiena.mlChains", 8)`.
   It is deliberately not the number of threads, so that results do not depend
   on the machine. With 8 chains and fewer cores the work is the same; it is
   only less parallel.
@@ -1955,3 +1956,51 @@ n = 300 (bench_large, serial: 9.75 s → 9.57 s, mean of 2 runs).
   information estimate was not positive), as serial runs also do at times.
   Lag-1 autocorrelation of the phase 3 scores: 0.4–0.5 with one chain,
   0.04–0.08 with 4 chains.
+
+---
+
+## Benchmark — default `siena07()` on the s50 data after Step 18 (no code change)
+
+### B.1 Set-up (`dev/verify/bench_s50.R`, new)
+`Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [threads|default]`.
+Default `sienaAlgorithmCreate()` (nsub 4, n3 1000; seed 1000 + rep), s50
+with 3 waves, three models:
+- `net`: friendship, default effects + transTrip (conditional estimation);
+- `netbeh`: + drink (egoX, altX, simX of drink; avAlt for drink);
+- `ml`: `net` with `maxlike = TRUE`.
+
+Three reps each, run one after the other on an otherwise idle machine
+(20 logical cores), for: the original package (`lib_baseline`), the current
+package with `RSiena.threads = 1` (serial) and the current package with the
+default settings (threads, here 8). (A first version of the script saved its
+`.rds` in `tempdir()`; fixed by resolving the output path before `setwd`.
+The numbers below come from the logs.)
+
+### B.2 Results (mean elapsed seconds of 3 reps)
+
+| model | original | current, serial | current, default |
+|---|---|---|---|
+| net | 4.41 | 1.98 (× 2.2) | 0.85 (× 5.2) |
+| netbeh | 12.98 | 4.76 (× 2.7) | 2.38 (× 5.5) |
+| ml | 400.2 | 155.1 (× 2.6) | 91.0 (× 4.4) |
+
+- Serial: theta of all 9 runs identical to the original (as printed to 3
+  decimals; the steps that changed results, 13, do not apply to these
+  effects).
+- Default: theta within Monte Carlo error of the original. Differences of
+  the 3-rep means: ml rate 1 0.15 and rate 2 0.05 (se ≈ 0.7), other ml
+  parameters ≤ 0.01; netbeh ≤ 0.03; net ≤ 0.01.
+- ML default uses only 2 threads (s50 has 2 periods, one chain each); with
+  `nbrNodes = 4` phase 3 also runs 4 chains per period (Step 18).
+
+### B.3 Where the time goes now
+- R level (`Rprof`, default): `.Call` is 71 % (net), 82 % (netbeh) and 98 %
+  (ml) of the sampled time; the largest R function in ML is
+  `reformatDerivs` (1.7 %, S4 `Matrix` arithmetic).
+- C++ (`-DSIENA_PROFILE`, serial): ML phase 2 is 59 % and phase 3 40 % of
+  the ML time. Within `mlPeriod`, 97 % is in the MH steps
+  (`insertPermute`/`deletePermute`), which in turn are `Net::probability`
+  (≈ 100 M calls, each the contributions of all 50 alters and the
+  normalising sum). Constructing the `MLSimulation` per iteration is
+  negligible. In the forward models a ministep costs ≈ 2.5 µs, mostly tie-flip
+  contributions (0.6 µs of effects) and the probabilities.
