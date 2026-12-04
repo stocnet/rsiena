@@ -53,6 +53,114 @@ baseline library: identical.
 
 ---
 
+## Potential bugs (for the maintainers; NOT changed)
+
+All of these are in the original code (base commit `2c36ea4`). None was
+changed, because fixing them changes results; they are to be discussed with
+the maintainers. Most were found with the checker of Step 14
+(`dev/verify/effects_check.R`); the check numbers below come from it.
+"Contribution" is what the simulation uses for a change, and s_i is the
+effect as defined in the manual. Line numbers are those of the current
+`robert` branch.
+
+### A. Clear bugs (the code does not do what its own comments, its statistic and the manual say)
+
+1. **totSim, totSimPopAlt: centering constant in the change contribution.**
+   `src/model/effects/SimilarityEffect.cpp:158-161`
+   (`calculateChangeContribution`). For the total (non-average) version,
+   `outDegree(actor) * similarityMean()` is subtracted from the change
+   contribution. The centering term x_i+ · mean-similarity of
+   s_i = Σ_j x_ij (sim_ij − mean) does not depend on z_i, so it cancels in
+   s_i(z_i + d) − s_i(z_i). As it is, an up step and a down step both get an
+   extra −x_i+ · mean-similarity, i.e. a degree-weighted penalty on any
+   change. In the check, contribution and change differ by exactly
+   x_i+ · mean-similarity (6.07); c(z, +1) + c(z+1, −1) = 12.1 instead of 0.
+   avSim (`laverage`) does not have this branch and is correct.
+   *Suggested fix:* delete lines 158-161 (the egoStatistic centering at
+   line 230 is correct and stays).
+   *Effect:* totSim is a common influence effect; its estimates (and those
+   correlated with it, e.g. the behavior shape effects) would change.
+
+2. **avSimPopAlt, totSimPopAlt: "equal" alters counted as "higher".**
+   `src/model/effects/NetworkDependentBehaviorEffect.cpp:384-388`
+   (`computeOutRow`). For alters with the same value as ego, the code adds
+   the alter's in-degree to `lnumberAlterHigherPop` instead of
+   `lnumberAlterEqualPop` (which is never incremented). The popularity
+   version of the similarity contribution (`SimilarityEffect.cpp:95-120`)
+   therefore uses wrong counts. Noted already in Step 7.
+   *Suggested fix:* `lnumberAlterEqualPop[i] += pNetwork->inDegree(j);`
+   in the equal branch.
+
+3. **avAltPop, totAltPop: contribution has the wrong sign for down steps.**
+   `src/model/effects/AverageAlterEffect.cpp:63-81`
+   (`calculateChangeContribution`, branch `lalterPopularity`). The
+   contribution starts at `totalAlterValue(actor)`, adds
+   Σ_j x_ij z_j x_+j, and is never multiplied by `difference`. The change of
+   s_i = z_i x_i+^{-1} Σ_j x_ij x_+j z_j for z_i → z_i + d is
+   d · x_i+^{-1} Σ_j x_ij x_+j z_j. So the code gives the same sign for
+   d = +1 and d = −1 and adds an extra Σ_j x_ij z_j. In the check, the ratio
+   contribution / change is about −1.1.
+   *Suggested fix:* start from 0 in this branch and multiply the sum by
+   `difference` (as the non-popularity branch does).
+
+4. **avXAltDist2 family: ego's behavior subtracted from a covariate total.**
+   `src/model/effects/AltersDist2CovariateAverageEffect.cpp:73` and
+   `src/model/effects/AltersInDist2CovariateAverageEffect.cpp:74`
+   (8 effects: avXAltDist2, totXAltDist2, avTXAltDist2, totAXAltDist2 and
+   the `InAltDist2` versions). To exclude ego from alter j's total of the
+   covariate V, the code subtracts `this->centeredValue(actor)`, which is
+   ego's **behavior** value, instead of ego's **covariate** value
+   (`this->covariateValue(actor)`). The contribution then depends on z_i,
+   although s_i = z_i · (average over alters of V at distance 2) is linear
+   in z_i. (In the similar effects avAltDist2 etc.,
+   `AverageAlterDist2Effect.cpp:78`, the variable is the behavior itself,
+   so there it is right.)
+   *Suggested fix:* `covariateValue(actor)` in both places (centered as
+   `totalAlterValue` is).
+
+5. **SettingSizeEffect (inverse version): integer division.**
+   `src/model/effects/SettingSizeEffect.cpp:119`:
+   `statistic = 1/(size+1);` with `int size`, so the statistic is 0 for
+   every size ≥ 1. (The contributions at lines 64, 88 use a double and are
+   fine.) Settings model only; found by a static scan.
+   *Suggested fix:* `1.0/(size+1)`.
+
+### B. Questions of definition (code and manual differ; possibly by design)
+
+6. **Generic effects whose contribution is an alter function in the
+   current state.** For `GenericNetworkEffect`s, the contribution of tie
+   i→j is f(j) evaluated in the current network, whether or not the tie
+   i→j exists. For the effects below this is not the change of the s_i
+   given in the manual: it differs depending on whether the tie exists
+   (check A) and/or on the order of changes (check B).
+   - inPopX (manual: s_i = Σ_j x_ij Σ_h x_hj v_h): off by v_i when the tie
+     does not exist (`CovariateDegreeFunction.cpp:66`);
+   - outActX (manual: s_i = x_i+ Σ_h x_ih v_h): the contribution is
+     W_i = Σ_h x_ih v_h, the change of s_i is W_i + (x_i+ + 1) v_j;
+   - also reciPop, reciPopSqrt, simDist2, sameXReciAct, diffXReciAct,
+     homXTransRecTrip, toAny, homXOutAct2.
+7. **Effects that use only part of the change** (like the elementary effect
+   transTrip1, but documented as evaluation effects): simXTransTrip,
+   crossXOutAct, sameXTransRecTrip, diffXTransRecTrip, sameXWClosure,
+   diffXWClosure, from.w.ind. The contribution counts only the
+   configurations in which i→j closes the configuration, not those in which
+   it is another leg.
+8. **Small approximations in behavior effects:** quad_cc, avAlt_cc,
+   totAlt_cc, indegAvGroup, indegTotGroup ignore that the contemporaneous
+   mean (or group value) changes with z_i itself (an error of order 1/n).
+   `constant`: the contribution is −1 for every change, but the statistic
+   is −|z_i − z_i(start of period)| (a proxy).
+
+Not bugs (checked): the documented elementary effects (transTrip1/2,
+XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
+effects whose target statistic only counts configurations differently (e.g.
+cycle3 counts each cycle once). For MoM, any target statistic gives
+consistent estimates, so these only matter for interpretation.
+
+Fixed on this branch (Step 13): avDeg (integer division `2/n`) and the
+sameXTransTrip family (`int` argument truncating covariate differences).
+---
+
 ## Step 1 — exception-safe C++ entry points and small bug fixes
 
 ### 1.1 Exception-safe `.Call` entry points (bug B1)
