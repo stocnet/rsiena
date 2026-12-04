@@ -15,6 +15,7 @@
 #include "Effect.h"
 #include "model/tables/NetworkCache.h"
 #include <utility>
+#include <vector>
 
 // Defines Cls::calculateContributions as a loop over the *qualified*
 // (non-virtual, inlinable) Cls::calculateContribution. Use only in the .cpp
@@ -94,6 +95,17 @@ public:
 	 */
 	virtual void calculateContributions(const int * alters, int count,
 		double * out) const;
+
+	// Evaluation statistics of several effects in one pass over the egos
+	// (ego-outer, effect-inner), so that the shared cache is initialized
+	// once per ego instead of once per ego and effect. Equivalent to
+	// calling evaluationStatistic(needActorStatistics) on each effect,
+	// which is done instead if the effects do not share network and cache.
+	// Requires that no effect overrides statistic()/evaluationStatistic().
+	static void evaluationStatistics(
+		const std::vector<NetworkEffect *> & rEffects,
+		bool needActorStatistics,
+		std::vector<std::pair<double, double *> > & rResults);
 
 	virtual double evaluationStatistic();
 	virtual std::pair<double, double * > evaluationStatistic(bool needActorStatistics);

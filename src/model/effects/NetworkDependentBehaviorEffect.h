@@ -12,6 +12,7 @@
 #ifndef NETWORKDEPENDENTBEHAVIOREFFECT_H_
 #define NETWORKDEPENDENTBEHAVIOREFFECT_H_
 
+#include <vector>
 #include "BehaviorEffect.h"
 #include "model/variables/BehaviorVariable.h"
 
@@ -88,6 +89,22 @@ private:
 	int * lnumberAlterHigherPop {};
 	int * lnumberAlterLowerPop {};
 	int * lnumberAlterEqualPop {};
+
+	// Lazy, memoised per-actor alter statistics (see preprocessEgo).
+	// The arrays above are filled per actor on first access after a state
+	// change; lstampOut[i] / lstampIn[i] == lepoch means row i is current.
+	// The state (network + behavior values) is compared in preprocessEgo
+	// with a snapshot; only a change starts a new epoch.
+	void computeOutRow(int i) const;
+	void computeInRow(int i) const;
+	void resetMemo();
+	mutable std::vector<unsigned long long> lstampOut;
+	mutable std::vector<unsigned long long> lstampIn;
+	unsigned long long lepoch {1};
+	std::vector<int> lsnapshotValues;
+	const Network * lsnapshotNetwork {};
+	int lsnapshotModificationCount {};
+	bool lsnapshotValid {};
 
 	NetworkCache * lpNetworkCache;
 

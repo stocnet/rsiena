@@ -216,6 +216,69 @@ double NetworkEffect::statistic(const Network * pSummationTieNetwork)
 	return statistic(pSummationTieNetwork, false).first;
 }
 
+void NetworkEffect::evaluationStatistics(
+	const vector<NetworkEffect *> & rEffects,
+	bool needActorStatistics,
+	vector<pair<double, double *> > & rResults)
+{
+	rResults.assign(rEffects.size(), make_pair(0.0, (double *) 0));
+	if (rEffects.empty())
+	{
+		return;
+	}
+
+	const Network * pNetwork = rEffects[0]->pNetwork();
+	Cache * pCache = rEffects[0]->pCache();
+	bool shared = true;
+	for (unsigned k = 0; k < rEffects.size(); k++)
+	{
+		if (rEffects[k]->pNetwork() != pNetwork ||
+			rEffects[k]->pCache() != pCache)
+		{
+			shared = false;
+		}
+	}
+	if (!shared)
+	{
+		for (unsigned k = 0; k < rEffects.size(); k++)
+		{
+			rResults[k] = rEffects[k]->evaluationStatistic(needActorStatistics);
+		}
+		return;
+	}
+
+	int n = pNetwork->n();
+	for (unsigned k = 0; k < rEffects.size(); k++)
+	{
+		rEffects[k]->initializeStatisticCalculation();
+		if (needActorStatistics)
+		{
+			rResults[k].second = new double[n];
+		}
+	}
+	for (int i = 0; i < n; i++)
+	{
+		pCache->initialize(i);
+		for (unsigned k = 0; k < rEffects.size(); k++)
+		{
+			NetworkEffect * pEffect = rEffects[k];
+			pEffect->preprocessEgo(i);
+			pEffect->onNextEgo(i);
+			double egoValue = pEffect->egoStatistic(i, pNetwork);
+			if (needActorStatistics)
+			{
+				rResults[k].second[i] = egoValue;
+			}
+			rResults[k].first += egoValue;
+		}
+	}
+	for (unsigned k = 0; k < rEffects.size(); k++)
+	{
+		rEffects[k]->cleanupStatisticCalculation();
+	}
+}
+
+
 pair<double,double *> NetworkEffect::statistic(const Network * pSummationTieNetwork, bool needActorStatistics)
 {
 	this->initializeStatisticCalculation();

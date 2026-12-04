@@ -53,9 +53,10 @@ public:
 	virtual Network * clone() const;
 	virtual ~Network();
 
-	int n() const;
-	int m() const;
-	int tieCount() const;
+	// inline: called in many inner loops
+	int n() const { return this->ln; }
+	int m() const { return this->lm; }
+	int tieCount() const { return this->ltieCount; }
 
 	void setTieValue(int i, int j, int v);
 	int tieValue(int i, int j) const;

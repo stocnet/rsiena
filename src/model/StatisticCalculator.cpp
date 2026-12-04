@@ -318,6 +318,7 @@ int StatisticCalculator::settingDistance(LongitudinalData * pData,
 
 void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData * pNetworkData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateStatisticsInitNetwork");
 	const Network * pPredictor = pNetworkData->pNetworkLessMissing(this->lperiod);
 	this->lpPredictorState->pNetwork(pNetworkData->name(), pPredictor);
 
@@ -458,6 +459,7 @@ void StatisticCalculator::calculateStatistics()
  */
 void StatisticCalculator::calculateNetworkGMMStatistics(
 		NetworkLongitudinalData * pNetworkData) {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkGMMStatistics");
 	// We want to pass all networks to the effects in a single state,
 	// hence we overwrite the network in the predictor state.
 	// We do not use the predictor network with effects this network owns.
@@ -493,6 +495,7 @@ void StatisticCalculator::calculateNetworkGMMStatistics(
 
 void StatisticCalculator::calculateBehaviorGMMStatistics(
 		BehaviorLongitudinalData * pBehaviorData) {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateBehaviorGMMStatistics");
 	// create a copy of the current state and zero any values missing
 	// at either end of period
 	const int* currentState = this->lpState->behaviorValues(
@@ -578,6 +581,7 @@ void StatisticCalculator::calculateBehaviorGMMStatistics(
 void StatisticCalculator::calculateNetworkEvaluationStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkEvaluationStatistics");
 	// Explanation Krists: We want to pass all networks to the effects in a single state,
 	// hence we overwrite the network in the predictor state.
 	// We do not use the predictor network with effects this network owns.
@@ -606,6 +610,42 @@ void StatisticCalculator::calculateNetworkEvaluationStatistics(
 
 	EffectFactory factory(this->lpData);
 	Cache cache;
+
+	if (!this->lcountStaticChangeContributions)
+	{
+		// All effects in one pass over the egos, sharing the cache (see
+		// NetworkEffect::evaluationStatistics); same values as the loop
+		// below.
+		vector<NetworkEffect *> effects(rEffects.size());
+		for (unsigned i = 0; i < rEffects.size(); i++)
+		{
+			effects[i] = (NetworkEffect *) factory.createEffect(rEffects[i]);
+			if (pNetworkData->networkModelTypeContemp())
+			{
+				effects[i]->initialize(this->lpData,
+					this->lpStateLessMissingsEtc, this->lperiod, &cache);
+			}
+			else
+			{
+				effects[i]->initialize(this->lpData, this->lpPredictorState,
+					this->lperiod, &cache);
+			}
+		}
+		vector<pair<double, double *> > results;
+		NetworkEffect::evaluationStatistics(effects,
+			this->lneedActorStatistics, results);
+		for (unsigned i = 0; i < rEffects.size(); i++)
+		{
+			this->lstatistics[rEffects[i]] = results[i].first;
+			if (this->lneedActorStatistics)
+			{
+				this->lactorStatistics[rEffects[i]] = results[i].second;
+			}
+			delete effects[i];
+		}
+		this->lpPredictorState->pNetwork(name, pPredictorNetwork);
+		return;
+	}
 
 	for (unsigned i = 0; i < rEffects.size(); i++)
 	{
@@ -709,6 +749,7 @@ void StatisticCalculator::calculateNetworkEvaluationStatistics(
 void StatisticCalculator::calculateNetworkEndowmentStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkEndowmentStatistics");
 	// To save a lot of unnecessary effort, check first we have some
 	// endowment effects
 	const vector<EffectInfo *> & rEffects =
@@ -805,6 +846,7 @@ void StatisticCalculator::calculateNetworkEndowmentStatistics(
 void StatisticCalculator::calculateNetworkCreationStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkCreationStatistics");
 	// To save a lot of unnecessary effort, check first we have some
 	// endowment effects
 	const vector<EffectInfo *> & rEffects =
@@ -881,6 +923,7 @@ void StatisticCalculator::calculateNetworkCreationStatistics(
 void StatisticCalculator::calculateBehaviorStatistics(
 	BehaviorLongitudinalData * pBehaviorData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateBehaviorStatistics");
 	// create a copy of the current state and zero any values missing
 	// at either end of period
 
@@ -1128,6 +1171,7 @@ void StatisticCalculator::calculateContinuousStatistics(
 void StatisticCalculator::calculateNetworkRateStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkRateStatistics");
 	Network * pNetwork = 0;
 	const Network * pConstNetwork =	this->lpStateLessMissingsEtc->
 			pNetwork(pNetworkData->name());
@@ -1396,6 +1440,7 @@ void StatisticCalculator::calculateNetworkRateStatistics(
 void StatisticCalculator::calculateBehaviorRateStatistics(
 	BehaviorLongitudinalData * pBehaviorData)
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateBehaviorRateStatistics");
 	Cache cache;
 	// create a copy of the current state and zero any values missing
 	//at either end of period
