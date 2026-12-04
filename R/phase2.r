@@ -317,7 +317,9 @@ doIterations<- function(z, x, subphase,...)
 		}
 		else
 		{
-			zz <- clusterCall(z$cl, simstats0c, zsmall, xsmall)
+			## z$int simulations, on the cluster nodes or in threads;
+			## their deviations are averaged for the update
+			zz <- simstatsNodes(z, zsmall, xsmall)
 			if (x$dolby)
 				## subtract regression on scores;
 			{

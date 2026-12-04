@@ -519,10 +519,22 @@ FiniteDifferences <- function(z, x, fra, fra2)
 				return(z)
 			}
 		}
-		else
+		else if (is.null(z$nodeThreads))
 		{
 			zz <- clusterCall(z$cl, simstats0c, zdummy, xsmall,
 				fromFiniteDiff=TRUE)
+		}
+		else
+		{
+			## nbrNodes as threads: the int simulations were run here one
+			## after another; repeat each with its own seeds
+			zz <- lapply(seq_len(int), function(j)
+			{
+				f <- FRANstore()
+				f$seeds <- z$nodeSeeds[[j]]
+				FRANstore(f)
+				simstats0c(zdummy, xsmall, fromFiniteDiff=TRUE)
+			})
 		}
 		if (int == 1)
 		{

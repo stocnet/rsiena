@@ -78,7 +78,7 @@ static const R_CallMethodDef CallEntries[] = {
    CALLDEF(effects, 2),
    CALLDEF(ExogEvent, 2),
    CALLDEF(forwardModel, 17),
-   CALLDEF(forwardModelThreaded, 7),
+   CALLDEF(forwardModelThreaded, 8),
    CALLDEF(getChainProbabilities, 8),
    CALLDEF(getTargets, 6),
    CALLDEF(interactionEffects, 2),
