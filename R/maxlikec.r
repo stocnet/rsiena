@@ -171,12 +171,14 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 }
 
 ##@mlThreadable siena07 Can maxlikec use mlChainsThreaded?
-## Not with the serial simulation (RSiena.threads = 1), a cluster by period,
-## chains, likelihoods, the chain store (Bayes, lrt, phase2imp) or byGroup.
+## Only if the user asked for threads (nbrNodes, z$mlThreads; or
+## RSiena.threads > 1); not with a cluster by period, chains, likelihoods,
+## the chain store (Bayes, lrt, phase2imp) or byGroup.
 mlThreadable <- function(z, byGroup=FALSE, returnLoglik=FALSE,
 	onlyLoglik=FALSE)
 {
-	sienaThreadedPath() && is.null(z$cl) && isTRUE(z$int2 == 1) &&
+	(!is.null(z$mlThreads) || sienaThreadedPath()) && is.null(z$cl) &&
+		isTRUE(z$int2 == 1) &&
 		!isTRUE(byGroup) && !isTRUE(returnLoglik) && !isTRUE(onlyLoglik) &&
 		!isTRUE(z$returnChains) && !isTRUE(as.logical(z$addChainToStore))
 }
@@ -185,7 +187,8 @@ mlThreadable <- function(z, byGroup=FALSE, returnLoglik=FALSE,
 ## Iteration b of the call uses chain (b - 1) %% nchains + 1 of each period
 ## (see mlChainsThreaded); init: start the chains from the stored one.
 ## Returns a list of nsims results, each as maxlikec(z) returns it.
-maxlikecThreaded <- function(z, nsims, nchains, init, threads=sienaThreads())
+maxlikecThreaded <- function(z, nsims, nchains, init,
+	threads=if (is.null(z$mlThreads)) sienaThreads() else z$mlThreads)
 {
 	f <- FRANstore()
 	callGrid <- z$callGrid
@@ -267,13 +270,15 @@ reformatDerivs <- function(z, f, derivList)
     ## of the matrix. Need to be put into a symmetric matrix.
     ## Tricky part is getting the rates in the right place!
     ## Note that we do not yet deal with rate effects other than the basic
-    dff <- as(matrix(0, z$pp, z$pp), "symmetricMatrix")
+    ## The sums are formed in base matrices (the S4 Matrix arithmetic per
+    ## period and variable was slow) and converted at the end into the same
+    ## symmetric Matrix objects as before, with the same values.
+    dff <- matrix(0, z$pp, z$pp)
     nPeriods <- length(derivList)
 	dff2 <- vector("list", nPeriods)
 	if (z$byWave)
 	{
-		tmp <- as(matrix(0, z$pp, z$pp), "symmetricMatrix")
-		dff2[] <- tmp
+		dff2[] <- list(dff)
 	}
     for (period in 1:nPeriods)
     {
@@ -320,7 +325,16 @@ reformatDerivs <- function(z, f, derivList)
             dff <- dff - dffPeriod
         }
     }
-    list(dff, dff2)
+	## One Matrix operation on the zero matrix as before, so that the class
+	## (dense or sparse, as Matrix chooses for this size) is that of the old
+	## result; 0 - (-m) is m exactly.
+	zero <- as(matrix(0, z$pp, z$pp), "symmetricMatrix")
+	toMatrix <- function(m) zero - (-m)
+	if (z$byWave)
+	{
+		dff2 <- lapply(dff2, toMatrix)
+	}
+    list(toMatrix(dff), dff2)
 }
 
 ##@getProbabilitiesFromC siena07 with maxLike gets loglik from chains in C

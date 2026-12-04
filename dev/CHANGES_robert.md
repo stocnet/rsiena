@@ -55,6 +55,7 @@ baseline library: identical.
 | 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
 | 18 (ML: chains = `nbrNodes`, all ML iterations threaded by period; single-alter ML probability; fewer network copies in the statistics) | with `RSiena.threads = 1`: all 10 runs, `ml_check.R`, `effects_identity.R` and the new `missing_check.R` IDENTICAL to step 17; default ML: theta and se within Monte Carlo error (see 18.4) |
 | Benchmark (s50, default `siena07()`; no code change) | serial theta identical to the original; default within Monte Carlo error; speed-up × 4.4–5.5 (see "Benchmark" at the end) |
+| 19 (**no threads unless the user asks**: default serial again; `reformatDerivs` in base matrices; `getScores` through the parsed specs) | default: run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL to the serial references; ML with `nbrNodes = 4` IDENTICAL to Step 18 (see 19.4) |
 
 ---
 
@@ -1674,6 +1675,9 @@ The result is copied to `logits[evaluationAlters[k]]` once at the end (`:1105`).
 
 ## Step 16 — threaded forward simulation on by default
 
+(Reverted by Step 19: without `nbrNodes` or `RSiena.threads` the simulation
+is serial again.)
+
 ### 16.1 What changed (`R/simstatsc.r:82-90, 178-238`, `R/phase3.r:658-667`)
 Step 9 made the threaded forward simulation an opt-in (`RSiena.threads > 1`).
 It is now the default:
@@ -1860,6 +1864,9 @@ already in equilibrium for theta; they diverge after the first MH run.
 
 ## Step 18 — ML chains from `nbrNodes`; ML probability of one alter; fewer copies in the statistics
 
+(Step 19: the ML periods run in threads only with `nbrNodes` or
+`RSiena.threads`, no longer by default.)
+
 ### 18.1 ML: number of phase 3 chains = `nbrNodes` (user's decision; results change within Monte Carlo error)
 Step 17 fixed the number of phase 3 chains at 8 (`RSiena.mlChains`). At the
 user's request it is now `nbrNodes`. That option is removed.
@@ -2004,3 +2011,100 @@ The numbers below come from the logs.)
   normalising sum). Constructing the `MLSimulation` per iteration is
   negligible. In the forward models a ministep costs ≈ 2.5 µs, mostly tie-flip
   contributions (0.6 µs of effects) and the probabilities.
+
+### B.4 Candidates reviewed afterwards
+- More ML phase 3 chains without `nbrNodes`: rejected (no parallelization
+  that the user did not ask for; see Step 19).
+- Skipping `calculateRates` in the ML steps when rates are constant: not
+  needed. `DependentVariable::calculateRates` (`DependentVariable.cpp:690`)
+  already returns at once when `constantRates()` and the rates are valid;
+  they are invalidated by composition changes and structural changes
+  (`NetworkVariable.cpp:441-515`), the events on which `canMakeChange` can
+  change. What is left is the loop over the variables and the sum
+  (`EpochSimulation.cpp:469`); the 4–5 % in the profile was mostly the
+  profiler's own cost. The likelihood would not change, but neither would
+  the time much.
+- `reformatDerivs` in base matrices, `getScores` through the parsed specs:
+  Step 19.
+- The commented-out settings code in
+  `NetworkVariable::calculateTieFlipProbabilities`: kept (the authors left
+  it there; it costs nothing).
+
+---
+
+## Step 19 — no threads unless the user asks; `reformatDerivs`; `getScores`
+
+### 19.1 Threads only with `nbrNodes` (or `RSiena.threads`)
+Parallelization is the user's decision. Step 16 had made the threaded
+simulation the default (threads = physical cores, at most 8) and Step 18 ran
+the ML periods in threads by default. Now, without `nbrNodes` (with
+`useCluster = TRUE` for `siena07`) and without `options(RSiena.threads)`,
+everything is serial, exactly as in the original package (same random
+numbers, same results).
+- `R/simstatsc.r:178-217`: `sienaThreads()` is the option `RSiena.threads`
+  or 1 (was: `sienaDefaultThreads()`); `sienaThreadedPath()` is
+  `sienaThreads() > 1`. `sienaDefaultThreads()` and its cache
+  `sienaThreadsEnv` are removed. New `sienaSerialRequested()`
+  (`options(RSiena.threads = 1)` given), used where Step 18 tested
+  `sienaThreadedPath()` to keep the PSOCK cluster for ML.
+- `R/robmon.r:86-104`: ML with `nbrNodes >= 2` sets
+  `z$mlThreads <- max(nbrNodes, sienaThreads())`, so that the ML threads come
+  from `nbrNodes` (before, the default thread count); the Report line names
+  them. `robmon.r:470` (`sienaMLNodesAsThreads`) uses
+  `!sienaSerialRequested()`.
+- `R/phase1.r:710` (`makeZsmall`): copies `z$mlThreads`.
+- `R/maxlikec.r:173-191`: `mlThreadable` is TRUE only with `z$mlThreads`
+  (nbrNodes) or `RSiena.threads > 1`; `maxlikecThreaded` uses `z$mlThreads`
+  threads when given.
+- `R/phase3.r:658-675, 816-818`: comments; the ML batch call takes its
+  thread count from `z` (`maxlikecThreaded` default).
+- The `nbrNodes` method of moments threads (Step 10,
+  `z$nodeThreads = max(nbrNodes, sienaThreads())`) are unchanged: with the
+  default this is now `nbrNodes`.
+- `man/siena.Rd` (Details, "Threads"): rewritten accordingly.
+- `tests/newparallel.R`, `tests/newparallel.Rout.save`: Step 16's
+  `options(RSiena.threads = 1)` lines removed again (the files are as in the
+  original package); the output matches the `.Rout.save` apart from the R
+  version and timing lines.
+
+### 19.2 `reformatDerivs` (`R/maxlikec.r:266-337`)
+It formed the ML derivative matrix with S4 `Matrix` arithmetic, two
+operations per period and variable, each of which converts the base matrix
+and tests symmetry (1.7 % of the ML time, ≈ 2.6 ms per call). The sums are
+now formed in base matrices, in the same order, and converted once at the
+end by one Matrix operation on the same zero matrix as before,
+`zero - (-m)` (exactly m). This keeps the class of the old result, which
+Matrix chooses by size: `dsyMatrix` (dense) for x7 (4 × 4), `dsCMatrix`
+(sparse) for ex5 and larger models. (A first version converted always to
+`dsCMatrix`; run_examples showed that x7's stored `sdf` then had another
+class, with the same values.) Checked on 840 random inputs, 2 to 24
+parameters, one or two variables, one to three periods, byWave and not,
+with NA, NaN and zero blocks: `identical()` to the old result, including
+class and the `dff2` list; about 3× faster. (It also removes the warning
+"implicit list embedding of S4 objects is deprecated" of `dff2[] <- tmp`
+with `byWave`.)
+
+### 19.3 `getScores` (`src/siena07internals.cpp:2101-2113`)
+`getScores` (used by `mlPeriod` and `getChainProbabilities`) duplicated
+`parseMLScoreSpecs` + `computeMLScores` of Step 17. It is now these two calls,
+as `getStatistics` is since Step 9; about 100 lines less. The only
+difference: an unsupported (non-basic) rate effect throws a
+`std::domain_error` (turned into an R error by the entry point) instead of
+calling `Rf_error`. Comments of the two functions updated.
+
+### 19.4 Verification (default settings, no `RSIENA_THREADS`)
+- run_examples, all 10 runs: every stored component (theta, covtheta, sf,
+  sdf, ...) IDENTICAL to `dev_step14_v2.rds` (the serial reference; x8/x9
+  use `nbrNodes`, which runs in threads as in Step 14).
+- `ml_check.R` (3 ML models), `effects_identity.R` (5 groups),
+  `missing_check.R` (2 models): IDENTICAL to the serial references of
+  Step 18 (`ml_w3_serial`, `eid_w3`, `mis_new`).
+- ML, s50, `nbrNodes = 4`, no option: theta, se and sf IDENTICAL to Step 18
+  with `RSiena.threads = 4` (so the ML threads now come from `nbrNodes`);
+  60 s on an otherwise idle machine.
+- `tests/newparallel.R` (original form): output equals `.Rout.save` apart
+  from the R version and timing lines.
+- So a default `siena07()` call gives exactly the results of the original
+  package again. Its speed is that of the "serial" column of the benchmark
+  (B.2: s50 net × 2.2, netbeh × 2.7, ML × 2.6 against the original); the
+  "default" column there now needs `nbrNodes` or `RSiena.threads`.

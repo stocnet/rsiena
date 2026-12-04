@@ -655,7 +655,7 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		25L else max(1L, (8L * nodeThreads) %/% int)
 	chunkBuffer <- NULL
 	chunkPos <- 0L
-	## Threaded simulations (default; not with RSiena.threads = 1, no
+	## Threaded simulations (only with RSiena.threads > 1, no
 	## cluster): the independent simulations of phase 1 or 3 are run in
 	## batches of threadBatch by forwardModelThreaded and consumed one per
 	## iteration.
@@ -667,11 +667,12 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		max(1L, as.integer(x$threadBatchSize))
 	threadBuffer <- NULL
 	threadPos <- 0L
-	## Maximum likelihood phase 3 (default; not with RSiena.threads = 1):
-	## z$mlChains (= nbrNodes) independent chains per period, run in threads
-	## by mlChainsThreaded in batches of mlBatch iterations; iteration b uses
-	## chain b %% chains. With one chain (nbrNodes = 1) the iterations are
-	## those of one chain, as before, with the periods in parallel threads.
+	## Maximum likelihood phase 3 with nbrNodes (z$mlThreads) or
+	## RSiena.threads > 1: z$mlChains (= nbrNodes) independent chains per
+	## period, run in threads by mlChainsThreaded in batches of mlBatch
+	## iterations; iteration b uses chain b %% chains. With one chain
+	## (RSiena.threads only) the iterations are those of one chain, as
+	## before, with the periods in parallel threads.
 	mlThreaded <- (phase == 3) && (int == 1) && isTRUE(x$maxlike) &&
 		identical(x$FRANname, "maxlikec") && !z$thetaFromFile &&
 		!isTRUE(x$lrt) && mlThreadable(zsmall)
@@ -814,7 +815,7 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 				{
 					threadBuffer <- maxlikecThreaded(zsmall,
 						min(mlBatch, sum(nits >= nit)), mlChains,
-						init = !mlStarted, threads)
+						init = !mlStarted)
 					mlStarted <- TRUE
 					threadPos <- 0L
 				}

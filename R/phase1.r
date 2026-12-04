@@ -707,6 +707,7 @@ makeZsmall <- function(z)
 	zsmall$callGrid <- z$callGrid
 	zsmall$thetaMat <- z$thetaMat
 	zsmall$byWave <- z$byWave
+	zsmall$mlThreads <- z$mlThreads
 	zsmall
 }
 

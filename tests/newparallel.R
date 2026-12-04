@@ -1,8 +1,4 @@
 library(RSiena)
-## the serial simulation (R's random numbers), for which
-## newparallel.Rout.save was made; the default threaded simulation gives
-## other (equally valid) numbers
-options(RSiena.threads = 1)
 
 # When new effects are added, the numbering of effects changes.
 # This will have consequences for the output of set_interaction,
