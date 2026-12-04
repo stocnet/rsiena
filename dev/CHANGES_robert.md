@@ -44,6 +44,7 @@ baseline library: identical.
 | 6 (fast exp, fused logits, network copy) | 9 IDENTICAL, ex4 CLOSE (max diff 7e-12) |
 | 7 (behaviour memo, scores, fused statistics) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
 | 8 (skip unused stores, outAct/transRecTrip batch) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
+| 9 (threaded simulation; default off) | threads=1: 9 IDENTICAL, ex4 CLOSE; threads>1: independent of thread count, within Monte Carlo error (see 9.6) |
 
 ---
 
@@ -646,3 +647,133 @@ Skipping the normalisation of the tie-flip probability vector in ML
 | bench_large (n3=200) | 48.36 s | 10.39 s | 9.96 s |
 | x6_s50_beh | 8.36 s | 3.64 s | 3.53 s |
 | x7_s50_ML | 66.25 s | 27.25 s | 27.49 s |
+
+---
+
+## Step 9 — threaded forward simulation (opt-in: `options(RSiena.threads = k)`)
+
+Goal: use several cores in one R process without a cluster. Phases 1 and 3
+simulate independent iterations. Phase 2 runs one simulation per step, but its
+periods and groups are independent. Default `k = 1` keeps the old code path
+and the old random numbers exactly.
+
+### 9.1 Thread-local random streams (`src/utils/Random.h:31`, `src/utils/Random.cpp:24-105`)
+R's generator (`unif_rand`, `rexp`, ...) is not thread-safe.
+`ThreadRandomStream` is a xoshiro256++ generator seeded through splitmix64.
+Creating one on a thread installs it in a `thread_local` pointer
+(`Random.cpp:30`), and the destructor removes it again.
+`nextDouble`, `nextInt`, `nextExponential`, `nextGamma` and `nextNormal`
+(`Random.cpp:107-190`) draw from the stream when one is installed. Otherwise
+they call R as before, so serial results are unchanged.
+- Uniform draws are `((x>>11)+0.5)*2^-53`, strictly in (0,1).
+- Exponential draws are `-log(u)/lambda`.
+- Gamma and normal draws use the `<random>` distributions.
+`nextInt` now goes through `nextDouble` (the same value as `n*unif_rand()` on
+the R path).
+
+### 9.2 Shared state made thread-safe
+- `LogTable` / `SqrtTable` (`LogTable.cpp:34-60`, `SqrtTable.cpp:35-58`):
+  - Previously they were created lazily (`if (!lpInstance) lpInstance = new ...`)
+    and filled on demand, so two threads could race.
+  - Now they use a C++11 function-local static, which is constructed exactly
+    once, and the table is filled in the constructor. Lookups only read it.
+    The values are the same `std::log` / `std::sqrt`.
+- `Rf_error` -> `throw std::runtime_error` with the same message:
+  - `NetworkVariable.cpp` (10 sites), `BehaviorVariable.cpp` (3),
+    `Model.cpp` (2), `SdeSimulation.cpp` (1), `PrimaryLayer.cpp` (3) and
+    `ml/Chain.cpp` (2).
+  - `Rf_error` longjmps, which must never happen on a worker thread.
+  - On R's thread, `SafeCall` (step 1.1) turns the exception into the same R
+    error as before.
+- Audit, checked and nothing to change:
+  - Effects, caches and variables belong to their `EpochSimulation`.
+  - `Data`, `EffectInfo` and `Model` are only read during a forward
+    simulation: the flags and parameters are set before the threads start.
+  - No `unif_rand` / `R_CheckUserInterrupt` calls remain outside `Random.cpp`.
+- The remaining `Rprintf` calls are NaN diagnostics just before a throw.
+- The profiling build's `SIENA_PROFILE_SCOPE` is not thread-safe. Profile with
+  threads = 1.
+
+### 9.3 `getStatistics` split into parse + compute (`siena07internals.cpp:1724-2100`, `siena07internals.h:238`)
+`getStatistics` read the R effects list (`VECTOR_ELT`, `CHAR`, `PROTECT`) on
+every call, for every period. That is not allowed from a worker thread. It is
+now split into two functions:
+- `parseStatisticSpecs` runs once on R's thread. It turns each effect row into
+  a `StatisticSpec`: the kind (basic, structural, diffusion or covariate rate;
+  eval, endow, creation, gmm), the names, the group and period, and the
+  `EffectInfo*`.
+- `computeStatistics` is pure C++ and has the same branches in the same order.
+  The errors are now throws.
+
+`getStatistics` is now a wrapper around the two (still used by
+`siena07setup.cpp`). The serial `forwardModel` parses once per call
+(`siena07models.cpp:134`) instead of once per period (`:369`).
+
+### 9.4 `forwardModelThreaded` (`siena07models.cpp:499-706`, registered in `init.cpp`)
+Runs NSIMS forward simulations. Every (simulation, group, period) is one task:
+- **Seeds:** each task gets a 64-bit seed drawn from R's RNG on R's thread
+  (two `unif_rand` calls), before any thread starts.
+- **Workers:** THREADS-1 `std::thread`s plus the calling thread take tasks from
+  an atomic counter. Each worker keeps one `EpochSimulation` per group and
+  reuses it, as `forwardModel` does across periods.
+- **Per task:** the worker reseeds its stream, then calls `runEpoch`, builds
+  `State` and `StatisticCalculator`, and calls `computeStatistics`. It writes
+  into its own column of preallocated `fra`/`scores`/`ntim` arrays.
+- **Errors:** the first exception is kept and rethrown on R's thread after all
+  threads are joined.
+
+The results depend only on R's seed: not on the number of threads, nor on
+which thread runs which task. This is checked in 9.6.
+
+The seeds and the column layout match `forwardModel`, minus the options it
+does not support: finite differences, stored seeds, `randomseed2`, chains,
+likelihoods, actor statistics, change contributions, `returnDeps`.
+
+### 9.5 R side (`R/simstatsc.r:82-90, 190-237`, `R/phase3.r:652-666, 782-796`)
+- `sienaThreads()` reads `getOption("RSiena.threads", 1)`.
+- `simstatsThreadable()` returns FALSE for any of the unsupported options, or
+  on a cluster (`z$cl`).
+- `simstats0c` uses the threaded path with `nsims = 1` when threads > 1 (phase
+  2, and any other caller). The periods and groups of one simulation then run
+  in parallel.
+- `doPhase1or3Iterations` (phases 1 and 3, without a cluster) fills a buffer
+  with `simstats0cThreaded(..., nsims = 8*threads)` and takes one result per
+  iteration (as the step 2 chunks do). Stores, displays and the order of
+  iterations are unchanged.
+  - Not used with `maxlike`, `thetaFromFile`, `lrt` or finite differences.
+  - `x$threadBatchSize` overrides the batch size.
+
+### 9.6 Verification
+- `threads = 1` (default): `dev_step9_serial.rds`. 9 runs IDENTICAL, ex4 CLOSE
+  (3e-13).
+- `dev/verify/run_examples.R` now sets `R_LIBS`, so that the PSOCK workers of
+  x8/x9 load the RSiena build under test. Before, they silently loaded the
+  installed one. That only came to light because the dev build has new R
+  functions.
+- `dev/verify/threads_check.R` (n3 = 1000; serial2 = serial with another seed,
+  for calibration). Max |Δθ|/se vs serial with the same seed:
+
+| model | serial2 (other seed) | threads 2 | threads 8 | 2 vs 8 |
+|---|---|---|---|---|
+| s50 network + behaviour (16 par.) | 0.18 | 0.09 | 0.09 | identical |
+| s50 conditional | 0.29 | 0.36 | 0.36 | identical |
+| two groups | 0.14 | 0.13 | 0.13 | identical |
+
+  The threaded estimates differ from serial by about as much as a change of
+  seed does. Absolute differences are up to about 0.1 at n3=1000; that is
+  Monte Carlo error, not a bias. `bench_large` with n3=200: threads 2/4/8/16
+  are identical to each other, max |Δθ|/se 0.32 vs serial.
+
+### 9.7 Timings (normal build; the other R job with about 40 processes was running)
+
+| run | serial | 2 threads | 4 threads | 8 threads | 16 threads |
+|---|---|---|---|---|---|
+| bench_large (n3=200) | 13.13 s | 5.50 s | 4.28 s | 3.62 s | 3.49 s |
+| s50 network + behaviour (n3=1000) | 5.02 s | 2.86 s | | 2.21 s | |
+| s50 conditional (n3=1000) | 1.69 s | 1.16 s | | 0.67 s | |
+| two groups (n3=1000) | 4.46 s | 2.73 s | | 1.49 s | |
+
+Phase 2 can use at most groups × periods threads (2 for 3-wave data). So it
+limits the speedup for few-wave data, while phases 1 and 3 scale with
+threads. (The serial bench_large was 9.96 s in step 8 on a less busy
+machine.)

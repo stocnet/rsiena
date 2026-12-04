@@ -79,6 +79,15 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 	#{
 	useStreams <- FALSE
 	#}
+	## Threaded forward simulation (option RSiena.threads > 1): the periods
+	## (and groups) of this simulation run in parallel threads, each with its
+	## own random stream seeded from R's. Only for plain simulations.
+	threads <- sienaThreads()
+	if (threads > 1L && simstatsThreadable(z, fromFiniteDiff, returnDeps,
+			returnLoglik, randomseed2))
+	{
+		return(simstats0cThreaded(z, x, 1L, threads)[[1]])
+	}
     ## z$int2 is the number of processors if iterating by period, so 1 means
     ## we are not. Now have removed option to parallelize by period
 	ans <- .Call(C_forwardModel, PACKAGE=pkgname, z$Deriv, f$pData, seeds,
@@ -176,6 +185,55 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 simstats0cChunk <- function(z, x, nsims)
 {
 	lapply(seq_len(nsims), function(i) simstats0c(z, x))
+}
+
+##@sienaThreads siena07 Number of threads for forward simulations
+## Set with options(RSiena.threads = k); default 1 (no threads). Results with
+## k > 1 use other random numbers than with k = 1 (so they differ within
+## Monte Carlo error), but do not depend on the value of k > 1.
+sienaThreads <- function()
+{
+	th <- suppressWarnings(as.integer(getOption("RSiena.threads", 1L)))
+	if (length(th) != 1L || is.na(th) || th < 1L)
+	{
+		1L
+	}
+	else
+	{
+		th
+	}
+}
+
+##@simstatsThreadable siena07 Can simstats0c use forwardModelThreaded?
+## Not with finite differences, stored or given seeds, chains, likelihoods,
+## actor statistics, change contributions, returned dependent variables, or
+## on cluster workers.
+simstatsThreadable <- function(z, fromFiniteDiff=FALSE, returnDeps=FALSE,
+	returnLoglik=FALSE, randomseed2=NULL)
+{
+	!isTRUE(fromFiniteDiff) && !isTRUE(as.logical(z$FinDiff.method)) &&
+		!isTRUE(returnDeps) && !isTRUE(z$returnDeps) &&
+		!isTRUE(returnLoglik) && is.null(randomseed2) &&
+		is.null(FRANstore()$randomseed2) &&
+		!isTRUE(z$returnChains) && !isTRUE(as.logical(z$addChainToStore)) &&
+		!isTRUE(z$returnActorStatistics) &&
+		!isTRUE(z$returnChangeContributions) && is.null(z$cl)
+}
+
+##@simstats0cThreaded siena07 nsims forward simulations in threads
+## Returns a list of nsims results, each as from simstats0c.
+simstats0cThreaded <- function(z, x, nsims, threads=sienaThreads())
+{
+	f <- FRANstore()
+	deriv <- if (is.null(z$Deriv)) FALSE else z$Deriv
+	anss <- .Call(C_forwardModelThreaded, PACKAGE=pkgname,
+		as.integer(nsims), as.integer(threads), deriv, f$pData, f$pModel,
+		f$myeffects, z$theta)
+	lapply(anss, function(ans)
+		list(sc = if (deriv) t(ans[[2]]) else NULL, fra = t(ans[[1]]),
+			ntim0 = ans[[3]], feasible = TRUE, OK = TRUE, sims = NULL,
+			NULL, chain = NULL, loglik = NULL, actorStatistics = NULL,
+			changeContributions = NULL))
 }
 
 ##@clearData siena07 Finalizer to clear Data object in C++

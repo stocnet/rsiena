@@ -15,10 +15,12 @@
 #include <Rinternals.h>
 
 #include <vector>
+#include <string>
 
 namespace siena
 {
 	class Data;
+	class EffectInfo;
 	class Model;
 	class StatisticCalculator;
 	class EpochSimulation;
@@ -230,12 +232,43 @@ void getActorStatistics(SEXP EFFECTSLIST,
 	std::vector<double *> *rActorStatistics);
 
 /**
+ * One row of the effects list, as needed to retrieve its statistic and score
+ * after a simulated period (see parseStatisticSpecs / computeStatistics).
+ */
+struct StatisticSpec
+{
+	enum Kind {BASIC_RATE_BEHAVIOR, BASIC_RATE_CONTINUOUS, BASIC_RATE_NETWORK,
+		BASIC_RATE_SETTING, STRUCTURAL_RATE, DIFFUSION_RATE, COVARIATE_RATE,
+		EVAL, ENDOW, CREATION, GMM, INVALID};
+	Kind kind = INVALID;
+	std::string networkName;
+	std::string effectName;
+	std::string effectType;
+	std::string interaction1;
+	std::string setting;
+	int group = -1;      // basic rates: 0-based group of the parameter
+	int period = -1;     // basic rates: 0-based period of the parameter
+	int subtype = -1;    // structural / diffusion rate effects; -1 unknown
+	bool negate = false; // endowment statistic of a non-behavior variable
+	siena::EffectInfo * pEffectInfo = 0;
+};
+
+/** Reads the effects list (on R's thread) into specs. */
+void parseStatisticSpecs(SEXP EFFECTSLIST, std::vector<StatisticSpec> * rSpecs);
+
+/** Statistics and scores for the specs; uses no R objects. */
+void computeStatistics(const std::vector<StatisticSpec> & rSpecs,
+	const StatisticCalculator * pCalculator,
+	int period, int group, const Data *pData,
+	const EpochSimulation * pEpochSimulation,
+	std::vector<double> * rfra, std::vector<double> *rscore);
+
+/**
  *  Retrieves the values of the statistics and scores for each of the effects,
  *  for one period. The call will relate to one group only, although all effects
  *  are the same apart from the basic rates. Not used in maximum likelihood.
  */
-void getStatistics(SEXP EFFECTSLIST,
-	const StatisticCalculator * pCalculator,
+void getStatistics(SEXP EFFECTSLIST,	const StatisticCalculator * pCalculator,
 	int period, int group, const Data *pData,
 	const EpochSimulation * pEpochSimulation,
 	std::vector<double> * rfra, std::vector<double> *rscore);

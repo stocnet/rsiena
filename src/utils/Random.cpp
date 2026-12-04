@@ -16,8 +16,86 @@
 #undef length
 #include <Rinternals.h>
 
+#include <cmath>
+#include <random>
+
 namespace siena
 {
+
+// ----------------------------------------------------------------------------
+// Section: Thread-local streams
+// ----------------------------------------------------------------------------
+
+// The stream installed on this thread, or null: use R's generator.
+static thread_local ThreadRandomStream * tlpStream = 0;
+
+static std::uint64_t splitmix64(std::uint64_t & x)
+{
+	std::uint64_t z = (x += 0x9e3779b97f4a7c15ULL);
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+	return z ^ (z >> 31);
+}
+
+static inline std::uint64_t rotl(std::uint64_t x, int k)
+{
+	return (x << k) | (x >> (64 - k));
+}
+
+ThreadRandomStream::ThreadRandomStream(std::uint64_t seed)
+{
+	this->reseed(seed);
+	this->lpPrevious = tlpStream;
+	tlpStream = this;
+}
+
+ThreadRandomStream::~ThreadRandomStream()
+{
+	tlpStream = this->lpPrevious;
+}
+
+void ThreadRandomStream::reseed(std::uint64_t seed)
+{
+	std::uint64_t x = seed;
+	for (int i = 0; i < 4; i++)
+	{
+		this->ls[i] = splitmix64(x);
+	}
+}
+
+/** xoshiro256++ (Blackman and Vigna). */
+std::uint64_t ThreadRandomStream::next()
+{
+	std::uint64_t * s = this->ls;
+	const std::uint64_t result = rotl(s[0] + s[3], 23) + s[0];
+	const std::uint64_t t = s[1] << 17;
+	s[2] ^= s[0];
+	s[3] ^= s[1];
+	s[1] ^= s[2];
+	s[0] ^= s[3];
+	s[2] ^= t;
+	s[3] = rotl(s[3], 45);
+	return result;
+}
+
+double ThreadRandomStream::nextUniform()
+{
+	// 53 random bits, shifted by half a unit: strictly inside (0,1).
+	return ((this->next() >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+}
+
+namespace
+{
+// Adapter so that the standard distributions can draw from a stream.
+struct StreamBits
+{
+	typedef std::uint64_t result_type;
+	ThreadRandomStream * p;
+	static constexpr result_type min() { return 0; }
+	static constexpr result_type max() { return ~result_type(0); }
+	result_type operator()() { return p->next(); }
+};
+}
 
 // ----------------------------------------------------------------------------
 // Section: Methods for drawing random numbers
@@ -28,6 +106,10 @@ namespace siena
  */
 double nextDouble()
 {
+	if (tlpStream)
+	{
+		return tlpStream->nextUniform();
+	}
     return unif_rand();
 }
 
@@ -48,6 +130,10 @@ double nextExponentialQAD(double lambda)
  */
 double nextExponential(double lambda)
 {
+	if (tlpStream)
+	{
+		return -std::log(tlpStream->nextUniform()) / lambda;
+	}
 	return rexp(1/lambda);
 }
 
@@ -57,6 +143,11 @@ double nextExponential(double lambda)
 
 double nextGamma(double shape, double scale)
 {
+	if (tlpStream)
+	{
+		StreamBits bits = {tlpStream};
+		return std::gamma_distribution<double>(shape, scale)(bits);
+	}
 	return rgamma(shape, scale);
 }
 
@@ -67,6 +158,12 @@ double nextGamma(double shape, double scale)
 
 double nextNormal(double mean, double standardDeviation)
 {
+	if (tlpStream)
+	{
+		StreamBits bits = {tlpStream};
+		return std::normal_distribution<double>(mean,
+			standardDeviation)(bits);
+	}
 	return rnorm(mean, standardDeviation);
 }
 
@@ -85,7 +182,7 @@ double normalDensity(double value, double mean, double standardDeviation,
  */
 int nextInt(int n)
 {
-    return (int) (n * unif_rand());
+    return (int) (n * nextDouble());
 }
 
 

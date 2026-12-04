@@ -562,7 +562,7 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 		//	{
 		//		Rf_PrintValue(getMiniStepDF(*miniSteps[i]));
 		//	}
-			Rf_error("Cannot create minimal chain due to constraints");
+			throw std::runtime_error("Cannot create minimal chain due to constraints");
 		}
 	}
 }
@@ -1223,7 +1223,7 @@ MiniStep * Chain::pFirstMiniStepForLink(const MiniStep * pLinkMiniStep) const
 	if (pMiniStep != this->lpLast)
 	{
 	//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
-		Rf_error("There is no last ministep.");
+		throw std::runtime_error("There is no last ministep.");
 	}
 	else
 //		Rprintf("last\n")
