@@ -1,6 +1,7 @@
 ## Larger synthetic data set (n = 300) for profiling and timing; not part of
 ## the equality checks (run_examples.R).
-## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads] [nbrNodes] [n2start|none]
+## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads] [nbrNodes] [n2start|none] [cov]
+## cov: adds the covariate effects inPopX, outActX, egoXaltX, simRecipX for x
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
@@ -12,6 +13,7 @@ threads <- if (length(args) >= 4) as.integer(args[4]) else 1L
 options(RSiena.threads = threads)
 nodes <- if (length(args) >= 5) as.integer(args[5]) else 1L
 n2start <- if (length(args) >= 6 && args[6] == "none") NULL else 60
+covEffects <- length(args) >= 7 && args[7] == "cov"
 old <- setwd(tempdir()); on.exit(setwd(old))
 
 set.seed(20261204)
@@ -46,6 +48,11 @@ eff <- includeEffects(eff, transTrip, transRecTrip, cycle3, inPop, outAct, gwesp
 eff <- includeEffects(eff, egoX, altX, simX, interaction1 = "x")
 eff <- includeEffects(eff, egoX, altX, simX, interaction1 = "beh")
 eff <- includeEffects(eff, avSim, totAlt, name = "beh", interaction1 = "net")
+if (covEffects)
+{
+	eff <- includeEffects(eff, inPopX, outActX, egoXaltX, simRecipX,
+		interaction1 = "x")
+}
 alg <- sienaAlgorithmCreate(nsub = 1, n2start = n2start, n3 = n3, seed = 31415,
 	projname = NULL)
 t0 <- proc.time()[["elapsed"]]

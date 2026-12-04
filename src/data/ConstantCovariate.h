@@ -29,6 +29,9 @@ public:
 	
 	double value(int i) const;
 	void value(int i, double value);
+	// The arrays of values and missingness indicators (one per actor).
+	const double * values() const { return this->lvalues; }
+	const bool * missings() const { return this->lmissing; }
 	bool missing(int i) const;
 	void missing(int i, bool missing);
 	double min() const;

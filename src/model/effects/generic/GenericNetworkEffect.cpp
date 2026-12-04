@@ -140,6 +140,17 @@ double GenericNetworkEffect::calculateContribution(int alter) const
 
 
 /**
+ * Batched contributions: the effect function's batched values (the same
+ * values as calculateContribution).
+ */
+void GenericNetworkEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	this->lpEffectFunction->values(alters, count, out);
+}
+
+
+/**
  * The contribution of the tie from the implicit ego to the given alter
  * to the statistic. It is assumed that preprocessEgo(ego) has been
  * called before.

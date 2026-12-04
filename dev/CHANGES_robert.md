@@ -46,6 +46,7 @@ baseline library: identical.
 | 8 (skip unused stores, outAct/transRecTrip batch) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
 | 9 (threaded simulation; default off) | threads=1: 9 IDENTICAL, ex4 CLOSE; threads>1: independent of thread count, within Monte Carlo error (see 9.6) |
 | 10 (nbrNodes as threads, phase 2 scaling, threaded returnDeps) | without nbrNodes: 9 IDENTICAL, ex4 CLOSE; PSOCK + `RSiena.nodeScaling="legacy"`: x8, x9 IDENTICAL; default x8/x9 within Monte Carlo error (see 10.6) |
+| 11 (covariate access, inPopX/outActX family) | all 10 runs IDENTICAL to step 10; `cov_effects_check.R` (MoM and ML) IDENTICAL; bench_large with covariate effects IDENTICAL |
 
 ---
 
@@ -931,3 +932,149 @@ Monte Carlo error.
 * For a large model, `nbrNodes` buys precision (8× the phase 2 simulations)
   at about the speed of `RSiena.threads`. For pure speed with the serial
   algorithm, use `options(RSiena.threads = k)`.
+---
+
+## Experiment (no code change) — compiler flags and PGO
+
+GCC 14.3 (Rtools45). The flags were set through `R_MAKEVARS_USER` for these
+test builds only; the package's Makevars files are unchanged. Each build was
+timed twice, serially, on an idle machine.
+
+| build | bench_large (n3=200) | x6_s50_beh | x7_s50_ML |
+|---|---|---|---|
+| default (`-O2`) | 10.3–10.5 s | 3.70 s | 28.6 s |
+| `-O3 -march=native` | 9.4–9.6 s | 3.45 s | 26.1 s |
+| plus PGO (trained on `run_examples.R` and bench_large, n3=100) | 9.1–9.3 s | 3.27 s | 23.8 s |
+
+- **Results:** x6 and x7 are IDENTICAL to the default build and ex4 is CLOSE,
+  as before.
+- **PGO:** build with `-fprofile-generate=DIR -fprofile-update=prefer-atomic`,
+  then run the training workload, then rebuild with `-fprofile-use=DIR
+  -fprofile-partial-training`.
+- **Not for CRAN:** a CRAN binary cannot use `-march=native`. Both options
+  only make sense for local builds.
+
+**Profile (profiled build, bench_large).** Network effects take about half of
+`tieFlipContributions`. The covariate effects `egoX`, `altX` and `simX` are
+the largest share, and they still go through the per-alter virtual call path,
+not the batched one (step 5).
+
+**ML profile (x7).** `insertPermute` and `deletePermute` take 91 of 103 s,
+mostly `NetworkVariable::probability` (17.1M calls). Each call recomputes the
+ego's whole distribution.
+
+---
+
+## Step 11 — covariate effects: cached covariate access, inPopX/outActX family
+
+Verified: `dev_step11.rds`, all 10 runs IDENTICAL to `dev_step10.rds`.
+- **New `dev/verify/cov_effects_check.R`:** a MoM model and an ML model with
+  every effect whose code changed. It covers:
+  - a centered covariate with missing values;
+  - an uncentered covariate, for the sqrt versions (`parameter = 2`);
+  - a changing covariate;
+  - a dependent behavior variable used as covariate.
+
+  Run with the step 10 build and this build: theta, covtheta, sf and dfra
+  are bit-identical.
+- **bench_large:** new 7th argument `cov`, which adds `inPopX`, `outActX`,
+  `egoXaltX` and `simRecipX` for x. Results are identical to step 10.
+- **Threads:** with `RSiena.threads` 4 and 8 the results are identical, so they
+  are still independent of the number of threads.
+
+### Correction to the earlier analysis
+`egoX`, `altX` and `simX` already used the batched contribution loop of step 5
+(`SIENA_NETWORK_BATCH_CONTRIBUTIONS`). The cost was in what that loop calls
+per alter:
+- `CovariateDependentNetworkEffect::value()` and `actor_similarity()` were
+  out-of-line;
+- each call worked out again whether the covariate is constant, changing, a
+  behavior or a continuous variable;
+- each then made another out-of-line call: `ConstantCovariate::value`,
+  `Covariate::similarity`, `BehaviorLongitudinalData::overallMean`, and so on.
+
+### 11.1 Inline, cached covariate access
+**Files.**
+- `CovariateDependentNetworkEffect.h:113-175` (inline `value`, `missing`,
+  `actor_similarity`) and `.cpp:143` (`cacheCovariate`, called at the end of
+  both `initialize` overloads, lines 97 and 136).
+- The same for the alter functions: `generic/CovariateNetworkAlterFunction.h:103-160`
+  (`covvalue`, `missing`, `actor_similarity`) and `.cpp:122`.
+- New accessors: `ConstantCovariate::values()` and `missings()`
+  (`ConstantCovariate.h:33`), `ChangingCovariate::observationCount()`
+  (`ChangingCovariate.h:37`).
+
+**What `cacheCovariate` stores once per period:**
+- a constant covariate: a pointer to its value and missing arrays;
+- a changing covariate: copies of the values and missing flags for the period,
+  but only if that observation exists, so nothing outside the data is read in
+  advance; otherwise the old out-of-line call is kept (`changingValueUncached`);
+- a behavior or continuous variable: the overall mean. The values themselves
+  are still read through the state pointer, because they change during the
+  simulation;
+- the range and similarity mean of the covariate.
+
+**Same results.** `actor_similarity` evaluates the same expression,
+`1.0 - fabs(a - b) / range - similarityMean`, on the same values. Missing
+values of a behavior or continuous variable use the old function
+(`missingUncached`).
+
+**Who benefits:**
+- every subclass of `CovariateDependentNetworkEffect`: egoX, altX, simX, diffX,
+  sameX, higher, egoXaltX, simRecipX, the thresholded and squared variants,
+  and so on;
+- every user of `CovariateNetworkAlterFunction`: the inPopX family and the
+  distance-2 covariate functions.
+
+### 11.2 inPopX, outPopX, inActX, outActX (`CovariateDegreeFunction`)
+Profile (profiled build, bench_large with `cov`, n3 = 100): inPopX took 2.4 s
+and outActX 1.9 s of the 10.5 s in `tieFlipContributions`. All other
+covariate effects took at most 0.3 s each. For every alter, `value(alter)`
+iterates over a set of ties and sums the covariate:
+- `inActX` and `outActX` (`forEgo`) sum over the **ego's** ties. The result
+  does not depend on the alter, yet it was computed n times per ministep.
+- `inPopX` and `outPopX` sum over the **alter's** in- or out-ties, which is
+  O(number of ties) per ministep, although one ministep changes at most one
+  tie.
+
+**Changes:**
+- **Batched function values.** New virtual
+  `AlterFunction::values(alters, count, out)` (`AlterFunction.cpp:69`); the
+  default calls `value()` per alter. `GenericNetworkEffect` now overrides
+  `calculateContributions` (`GenericNetworkEffect.cpp:146`) and calls it.
+- **`CovariateDegreeFunction::values` (`.cpp:188`):**
+  - For the ego versions, the ego's sum is computed once, on the first
+    non-missing alter. Missing alters still get 0 when `excludeMissing` is set.
+  - For the alter versions with a fixed covariate (constant or changing), it
+    keeps the sum for every actor in `ltieSums` (`tieSum` at `.cpp:122`,
+    `updateTieSums` at `.cpp:152`). The sums are refreshed as follows:
+    - if the network's `modificationCount` is unchanged, all sums are reused;
+    - if it went up by exactly one and that change was a single
+      `changeTieValue`, only the sum of the actor whose ties changed is
+      computed again: the receiver for in-ties, the sender for out-ties;
+    - otherwise, all sums are computed again. This happens at the start of a
+      period, and in ML after `resetVariables`.
+
+    A sum is always computed in full, over the same ties in the same order, so
+    the values are bit-identical. The sqrt and its check for negative values
+    are applied per alter, as before.
+  - With a behavior variable as covariate, the values change during the
+    simulation, so the old per-alter path is kept.
+- **Network change tracking.** `Network` now records the tie changed by the
+  last `changeTieValue` (`lastChangeSender/Receiver`, `Network.h:97`, set at
+  `Network.cpp:275`). Assignment (`:137`) and `clear()` (`:349`) set them to
+  -1. These are the only three places that increment `lmodificationCount`.
+
+### Build note
+`R CMD INSTALL` without `--preclean` does not recompile a `.cpp` file when
+only a header it includes has changed. After changing a header, install with
+`--preclean`.
+
+### Timings (normal build, same machine, idle)
+
+| run | step 10 | step 11 |
+|---|---|---|
+| bench_large (n3=200) | 10.33 s | 9.58–9.67 s |
+| bench_large + `cov` effects (n3=200) | 19.73–19.91 s | **11.50–11.63 s** (−41%) |
+| `cov_effects_check.R` (s50, MoM + ML) | 29.4 s | **16.1 s** (−45%) |
+| x6_s50_beh | 3.64 s | 3.47–3.55 s |
