@@ -48,6 +48,7 @@ baseline library: identical.
 | 10 (nbrNodes as threads, phase 2 scaling, threaded returnDeps) | without nbrNodes: 9 IDENTICAL, ex4 CLOSE; PSOCK + `RSiena.nodeScaling="legacy"`: x8, x9 IDENTICAL; default x8/x9 within Monte Carlo error (see 10.6) |
 | 11 (covariate access, inPopX/outActX family) | all 10 runs IDENTICAL to step 10; `cov_effects_check.R` (MoM and ML) IDENTICAL; bench_large with covariate effects IDENTICAL |
 | 12 (batched activity, triad, distance-2, two-network, interaction effects) | all 10 runs IDENTICAL to step 10; `effects_identity.R` (5 groups, 110 effects) and an ML run IDENTICAL; bench_large `tri` IDENTICAL |
+| 13 (**bug fixes that change results**: avDeg, sameXTransTrip family) | all 10 runs IDENTICAL to step 12; `effects_identity.R`: 4 groups IDENTICAL, the group with avDeg differs (intended); sameXTransTrip family IDENTICAL for integer covariates, different for non-integer ones (intended) |
 
 ---
 
@@ -1207,7 +1208,7 @@ neighbour" logic has early exits that do not fit a single pass.
   path. Now each component computes its contributions as one batch, and the
   results are multiplied in the same order (c1 * c2, then *= c3).
 
-### Pre-existing issues found (not changed, results would change)
+### Pre-existing issues found (fixed in Step 13, which see)
 - **avDeg** (`AverageDegreeEffect::calculateContribution`).
   - **The statistic:** s_i = x_i+ (x_++ / n - c).
   - **The exact change statistic** (with the tie minus without it) is
@@ -1236,3 +1237,103 @@ neighbour" logic has early exits that do not fit a single pass.
 | — distance-2 effects | 4.00 s | 2.16 s |
 | — two-network effects | 4.41 s | 2.11 s |
 | bench_large (standard effects) | 10.33 s | 9.67 s |
+
+---
+
+## Step 13 — two bug fixes that change results (avDeg, sameXTransTrip family)
+
+Both were found in Step 12 (see "Pre-existing issues found" there). Unlike
+all earlier steps, these **deliberately change results** for models that use
+these effects. Models that do not use them are not affected: all 10
+`run_examples.R` runs are IDENTICAL to Step 12, and so are 4 of the 5
+`effects_identity.R` groups.
+
+### 13.1 avDeg (average degree): wrong change statistic in the simulation
+
+**Files:** `src/model/effects/AverageDegreeEffect.cpp:57-75`
+(`calculateContribution`) and `:95-122` (batched `calculateContributions`).
+
+**What was wrong.** The effect's statistic is s_i = x_i+ (x_++/n - c), with
+x_i+ the out-degree of i, x_++ the total number of ties and c the centering
+constant. In the simulation, the probability of a tie change uses the change
+statistic: s_i with the tie i→j minus s_i without it. Writing T = x_++ and
+d = x_i+ for the network without the tie, this is
+(d+1)((T+1)/n - c) - d(T/n - c) = (T + d + 1)/n - c.
+Expressed in the current network: (x_++ + x_i+ + 1)/n - c when there is no
+tie to j, and (x_++ + x_i+ - 1)/n - c when there is one.
+
+The old code computed (x_++ + x_i+)/n - c and then added or subtracted
+`2/this->pNetwork()->n()`. Two errors:
+- the intended correction ±2/n should have been ±1/n;
+- `2/n()` divides two integers, so it is 0 for every n > 2, and the
+  correction was not applied at all.
+
+So the simulation used the midpoint (x_++ + x_i+)/n - c, which is off by
+1/n for every tie change. The statistic itself (`egoStatistic`, used for the
+targets and the simulated statistics) was correct, so the model simulated
+and the statistic being fitted did not quite match.
+
+**The fix.** The sum T + d ± 1 is formed in a double and divided by n once:
+`(total + outDegree(ego) ± 1)/n - lcentering`. The batched version does the
+same per alter.
+
+**Effect on results.** The targets do not change; the estimates do. On s50
+(3 waves, density + reciprocity + avDeg, n3 = 200, seed 11):
+
+| | old | new | se (new) |
+|---|---|---|---|
+| target avDeg | 90.80 | 90.80 | |
+| outdegree (density) | -1.749 | -1.611 | 1.06 |
+| reciprocity | 2.861 | 2.861 | 0.19 |
+| average degree | -1.613 | -1.935 | 2.73 |
+
+The change is well within one standard error here (with n = 50 the error was
+1/50 per tie change), but it is systematic, not Monte Carlo noise. It matters
+more for small networks.
+
+### 13.2 sameXTransTrip, diffXTransTrip, sameXTransRecTrip, diffXTransRecTrip: covariate difference truncated to an integer
+
+**Files:** `src/model/effects/SameCovariateTransitiveTripletsEffect.h:35`,
+`.cpp:41-50`; `src/model/effects/SameCovariateTransitiveReciprocatedTripletsEffect.h:37`,
+`.cpp:38-47`. (These two classes implement the four effects:
+`EffectFactory.cpp:781-795`, with `same = true` for sameX…, `false` for
+diffX….)
+
+**What was wrong.** "Same" is decided by
+`inequalityCondition(value(h) - value(ego))`, which tests
+|difference| < EPSILON (same) or ≥ EPSILON (different). The function took an
+`int` argument, so the covariate difference was truncated toward zero first.
+For a covariate whose values are not all integers, any two actors with
+|difference| < 1 counted as "same": e.g. 2.3 and 3.1 were "same", while
+2.9 and 4.0 were not. Both the statistic and the contributions used the
+same function, so the model was consistent, but it did not mean what the
+effect name and the manual say.
+
+**The fix.** The argument is now `double`, and `abs` is replaced by `fabs`
+(with `#include <cmath>`), so the comparison is on the exact difference.
+
+**Effect on results.** None for covariates with integer values (the
+difference is an integer, so truncation did nothing). Centering does not
+matter, since it cancels in the difference. This covers most uses (the
+effects are meant for categorical covariates). For non-integer covariates
+the statistic changes. On s50 with z = (alcohol + uniform(-0.45, 0.45)),
+rounded to 2 decimals (3 waves, n3 = 200, seed 11):
+
+| effect | target old | target new | theta old (se) | theta new (se) |
+|---|---|---|---|---|
+| transitive triplets same z | 120 | 4 | 1.352 (0.37) | 0.973 (0.76) |
+| transitive triplets diff. z | 105 | 221 | 0.828 (0.27) | 1.152 (0.21) |
+| trans. rec. triads same z | 85 | 3 | -1.319 (0.59) | -1.314 (1.13) |
+| trans. rec. triads diff. z | 90 | 172 | -0.178 (0.47) | -0.891 (0.31) |
+
+With the integer covariate (alcohol itself) all targets, estimates and
+standard errors are IDENTICAL to the old code.
+
+### Verification
+- `run_examples.R` → `dev/verify/dev_step13.rds`: all 10 runs IDENTICAL to
+  `dev_step12.rds` (none uses these effects).
+- `effects_identity.R`: groups triads_sm_beh (sameXTransTrip with integer
+  covariates), dist2, twonet and interactions IDENTICAL to step 10. Group
+  triads_x differs, because it contains avDeg, whose contributions changed,
+  so the whole simulated trajectory differs.
+- The tables above: old = `lib_step10` build, new = this build.

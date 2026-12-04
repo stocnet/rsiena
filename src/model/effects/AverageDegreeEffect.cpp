@@ -46,28 +46,33 @@ void AverageDegreeEffect::initialize(const Data * pData,
 
 
 /**
- * Calculates the contribution of a tie flip to the given actor.
+ * Calculates the contribution of a tie flip to the given actor:
+ * s_i(x with tie i->alter) - s_i(x without it), for the statistic
+ * s_i = x_{i+} (x_{++}/n - c). With T = x_{++} and d = x_{i+} in the
+ * network without the tie, this is (d+1)((T+1)/n - c) - d(T/n - c)
+ * = (T + d + 1)/n - c. In terms of the current network this is
+ * (T + d + 1)/n - c if the tie is absent and (T + d - 1)/n - c if present.
+ * (Up to RSiena 1.6.14 the code added +-2/n with integer division, i.e. 0.)
  */
 double AverageDegreeEffect::calculateContribution(int alter) const
 {
-	double change = 0;
-	for (int j = 0; j < this->pNetwork()->n(); j++)
+	const Network * pNetwork = this->pNetwork();
+	double total = 0;
+	for (int j = 0; j < pNetwork->n(); j++)
 	{
-		change = change + this->pNetwork()->outDegree(j);
+		total = total + pNetwork->outDegree(j);
 	}
-	change = (change + this->pNetwork()->outDegree(this->ego()))/this->pNetwork()->n()
-				 - this->lcentering;
+	double sum = total + pNetwork->outDegree(this->ego());
 	if (this->outTieExists(alter))
 	{
-		change = change - (2/this->pNetwork()->n());
+		sum = sum - 1;
 	}
 	else
 	{
-		change = change + (2/this->pNetwork()->n());
+		sum = sum + 1;
 	}
-	return change;
+	return sum / pNetwork->n() - this->lcentering;
 }
-
 
 /**
  * The contribution of ego to the statistic.
@@ -85,8 +90,7 @@ double AverageDegreeEffect::egoStatistic(int ego, const Network * pNetwork)
 
 /**
  * Batched contributions: the total out-degree is summed once per batch
- * (same order, so the same values as calculateContribution, including its
- * integer division 2/n).
+ * (same values as calculateContribution).
  */
 void AverageDegreeEffect::calculateContributions(const int * alters,
 	int count, double * out) const
@@ -101,21 +105,19 @@ void AverageDegreeEffect::calculateContributions(const int * alters,
 	{
 		total = total + pNetwork->outDegree(j);
 	}
-	double base = (total + pNetwork->outDegree(this->ego()))/pNetwork->n()
-				 - this->lcentering;
+	double base = total + pNetwork->outDegree(this->ego());
 	for (int k = 0; k < count; k++)
 	{
-		double change = base;
+		double sum = base;
 		if (this->outTieExists(alters[k]))
 		{
-			change = change - (2/pNetwork->n());
+			sum = sum - 1;
 		}
 		else
 		{
-			change = change + (2/pNetwork->n());
+			sum = sum + 1;
 		}
-		out[k] = change;
+		out[k] = sum / pNetwork->n() - this->lcentering;
 	}
 }
-
 }
