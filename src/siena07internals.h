@@ -282,4 +282,27 @@ void getScores(SEXP EFFECTSLIST, int period, int group,
 	const MLSimulation * pMLSimulation,
 	std::vector<double> * rderiv, std::vector<double> *rscore);
 
+/**
+ * One row of the effects list, as getScores needs it: a basic rate
+ * ("Rate", with its 0-based group and period) or another effect, with the
+ * EffectInfos of the non-rate effects of its variable (for the derivatives).
+ */
+struct MLScoreSpec
+{
+	bool rate = false;
+	std::string networkName;
+	int group = -1;
+	int period = -1;
+	siena::EffectInfo * pEffectInfo = 0;
+	std::vector<siena::EffectInfo *> derivativeEffects;
+};
+
+/** Reads the effects list (on R's thread) into specs, as getScores reads it. */
+void parseMLScoreSpecs(SEXP EFFECTSLIST, std::vector<MLScoreSpec> * rSpecs);
+
+/** getScores without R objects (may run on a worker thread). */
+void computeMLScores(const std::vector<MLScoreSpec> & rSpecs, int period,
+	int group, const MLSimulation * pMLSimulation,
+	std::vector<double> * rderiv, std::vector<double> *rscore);
+
 #endif /*SIENA07INTERNALS_H_*/

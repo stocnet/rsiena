@@ -79,14 +79,14 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 	#{
 	useStreams <- FALSE
 	#}
-	## Threaded forward simulation (option RSiena.threads > 1): the periods
-	## (and groups) of this simulation run in parallel threads, each with its
-	## own random stream seeded from R's. Only for plain simulations.
-	threads <- sienaThreads()
-	if (threads > 1L && simstatsThreadable(z, fromFiniteDiff, returnDeps,
-			returnLoglik, randomseed2))
+	## Threaded forward simulation (default; not with RSiena.threads = 1):
+	## the periods (and groups) of this simulation run in parallel threads,
+	## each with its own random stream seeded from R's. Only for plain
+	## simulations.
+	if (sienaThreadedPath() && simstatsThreadable(z, fromFiniteDiff,
+			returnDeps, returnLoglik, randomseed2))
 	{
-		return(simstats0cThreaded(z, x, 1L, threads, returnDeps)[[1]])
+		return(simstats0cThreaded(z, x, 1L, sienaThreads(), returnDeps)[[1]])
 	}
     ## z$int2 is the number of processors if iterating by period, so 1 means
     ## we are not. Now have removed option to parallelize by period
@@ -176,12 +176,20 @@ simstats0cChunk <- function(z, x, nsims)
 }
 
 ##@sienaThreads siena07 Number of threads for forward simulations
-## Set with options(RSiena.threads = k); default 1 (no threads). Results with
-## k > 1 use other random numbers than with k = 1 (so they differ within
-## Monte Carlo error), but do not depend on the value of k > 1.
+## Set with options(RSiena.threads = k). Without the option the threaded
+## simulation is used with sienaDefaultThreads() threads; k = 1 gives the old
+## serial simulation (R's random numbers). The threaded results use other
+## random numbers than the serial ones (so they differ within Monte Carlo
+## error), but do not depend on the number of threads: with the default they
+## are the same on every machine.
 sienaThreads <- function()
 {
-	th <- suppressWarnings(as.integer(getOption("RSiena.threads", 1L)))
+	th <- getOption("RSiena.threads")
+	if (is.null(th))
+	{
+		return(sienaDefaultThreads())
+	}
+	th <- suppressWarnings(as.integer(th))
 	if (length(th) != 1L || is.na(th) || th < 1L)
 	{
 		1L
@@ -190,6 +198,42 @@ sienaThreads <- function()
 	{
 		th
 	}
+}
+
+##@sienaThreadedPath siena07 Use the threaded forward simulation?
+## TRUE without the option RSiena.threads (also with one core) and for
+## RSiena.threads > 1; FALSE for RSiena.threads = 1.
+sienaThreadedPath <- function()
+{
+	is.null(getOption("RSiena.threads")) || sienaThreads() > 1L
+}
+
+##@sienaDefaultThreads siena07 Default number of threads
+## The number of physical cores, at most 8 (more gave little in the timings
+## of step 10, with efficiency cores and hyperthreads), and 2 under R CMD check
+## with _R_CHECK_LIMIT_CORES_. Computed once per session.
+sienaThreadsEnv <- new.env(parent = emptyenv())
+sienaDefaultThreads <- function()
+{
+	if (is.null(sienaThreadsEnv$default))
+	{
+		lim <- Sys.getenv("_R_CHECK_LIMIT_CORES_", "")
+		cores <- if (nzchar(lim) && !identical(tolower(lim), "false"))
+		{
+			2L
+		}
+		else
+		{
+			suppressWarnings(parallel::detectCores(logical = FALSE))
+		}
+		cores <- suppressWarnings(as.integer(cores))
+		if (length(cores) != 1L || is.na(cores) || cores < 1L)
+		{
+			cores <- 1L
+		}
+		sienaThreadsEnv$default <- min(cores, 8L)
+	}
+	sienaThreadsEnv$default
 }
 
 ##@nameSimulatedDeps siena07 Names of the simulated dependent variables

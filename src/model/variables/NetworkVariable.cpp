@@ -608,7 +608,7 @@ void NetworkVariable::makeChange(int actor)
 		{
 			accept = nextDouble() < this->lsymmetricProbability;
 
-			if (this->pSimulation()->pModel()->needScores())
+			if (this->pSimulation()->needScores())
 			{
 				this->accumulateSymmetricModelScores(this->lalter, accept);
 			}
@@ -666,17 +666,17 @@ void NetworkVariable::makeChange(int actor)
 			double value = nextDouble();
 			accept = value < this->lsymmetricProbability;
 
-			if (this->pSimulation()->pModel()->needScores())
+			if (this->pSimulation()->needScores())
 			{
 				this->addAlterAgreementScores(accept);
 			}
 		}
 
-		if (this->pSimulation()->pModel()->needScores())
+		if (this->pSimulation()->needScores())
 		{
 			this->accumulateScores(alter);
 		}
-		if (this->pSimulation()->pModel()->needDerivatives())
+		if (this->pSimulation()->needDerivatives())
 		{
 			this->accumulateDerivatives(); // ABC
 		}
@@ -962,6 +962,8 @@ void NetworkVariable::calculateTieFlipContributions()
 		this->lcreationAlters.resize(maxAlters);
 		this->lcontributionBuffer.resize(maxAlters);
 		this->ltieFlipLogits.resize(maxAlters);
+		this->levaluationSigns.resize(maxAlters);
+		this->levaluationLogits.resize(maxAlters);
 	}
 	double * logits = this->ltieFlipLogits.data();
 	// The per-alter contribution rows are only read by accumulateScores,
@@ -969,8 +971,8 @@ void NetworkVariable::calculateTieFlipContributions()
 	// (e.g. phase 2) only the logits are needed and the scattered stores
 	// into the rows are skipped.
 	const Model * pModel = this->pSimulation()->pModel();
-	const bool storeContributions = pModel->needScores() ||
-		pModel->needDerivatives() || pModel->needChangeContributions();
+	const bool storeContributions = this->pSimulation()->needScores() ||
+		this->pSimulation()->needDerivatives() || pModel->needChangeContributions();
 	int * evaluationAlters = this->levaluationAlters.data();
 	int * endowmentAlters = this->lendowmentAlters.data();
 	int * creationAlters = this->lcreationAlters.data();
@@ -1010,6 +1012,7 @@ void NetworkVariable::calculateTieFlipContributions()
 
 		if (permitted && notEgo)
 		{
+			this->levaluationSigns[evaluationAlterCount] = outTie ? -1.0 : 1.0;
 			evaluationAlters[evaluationAlterCount++] = alter;
 		}
 		else if (!permitted && storeContributions)
@@ -1056,6 +1059,18 @@ void NetworkVariable::calculateTieFlipContributions()
 		delete permIter;
 	}
 
+	// The evaluation logits are accumulated in the contiguous array
+	// evalLogits (index k) and copied to logits[alter] afterwards; the sign
+	// of each alter (-1 for a withdrawal) was stored in pass 1. Every logit
+	// is still 0 + p_1 c_1 + p_2 c_2 + ... in the order of the effects, with
+	// -c computed as (-1.0) * c (exact), so the values are unchanged; the
+	// loop is now branch-free and contiguous (vectorizable).
+	const double * signs = this->levaluationSigns.data();
+	double * evalLogits = this->levaluationLogits.data();
+	for (int k = 0; k < evaluationAlterCount; k++)
+	{
+		evalLogits[k] = 0;
+	}
 	for (int i = 0; i < evaluationEffectCount; i++)
 	{
 		NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
@@ -1066,21 +1081,28 @@ void NetworkVariable::calculateTieFlipContributions()
 			pEffect->calculateContributions(evaluationAlters,
 				evaluationAlterCount, buffer);
 		}
-		for (int k = 0; k < evaluationAlterCount; k++)
+		if (storeContributions)
 		{
-			int a = evaluationAlters[k];
-			double contribution = buffer[k];
-			// Tie withdrawals contribute in the opposite way
-			if (this->lpNetworkCache->outTieExists(a))
+			for (int k = 0; k < evaluationAlterCount; k++)
 			{
-				contribution = -contribution;
+				// Tie withdrawals contribute in the opposite way
+				double contribution = signs[k] * buffer[k];
+				this->levaluationEffectContribution[evaluationAlters[k]][i] =
+					contribution;
+				evalLogits[k] += parameter * contribution;
 			}
-			if (storeContributions)
-			{
-				this->levaluationEffectContribution[a][i] = contribution;
-			}
-			logits[a] += parameter * contribution;
 		}
+		else
+		{
+			for (int k = 0; k < evaluationAlterCount; k++)
+			{
+				evalLogits[k] += parameter * (signs[k] * buffer[k]);
+			}
+		}
+	}
+	for (int k = 0; k < evaluationAlterCount; k++)
+	{
+		logits[evaluationAlters[k]] = evalLogits[k];
 	}
 
 	for (int i = 0; i < endowmentEffectCount; i++)
@@ -2413,7 +2435,7 @@ bool NetworkVariable::calculateModelTypeBProbabilities()
 	return true;
 	// accept = nextDouble() < probability;
 
-	// if (this->pSimulation()->pModel()->needScores())
+	// if (this->pSimulation()->needScores())
 	// {
 	// 	this->accumulateSymmetricModelScores(alter, accept);
 	// }
@@ -2441,13 +2463,13 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
 	if (this->symmetric() && this->networkModelTypeB())
 	{
 		this->calculateModelTypeBProbabilities();
-		if (this->pSimulation()->pModel()->needScores())
+		if (this->pSimulation()->needScores())
 		{
 			this->accumulateSymmetricModelScores(pNetworkChange->alter(),
 				!pNetworkChange->diagonal());
 		}
 		// TODO no derivatives for symmetric models yet
-		// if (this->pSimulation()->pModel()->needDerivatives())
+		// if (this->pSimulation()->needDerivatives())
 		// {
 		// 	this->accumulateDerivatives();
 		// }
@@ -2455,11 +2477,11 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
 	else
 	{
 		this->calculateTieFlipProbabilities();
-		if (this->pSimulation()->pModel()->needScores())
+		if (this->pSimulation()->needScores())
 		{
 			this->accumulateScores(pNetworkChange->alter());
 		}
-		if (this->pSimulation()->pModel()->needDerivatives())
+		if (this->pSimulation()->needDerivatives())
 		{
 			this->accumulateDerivatives();
 		}

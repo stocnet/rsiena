@@ -56,6 +56,8 @@ public:
 	bool missingStartValue(int actor) const;
 	int value(int actor) const;
 	void value(int actor, int newValue);
+	// Incremented on every change of the values (like Network)
+	int modificationCount() const { return this->lmodificationCount; }
 	double centeredValue(int actor) const;
 	bool structural(int actor) const;
 	double similarity(int i, int j) const;
@@ -89,6 +91,7 @@ private:
 
 	// The current value of the variable per each actor
 	int * lvalues {};
+	int lmodificationCount {};
 
 	// A two-dimensional array of change contributions to effects, where
 	// rows correspond to differences and columns correspond to effects in the

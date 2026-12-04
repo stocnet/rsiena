@@ -94,6 +94,14 @@ public:
 	bool simpleRates() const;
 
 	double lnFactorial(int a) const;
+
+	// Whether scores and derivatives are needed: those of the Model, unless
+	// this simulation has its own (overrideModelFlags). Simulations run on
+	// worker threads with the same Model set their own, so that one thread
+	// changing them does not affect the others.
+	bool needScores() const;
+	bool needDerivatives() const;
+	void overrideModelFlags(bool scores, bool derivatives);
 protected:
 	void calculateRates();
 	double grandTotalRate() const;
@@ -179,6 +187,11 @@ private:
 
 	Chain * lpChain;
 	bool lsimpleRates {};
+
+	// see overrideModelFlags
+	bool loverrideModelFlags {};
+	bool lneedScores {};
+	bool lneedDerivatives {};
 
 };
 

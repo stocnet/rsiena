@@ -69,9 +69,29 @@ void NetworkChange::makeChange(DependentVariable * pVariable)
 			dynamic_cast<NetworkVariable *>(pVariable);
 		int oldValue = pNetworkVariable->pNetwork()->tieValue(this->ego(),
 			this->lalter);
+		if (pVariable->pUndoLog())
+		{
+			pVariable->pUndoLog()->push_back(
+				MLUndoRecord{pVariable, this->ego(), this->lalter, oldValue});
+		}
 		pNetworkVariable->pNetwork()->setTieValue(this->ego(),
 			this->lalter,
 			1 - oldValue);
+	}
+}
+
+
+/**
+ * Reverses makeChange: toggles the tie back.
+ */
+void NetworkChange::undoChange(DependentVariable * pVariable)
+{
+	if (!this->diagonal())
+	{
+		Network * pNetwork =
+			dynamic_cast<NetworkVariable *>(pVariable)->pNetwork();
+		pNetwork->setTieValue(this->ego(), this->lalter,
+			1 - pNetwork->tieValue(this->ego(), this->lalter));
 	}
 }
 

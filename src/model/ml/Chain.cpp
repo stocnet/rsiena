@@ -8,6 +8,9 @@
  * Description: This file contains the implementation of the class Chain.
  *****************************************************************************/
 
+#include <atomic>
+#include <limits>
+#include <algorithm>
 #include <vector>
 #include <stdexcept>
 #include <string>
@@ -45,8 +48,16 @@ SEXP getMiniStepDF(const MiniStep& miniStep);
 /**
  * Creates an empty chain.
  */
+namespace
+{
+// Serial numbers of chain objects (chains may be created in threads)
+std::atomic<long> chainSerial(0);
+}
+
 Chain::Chain(Data * pData)
 {
+	this->lserial = ++chainSerial;
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	this->lpFirst = new MiniStep(0, 0);
 	this->lpLast = new MiniStep(0, 0);
 
@@ -97,6 +108,7 @@ Chain::~Chain()
  */
 void Chain::setupInitialState(bool copyValues)
 {
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	delete this->lpInitialState;
 	this->lpInitialState =
 		new State(this->lpData, this->lperiod, copyValues);
@@ -124,6 +136,7 @@ void Chain::clear()
 
 	this->lpFirst->pNext(this->lpLast);
 	this->lpLast->pPrevious(this->lpFirst);
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 
 	this->lminiSteps.clear();
 	this->lminiSteps.push_back(this->lpLast);
@@ -175,6 +188,8 @@ void Chain::insertBefore(MiniStep * pNewMiniStep, MiniStep * pExistingMiniStep)
 
 		this->resetOrderingKeys();
 	}
+	this->lminChangedKey =
+		std::min(this->lminChangedKey, pNewMiniStep->orderingKey());
 
 	// Update the array of diagonal ministeps
 
@@ -227,6 +242,8 @@ void Chain::insertBefore(MiniStep * pNewMiniStep, MiniStep * pExistingMiniStep)
  */
 void Chain::remove(MiniStep * pMiniStep)
 {
+	this->lminChangedKey =
+		std::min(this->lminChangedKey, pMiniStep->orderingKey());
 	MiniStep * pPrevious = pMiniStep->pPrevious();
 	MiniStep * pPreviousWithSameOption = pMiniStep->pPreviousWithSameOption();
 
@@ -601,6 +618,7 @@ void Chain::onReciprocalRateChange(const MiniStep * pMiniStep, double newValue)
  */
 void Chain::changeInitialState(const MiniStep * pMiniStep)
 {
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	//Rprintf("%d change\n",this->lperiod);
 //	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 	if (pMiniStep->networkMiniStep())
@@ -808,11 +826,21 @@ void Chain::clearEndStateDifferences()
 }
 
 /**
+ * Starts a new record of changes (see Chain.h).
+ */
+void Chain::markStateBase()
+{
+	this->lminChangedKey = std::numeric_limits<double>::infinity();
+}
+
+
+/**
  * Assigns new ordering keys for the ministeps of this chain. The new
  * ordering key of a ministep is its index in the list.
  */
 void Chain::resetOrderingKeys()
 {
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	int key = 0;
 	MiniStep * pMiniStep = this->lpFirst;
 

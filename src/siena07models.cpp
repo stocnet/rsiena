@@ -1145,6 +1145,389 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 }
 
 /**
+ * Phase 3 of maximum likelihood estimation with NCHAINS independent chains
+ * per period, run in THREADS threads (the calling thread included).
+ *
+ * Runs NSIMS iterations: iteration b uses chain b %% NCHAINS of every period
+ * (row of CALLGRID: group, period, 1-based), and does for it what mlPeriod
+ * does (a new MLSimulation on a copy of the chain, NRUNMH[row] MH steps, the
+ * scores and derivatives of the resulting chain, which becomes the chain's
+ * next state), without chains, likelihoods or a chain store kept by the
+ * caller.
+ *
+ * With INIT the NCHAINS chains of a period are copies of the last stored one,
+ * which is removed; otherwise they are the last NCHAINS stored ones (left
+ * there by the previous call). At the end the NCHAINS chains are stored.
+ *
+ * Every (period, chain) is one task, with its own random stream seeded from
+ * R's generator before any thread starts, so the results depend on the R
+ * seed, NCHAINS and the iterations per call, not on the number of threads.
+ *
+ * Returns list(fra, derivs, accepts, rejects, aborts, sims), each a list of
+ * NSIMS elements; fra[[b]] is a dim x rows matrix, derivs[[b]] (NULL if
+ * !DERIV) a list of rows derivative vectors as from mlPeriod, accepts[[b]]
+ * etc. lists of rows matrices as from mlPeriod, sims[[b]] (NULL if
+ * !RETURNDEPS) a list of rows lists of simulated variables.
+ */
+SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
+	SEXP EFFECTSLIST, SEXP THETA, SEXP CALLGRID, SEXP NRUNMH, SEXP NSIMS,
+	SEXP NCHAINS, SEXP THREADS, SEXP INIT, SEXP RETURNDEPS)
+{
+	SIENA_PROFILE_SCOPE("C::mlChainsThreaded");
+	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int deriv = Rf_asInteger(DERIV);
+	int nsims = Rf_asInteger(NSIMS);
+	int nChains = Rf_asInteger(NCHAINS);
+	int nThreads = Rf_asInteger(THREADS);
+	bool init = Rf_asLogical(INIT) == TRUE;
+	bool returnDeps = Rf_asLogical(RETURNDEPS) == TRUE;
+	if (nsims < 1 || nsims == NA_INTEGER || nChains < 1 ||
+		nChains == NA_INTEGER)
+	{
+		throw std::invalid_argument("mlChainsThreaded: nsims or nchains < 1");
+	}
+	if (nThreads < 1 || nThreads == NA_INTEGER)
+	{
+		nThreads = 1;
+	}
+	int nRows = Rf_nrows(CALLGRID);
+	const int * callGrid = INTEGER(CALLGRID);
+	const int * nrunMH = INTEGER(NRUNMH);
+	if (Rf_length(NRUNMH) < nRows)
+	{
+		throw std::invalid_argument("mlChainsThreaded: nrunMH too short");
+	}
+
+	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
+	pModel->needScores(false);
+	pModel->needDerivatives(false);
+
+	vector<MLScoreSpec> specs;
+	parseMLScoreSpecs(EFFECTSLIST, &specs);
+	int dim = specs.size();
+	int numberVariables = 0;
+
+	// per row: the period's data and settings, and its chains
+	struct Row
+	{
+		int group;
+		int period;
+		int groupPeriod;
+		Data * pData;
+		double missingNetwork;
+		double missingBehavior;
+		double permutationLength;
+		vector<Chain *> chains;
+	};
+	vector<Row> rows(nRows);
+	vector<int> variableCounts(nRows, 0);
+	for (int r = 0; r < nRows; r++)
+	{
+		Row & row = rows[r];
+		row.group = callGrid[r] - 1;
+		row.period = callGrid[nRows + r] - 1;
+		row.groupPeriod = periodFromStart(*pGroupData, row.group, row.period);
+		row.pData = (*pGroupData)[row.group];
+		const Model * pConstModel = pModel;
+		row.missingNetwork =
+			pConstModel->missingNetworkProbability(row.groupPeriod);
+		row.missingBehavior =
+			pConstModel->missingBehaviorProbability(row.groupPeriod);
+		row.permutationLength = pModel->currentPermutationLength(row.period);
+		variableCounts[r] = row.pData->rDependentVariableData().size();
+		vector<Chain *> & store = pModel->rChainStore(row.groupPeriod);
+		if (init)
+		{
+			if (store.empty())
+			{
+				throw std::logic_error("mlChainsThreaded: no stored chain");
+			}
+			for (int k = 0; k < nChains; k++)
+			{
+				row.chains.push_back(store.back()->copyChain());
+			}
+			pModel->deleteLastChainStore(row.groupPeriod);
+		}
+		else
+		{
+			if ((int) store.size() < nChains)
+			{
+				throw std::logic_error("mlChainsThreaded: too few stored chains");
+			}
+			row.chains.assign(store.end() - nChains, store.end());
+			store.erase(store.end() - nChains, store.end());
+		}
+	}
+
+	// tasks (row, chain) with seeds from R's generator, on this thread
+	struct Task
+	{
+		int row;
+		int chain;
+		std::uint64_t seed;
+		double permutationLength;
+	};
+	vector<Task> tasks;
+	GetRNGstate();
+	for (int r = 0; r < nRows; r++)
+	{
+		for (int k = 0; k < nChains && k < nsims; k++)
+		{
+			std::uint64_t hi = (std::uint64_t) (unif_rand() * 4294967296.0);
+			std::uint64_t lo = (std::uint64_t) (unif_rand() * 4294967296.0);
+			Task task = {r, k, (hi << 32) ^ lo, rows[r].permutationLength};
+			tasks.push_back(task);
+		}
+	}
+	PutRNGstate();
+
+	// results per (iteration, row)
+	size_t nResults = (size_t) nsims * nRows;
+	vector<vector<double> > scores(nResults);
+	vector<vector<double> > derivatives(deriv ? nResults : 0);
+	vector<vector<int> > accepts(nResults), rejects(nResults);
+	vector<vector<int> > aborts(nResults);
+	vector<vector<SimulatedValues> > values(returnDeps ? nResults : 0);
+
+	std::atomic<size_t> nextTask(0);
+	std::atomic<bool> failed(false);
+	std::mutex errorMutex;
+	string firstError;
+
+	auto worker = [&]()
+	{
+		try
+		{
+			ThreadRandomStream stream(0);
+			vector<double> derivs(dim * dim);
+			vector<double> score(dim);
+			for (;;)
+			{
+				if (failed.load())
+				{
+					break;
+				}
+				size_t t = nextTask++;
+				if (t >= tasks.size())
+				{
+					break;
+				}
+				Task & task = tasks[t];
+				Row & row = rows[task.row];
+				Chain *& pCurrent = row.chains[task.chain];
+				stream.reseed(task.seed);
+				for (int b = task.chain; b < nsims; b += nChains)
+				{
+					if (failed.load())
+					{
+						break;
+					}
+					// as mlPeriod
+					std::unique_ptr<MLSimulation> pSim(
+						new MLSimulation(row.pData, pModel));
+					pSim->overrideModelFlags(false, false);
+					pSim->numberMLSteps(nrunMH[task.row]);
+					pSim->simpleRates(pModel->simpleRates());
+					pSim->currentPermutationLength(task.permutationLength);
+					pSim->missingNetworkProbability(row.missingNetwork);
+					pSim->missingBehaviorProbability(row.missingBehavior);
+					pSim->pChain(pCurrent->copyChain());
+					pSim->runEpoch(row.period);
+					pSim->overrideModelFlags(true, deriv);
+					pSim->updateProbabilities(pSim->pChain(),
+						pSim->pChain()->pFirst()->pNext(),
+						pSim->pChain()->pLast()->pPrevious());
+					Chain * pChain = pSim->pChain();
+					pChain->createInitialStateDifferences();
+					pSim->createEndStateDifferences();
+					delete pCurrent;
+					pCurrent = pChain->copyChain();
+					task.permutationLength = pSim->currentPermutationLength();
+
+					size_t res = (size_t) b * nRows + task.row;
+					const vector<DependentVariable *> & rVariables =
+						pSim->rVariables();
+					int nv = rVariables.size();
+					accepts[res].assign(nv * NBRTYPES, 0);
+					rejects[res].assign(nv * NBRTYPES, 0);
+					aborts[res].assign(NBRTYPES, 0);
+					for (int i = 0; i < NBRTYPES; i++)
+					{
+						aborts[res][i] = pSim->aborts(i);
+						for (int j = 0; j < nv; j++)
+						{
+							accepts[res][i + NBRTYPES * j] =
+								rVariables[j]->acceptances(i);
+							rejects[res][i + NBRTYPES * j] =
+								rVariables[j]->rejections(i);
+						}
+					}
+					if (returnDeps)
+					{
+						pSim->gotoLastState();
+						copySimulatedValues(pSim.get(), &values[res]);
+					}
+					std::fill(derivs.begin(), derivs.end(), 0.0);
+					std::fill(score.begin(), score.end(), 0.0);
+					computeMLScores(specs, row.period, row.group, pSim.get(),
+						&derivs, &score);
+					scores[res] = score;
+					if (deriv)
+					{
+						derivatives[res] = derivs;
+					}
+				}
+			}
+		}
+		catch (const std::exception & e)
+		{
+			std::lock_guard<std::mutex> lock(errorMutex);
+			if (!failed.exchange(true))
+			{
+				firstError = e.what();
+			}
+		}
+		catch (...)
+		{
+			std::lock_guard<std::mutex> lock(errorMutex);
+			if (!failed.exchange(true))
+			{
+				firstError = "unknown error in a simulation thread";
+			}
+		}
+	};
+
+	if ((size_t) nThreads > tasks.size())
+	{
+		nThreads = tasks.size();
+	}
+	vector<std::thread> pool;
+	try
+	{
+		for (int i = 1; i < nThreads; i++)
+		{
+			pool.emplace_back(worker);
+		}
+	}
+	catch (...)
+	{
+		// fewer threads could be started: the others share the work
+	}
+	worker();
+	for (unsigned i = 0; i < pool.size(); i++)
+	{
+		pool[i].join();
+	}
+
+	// store the chains (also after an error, so the model stays usable) and
+	// the mean of the adapted permutation lengths
+	for (int r = 0; r < nRows; r++)
+	{
+		for (int k = 0; k < nChains; k++)
+		{
+			pModel->chainStore(*rows[r].chains[k], rows[r].groupPeriod);
+			delete rows[r].chains[k];
+		}
+		double sum = 0;
+		int count = 0;
+		for (unsigned t = 0; t < tasks.size(); t++)
+		{
+			if (tasks[t].row == r)
+			{
+				sum += tasks[t].permutationLength;
+				count++;
+			}
+		}
+		if (count > 0)
+		{
+			pModel->currentPermutationLength(rows[r].period, sum / count);
+		}
+	}
+	if (failed.load())
+	{
+		throw std::runtime_error(firstError);
+	}
+
+	for (int r = 0; r < nRows; r++)
+	{
+		numberVariables = std::max(numberVariables, variableCounts[r]);
+	}
+	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 6));
+	SEXP fras = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP dffs = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP accs = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP rejs = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP abts = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP simss = PROTECT(Rf_allocVector(VECSXP, nsims));
+	for (int b = 0; b < nsims; b++)
+	{
+		SEXP fra = Rf_allocMatrix(REALSXP, dim, nRows);
+		SET_VECTOR_ELT(fras, b, fra);
+		SEXP acc = Rf_allocVector(VECSXP, nRows);
+		SET_VECTOR_ELT(accs, b, acc);
+		SEXP rej = Rf_allocVector(VECSXP, nRows);
+		SET_VECTOR_ELT(rejs, b, rej);
+		SEXP abt = Rf_allocVector(VECSXP, nRows);
+		SET_VECTOR_ELT(abts, b, abt);
+		SEXP dff = R_NilValue;
+		if (deriv)
+		{
+			dff = Rf_allocVector(VECSXP, nRows);
+			SET_VECTOR_ELT(dffs, b, dff);
+		}
+		SEXP sims = R_NilValue;
+		if (returnDeps)
+		{
+			sims = Rf_allocVector(VECSXP, nRows);
+			SET_VECTOR_ELT(simss, b, sims);
+		}
+		for (int r = 0; r < nRows; r++)
+		{
+			size_t res = (size_t) b * nRows + r;
+			std::copy(scores[res].begin(), scores[res].end(),
+				REAL(fra) + (size_t) r * dim);
+			int nv = variableCounts[r];
+			SEXP a = Rf_allocMatrix(INTSXP, nv, NBRTYPES);
+			SET_VECTOR_ELT(acc, r, a);
+			std::copy(accepts[res].begin(), accepts[res].end(), INTEGER(a));
+			SEXP j = Rf_allocMatrix(INTSXP, nv, NBRTYPES);
+			SET_VECTOR_ELT(rej, r, j);
+			std::copy(rejects[res].begin(), rejects[res].end(), INTEGER(j));
+			SEXP o = Rf_allocVector(INTSXP, NBRTYPES);
+			SET_VECTOR_ELT(abt, r, o);
+			std::copy(aborts[res].begin(), aborts[res].end(), INTEGER(o));
+			if (deriv)
+			{
+				SEXP d = Rf_allocVector(REALSXP, dim * dim);
+				SET_VECTOR_ELT(dff, r, d);
+				std::copy(derivatives[res].begin(), derivatives[res].end(),
+					REAL(d));
+			}
+			if (returnDeps)
+			{
+				SEXP deps = Rf_allocVector(VECSXP, nv);
+				SET_VECTOR_ELT(sims, r, deps);
+				for (int i = 0; i < nv && i < (int) values[res].size(); i++)
+				{
+					SET_VECTOR_ELT(deps, i,
+						simulatedValuesToSexp(values[res][i]));
+				}
+				vector<SimulatedValues>().swap(values[res]);
+			}
+		}
+	}
+	SET_VECTOR_ELT(ans, 0, fras);
+	SET_VECTOR_ELT(ans, 1, dffs);
+	SET_VECTOR_ELT(ans, 2, accs);
+	SET_VECTOR_ELT(ans, 3, rejs);
+	SET_VECTOR_ELT(ans, 4, abts);
+	SET_VECTOR_ELT(ans, 5, simss);
+	UNPROTECT(7);
+	return ans;
+}
+
+/**
  * Clears the chains that have been stored on a model for a particular period
  * from start,  Leave KEEP ones for reuse
  */

@@ -390,7 +390,7 @@ void EpochSimulation::runStep() {
 	{
 		if (this->reachedCompositionChange()) {
 			this->makeNextCompositionChange();
-			if (this->pModel()->needScores()) {
+			if (this->needScores()) {
 				// not done if parallel running: bug in Siena3
 				if (!this->lpModel->parallelRun()) {
 					this->accumulateRateScores(this->ltau);
@@ -436,7 +436,7 @@ void EpochSimulation::runStep() {
 				}
 			}
 			// Update the scores for rate parameters
-			if (this->pModel()->needScores()) {
+			if (this->needScores()) {
 				this->accumulateRateScores(this->ltau, pSelectedVariable,
 						selectedActor);
 			}
@@ -455,7 +455,7 @@ void EpochSimulation::runStep() {
 		}
 			
 		// Update rate scores
-		if (this->pModel()->needScores()) 
+		if (this->needScores()) 
 		{
 			this->accumulateRateScores(this->ltau);
 		}
@@ -657,7 +657,7 @@ void EpochSimulation::updateContinuousVariablesAndScores() {
 		// Rprintf("t = %f: actor %d has value %f\n", this->ltime, actor, newValue);
 	}
 
-	if (this->pModel()->needScores())
+	if (this->needScores())
 	{
 		pVariable->accumulateScores(actorMeans, actorErrors, this->ltau);
 	}
@@ -1005,6 +1005,34 @@ void EpochSimulation::simpleRates(bool flag) {
  */
 bool EpochSimulation::simpleRates() const {
 	return this->lsimpleRates;
+}
+
+/**
+ * Returns if scores are needed: the Model's flag, unless overridden.
+ */
+bool EpochSimulation::needScores() const
+{
+	return this->loverrideModelFlags ? this->lneedScores :
+		this->lpModel->needScores();
+}
+
+/**
+ * Returns if derivatives are needed: the Model's flag, unless overridden.
+ */
+bool EpochSimulation::needDerivatives() const
+{
+	return this->loverrideModelFlags ? this->lneedDerivatives :
+		this->lpModel->needDerivatives();
+}
+
+/**
+ * From now on, this simulation uses these flags instead of the Model's.
+ */
+void EpochSimulation::overrideModelFlags(bool scores, bool derivatives)
+{
+	this->loverrideModelFlags = true;
+	this->lneedScores = scores;
+	this->lneedDerivatives = derivatives;
 }
 
 }

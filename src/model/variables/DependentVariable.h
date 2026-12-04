@@ -54,6 +54,20 @@ class EffectInfo;
 class StructuralRateEffect;
 class DiffusionRateEffect; // necessary to forward declare?
 class MiniStep;
+class DependentVariable;
+
+/**
+ * One change of a dependent variable made by an ML ministep, recorded so that
+ * it can be undone (see MLSimulation::setStateBefore): the tie ego -> alter
+ * (alter >= 0) or the behavior of ego (alter == -1) had the value oldValue.
+ */
+struct MLUndoRecord
+{
+	DependentVariable * pVariable;
+	int ego;
+	int alter;
+	int oldValue;
+};
 class Setting;
 
 
@@ -86,6 +100,10 @@ public:
 	virtual LongitudinalData * pData() const = 0;
 	int id() const;
 	virtual bool networkVariable() const;
+
+	// The log of ML ministep changes (0: changes are not recorded)
+	std::vector<MLUndoRecord> * pUndoLog() const { return this->lpUndoLog; }
+	void pUndoLog(std::vector<MLUndoRecord> * pLog) { this->lpUndoLog = pLog; }
 	virtual bool behaviorVariable() const;
 	virtual bool symmetric() const;
 	virtual bool constrained() const;
@@ -200,6 +218,8 @@ protected:
 
 	Setting** lsettings;
 private:
+	// See pUndoLog()
+	std::vector<MLUndoRecord> * lpUndoLog {};
 	void initializeFunction(Function * pFunction,
 		const std::vector<EffectInfo *> & rEffects) const;
 

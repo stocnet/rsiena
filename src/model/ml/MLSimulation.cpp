@@ -63,14 +63,25 @@ MLSimulation::MLSimulation(Data * pData, Model * pModel) :
 		this->laborts[i] = 0;
 	}
 	this->lthisPermutationLength = 0;
+	// setStateBefore can move incrementally if all variables are networks
+	// or behavior variables (whose ministeps can be undone)
+	this->lincrementalState = true;
+	for (unsigned i = 0; i < this->rVariables().size(); i++)
+	{
+		if (!this->rVariables()[i]->networkVariable() &&
+			!this->rVariables()[i]->behaviorVariable())
+		{
+			this->lincrementalState = false;
+		}
+	}
 }
-
 
 /**
  * Deallocates this simulation object.
  */
 MLSimulation::~MLSimulation()
 {
+	this->attachUndoLog(false);
 	deallocateVector(this->linitialMissingOptions);
 }
 
@@ -84,6 +95,7 @@ MLSimulation::~MLSimulation()
  */
 void MLSimulation::initialize(int period)
 {
+	this->invalidateState();
 	EpochSimulation::initialize(period);
 
 	deallocateVector(this->linitialMissingOptions);
@@ -131,6 +143,7 @@ void MLSimulation::initialize(int period)
  */
 void MLSimulation::initializeInitialState(int period)
 {
+	this->invalidateState();
 	// Create the initial state. The observed values in the Data object
 	// should be copied if there are any missings.
 	bool copyValues = !this->linitialMissingOptions.empty();
@@ -145,6 +158,7 @@ void MLSimulation::initializeInitialState(int period)
  */
 void MLSimulation::connect(int period)
 {
+	this->invalidateState();
 	this->initialize(period);
 	this->initializeInitialState(period);
 	this->pChain()->connect(period, this);
@@ -214,7 +228,7 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 	}
 
 	// if necessary, calculate rate derivatives for the dependent variables
-	if(this->pModel()->needDerivatives())
+	if(this->needDerivatives())
 	{
 		for (unsigned i = 0; i < this->lvariables.size(); i++)
 		{
@@ -237,6 +251,7 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 
 void MLSimulation::preburnin()
 {
+	this->invalidateState();
 	int rejectCount = 0;
 	bool accept;
 	while (rejectCount < 50)
@@ -267,6 +282,7 @@ void MLSimulation::preburnin()
 
 void MLSimulation::runEpoch(int period)
 {
+	this->invalidateState();
 	// get the variables from the observed values
 	this->initialize(period);
 	// create an initial state object
@@ -281,7 +297,8 @@ void MLSimulation::runEpoch(int period)
 			this->pChain()->pFirst()->pNext(),
 			this->pChain()->pLast()->pPrevious());
 
-	int numSteps = this->pModel()->numberMLSteps() ;
+	int numSteps = this->lnumberMLSteps >= 0 ? this->lnumberMLSteps :
+		this->pModel()->numberMLSteps();
 
 	for (int i = 0; i < numSteps; i++)
 	{
@@ -415,8 +432,124 @@ void MLSimulation::recordOutcome(const MiniStep & miniStep, bool accept,
 void MLSimulation::setStateBefore(MiniStep * pMiniStep)
 {
 	SIENA_PROFILE_SCOPE("ML::setStateBefore");
-	this->resetVariables();
-	this->executeMiniSteps(this->pChain()->pFirst()->pNext(), pMiniStep);
+	// Before, the variables were always reset to the initial state and all
+	// ministeps up to pMiniStep were executed again. Now, if the state of the
+	// last call is still known (base ministep B, plus the logged changes made
+	// since), the logged changes are undone and the variables are moved from
+	// B to pMiniStep: forward by executing, backward by undoing ministeps.
+	// The state is the same either way (ties and behavior values); this is
+	// used only if
+	// - the chain is the same object and no ministep at or before B was
+	//   inserted or removed, and its initial state was not changed
+	//   (Chain::minChangedKey);
+	// - every change of the variables since then was logged (the
+	//   modification counts of the networks and behavior variables advanced
+	//   by exactly the number of logged changes).
+	Chain * pChain = this->pChain();
+	unsigned variableCount = this->rVariables().size();
+	bool incremental = this->lincrementalState && this->lstateValid &&
+		pChain->serial() == this->lstateChainSerial &&
+		pChain->minChangedKey() > this->lstateBaseKey;
+	if (incremental)
+	{
+		vector<int> logged(variableCount, 0);
+		for (unsigned k = 0; k < this->lundoLog.size(); k++)
+		{
+			for (unsigned i = 0; i < variableCount; i++)
+			{
+				if (this->rVariables()[i] == this->lundoLog[k].pVariable)
+				{
+					logged[i]++;
+				}
+			}
+		}
+		for (unsigned i = 0; i < variableCount; i++)
+		{
+			if (this->variableModificationCount(i) !=
+				this->lstateCounts[i] + logged[i])
+			{
+				incremental = false;
+			}
+		}
+	}
+	this->attachUndoLog(false);
+	if (incremental)
+	{
+		SIENA_PROFILE_SCOPE("ML::setStateBefore(incremental)");
+		for (int k = (int) this->lundoLog.size() - 1; k >= 0; k--)
+		{
+			const MLUndoRecord & r = this->lundoLog[k];
+			if (r.alter >= 0)
+			{
+				static_cast<NetworkVariable *>(r.pVariable)->pNetwork()->
+					setTieValue(r.ego, r.alter, r.oldValue);
+			}
+			else
+			{
+				static_cast<BehaviorVariable *>(r.pVariable)->value(r.ego,
+					r.oldValue);
+			}
+		}
+		if (pMiniStep->orderingKey() > this->lstateBaseKey)
+		{
+			this->executeMiniSteps(this->lpStateBase->pNext(), pMiniStep);
+		}
+		else
+		{
+			for (MiniStep * p = this->lpStateBase; p != pMiniStep->pPrevious();
+				p = p->pPrevious())
+			{
+				p->undoChange(this->lvariables[p->variableId()]);
+			}
+		}
+	}
+	else
+	{
+		SIENA_PROFILE_SCOPE("ML::setStateBefore(full)");
+		this->resetVariables();
+		this->executeMiniSteps(pChain->pFirst()->pNext(), pMiniStep);
+	}
+	if (this->lincrementalState)
+	{
+		this->lpStateBase = pMiniStep->pPrevious();
+		this->lstateBaseKey = this->lpStateBase->orderingKey();
+		this->lstateChainSerial = pChain->serial();
+		pChain->markStateBase();
+		this->lstateCounts.resize(variableCount);
+		for (unsigned i = 0; i < variableCount; i++)
+		{
+			this->lstateCounts[i] = this->variableModificationCount(i);
+		}
+		this->lundoLog.clear();
+		this->attachUndoLog(true);
+		this->lstateValid = true;
+	}
+}
+
+/**
+ * The modification count of the i-th variable (network or behavior).
+ */
+int MLSimulation::variableModificationCount(unsigned i) const
+{
+	DependentVariable * pVariable = this->rVariables()[i];
+	if (pVariable->networkVariable())
+	{
+		return static_cast<NetworkVariable *>(pVariable)->pNetwork()->
+			modificationCount();
+	}
+	return static_cast<BehaviorVariable *>(pVariable)->modificationCount();
+}
+
+/**
+ * Lets the ministeps log their changes of the variables in lundoLog
+ * (attach = true) or not.
+ */
+void MLSimulation::attachUndoLog(bool attach)
+{
+	for (unsigned i = 0; i < this->rVariables().size(); i++)
+	{
+		this->rVariables()[i]->pUndoLog(attach ? &this->lundoLog : 0);
+	}
 }
 
 /**
@@ -444,6 +577,7 @@ void MLSimulation::executeMiniSteps(MiniStep * pFirstMiniStep,
 void MLSimulation::resetVariables()
 {
 	SIENA_PROFILE_SCOPE("ML::resetVariables");
+	this->invalidateState();
 	// Initialize each dependent variable
 
 	for (unsigned i = 0; i < this->rVariables().size(); i++)

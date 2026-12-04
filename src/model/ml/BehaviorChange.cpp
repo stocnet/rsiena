@@ -64,7 +64,26 @@ void BehaviorChange::makeChange(DependentVariable * pVariable)
 		BehaviorVariable * pBehaviorVariable =
 			dynamic_cast<BehaviorVariable *>(pVariable);
 		int oldValue = pBehaviorVariable->value(this->ego());
+		if (pVariable->pUndoLog())
+		{
+			pVariable->pUndoLog()->push_back(
+				MLUndoRecord{pVariable, this->ego(), -1, oldValue});
+		}
 		pBehaviorVariable->value(this->ego(), oldValue + this->difference());
+	}
+}
+
+/**
+ * Reverses makeChange.
+ */
+void BehaviorChange::undoChange(DependentVariable * pVariable)
+{
+	if (this->difference() != 0)
+	{
+		BehaviorVariable * pBehaviorVariable =
+			dynamic_cast<BehaviorVariable *>(pVariable);
+		pBehaviorVariable->value(this->ego(),
+			pBehaviorVariable->value(this->ego()) - this->difference());
 	}
 }
 

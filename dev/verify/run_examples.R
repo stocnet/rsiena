@@ -1,4 +1,6 @@
-## Runs the ?siena07 (man/siena.Rd) examples plus a few extra models that
+## Runs the ?siena07 (man/siena.Rd) examples plus a few extra models
+## (with nsub = 4, n3 = 1000 (ML s50: 500), n2start = 100: longer than the help
+## page, so that results that differ only by random numbers agree closely) that
 ## exercise behaviour, ML-derivative and multi-process code paths, and saves
 ## the numerical results for later comparison.
 ##
@@ -30,8 +32,15 @@ if (Sys.getenv("RSIENA_NODESCALING") == "legacy")
 {
 	options(RSiena.nodeScaling = "legacy")
 }
+## RSIENA_THREADS=k: options(RSiena.threads = k) (1: serial simulation, as
+## the baseline; unset: the default of the build under test)
+if (nzchar(Sys.getenv("RSIENA_THREADS")))
+{
+	options(RSiena.threads = as.integer(Sys.getenv("RSIENA_THREADS")))
+}
 cat("RSiena.nodeThreads:", getOption("RSiena.nodeThreads", TRUE),
-	" RSiena.nodeScaling:", getOption("RSiena.nodeScaling", "default"), "\n")
+	" RSiena.nodeScaling:", getOption("RSiena.nodeScaling", "default"),
+	" RSiena.threads:", format(getOption("RSiena.threads", "default")), "\n")
 
 old <- setwd(tempdir())  # siena writes .txt output files
 on.exit(setwd(old))
@@ -65,18 +74,19 @@ mynet1 <- as_dependent_rsiena(array(c(tmp3, tmp4), dim = c(32, 32, 2)))
 mydata <- make_data_rsiena(mynet1)
 myeff <- make_specification(mydata)
 
-myalgo <- set_algorithm_saom(nsub = 2, n3 = 100, seed = 1293)
+myalgo <- set_algorithm_saom(nsub = 4, n3 = 1000, n2start = 100, seed = 1293)
 timeit("ex1_siena_cond",
 	siena(mydata, effects = myeff, control_algo = myalgo, batch = TRUE,
 		silent = TRUE))
 
-myalgorithm <- sienaAlgorithmCreate(nsub = 2, n3 = 100, seed = 1293,
+myalgorithm <- sienaAlgorithmCreate(nsub = 4, n3 = 1000, n2start = 100, seed = 1293,
 	projname = NULL)
 timeit("ex2_siena07_cond",
 	siena07(myalgorithm, data = mydata, effects = myeff, batch = TRUE,
 		silent = TRUE))
 
-myalgo <- set_algorithm_saom(nsub = 2, n3 = 100, cond = FALSE, seed = 1273)
+myalgo <- set_algorithm_saom(nsub = 4, n3 = 1000, n2start = 100, cond = FALSE,
+	seed = 1273)
 timeit("ex3_siena_uncond",
 	siena(mydata, effects = myeff, control_algo = myalgo, batch = TRUE,
 		silent = TRUE))
@@ -101,7 +111,8 @@ mat3 <- matrix(c(0,1,0,1, 1,0,0,0, 0,0,0,0, NA,1,1,0), 4, 4, byrow = TRUE)
 net <- as_dependent_rsiena(array(c(mat1, mat2, mat3), dim = c(4, 4, 3)),
 	allowOnly = FALSE)
 sdat <- make_data_rsiena(net)
-alg <- set_algorithm_saom(maxlike = TRUE, nsub = 3, n3 = 100, seed = 12534)
+alg <- set_algorithm_saom(maxlike = TRUE, nsub = 4, n3 = 1000, n2start = 100,
+	seed = 12534)
 effs <- make_specification(sdat)
 timeit("ex5_ML_missing",
 	siena(sdat, effects = effs, control_algo = alg, batch = TRUE,
@@ -118,7 +129,8 @@ seff <- includeEffects(seff, transTrip, cycle3, inPop)
 seff <- includeEffects(seff, egoX, altX, simX, interaction1 = "drink")
 seff <- includeEffects(seff, simX, interaction1 = "smoke")
 seff <- includeEffects(seff, avAlt, name = "drink", interaction1 = "fr")
-salg <- sienaAlgorithmCreate(nsub = 3, n3 = 300, seed = 4321, projname = NULL)
+salg <- sienaAlgorithmCreate(nsub = 4, n3 = 1000, n2start = 100, seed = 4321,
+	projname = NULL)
 timeit("x6_s50_beh",
 	siena07(salg, data = sdata, effects = seff, batch = TRUE, silent = TRUE))
 
@@ -127,19 +139,20 @@ fr2 <- sienaDependent(array(c(s501, s502), dim = c(50, 50, 2)))
 mdata <- sienaDataCreate(fr2)
 meff <- getEffects(mdata)
 meff <- includeEffects(meff, transTrip)
-malg <- sienaAlgorithmCreate(maxlike = TRUE, nsub = 2, n3 = 200, seed = 777,
-	projname = NULL)
+malg <- sienaAlgorithmCreate(maxlike = TRUE, nsub = 4, n3 = 500, n2start = 100,
+	seed = 777, projname = NULL)
 timeit("x7_s50_ML",
 	siena07(malg, data = mdata, effects = meff, batch = TRUE, silent = TRUE))
 
 ## multi-process run (PSOCK, 2 nodes), 3 waves so periods >= nodes
-palg <- sienaAlgorithmCreate(nsub = 2, n3 = 200, seed = 2468, projname = NULL)
+palg <- sienaAlgorithmCreate(nsub = 4, n3 = 1000, n2start = 100, seed = 2468,
+	projname = NULL)
 peff <- getEffects(sdata)
 timeit("x8_parallel2",
 	siena07(palg, data = sdata, effects = peff, batch = TRUE, silent = TRUE,
 		useCluster = TRUE, nbrNodes = 2))
 ## FinDiff.method, so that the non-chunked parallel path is covered too
-falg <- sienaAlgorithmCreate(nsub = 1, n3 = 100, seed = 1357,
+falg <- sienaAlgorithmCreate(nsub = 3, n3 = 300, n2start = 100, seed = 1357,
 	findiff = TRUE, projname = NULL)
 timeit("x9_parallel_findiff",
 	siena07(falg, data = sdata, effects = peff, batch = TRUE,
@@ -151,7 +164,7 @@ ufr <- sienaDependent(array(c(sym(s501), sym(s502), sym(s503)),
 	dim = c(50, 50, 3)))
 udata <- sienaDataCreate(ufr)
 ueff <- includeEffects(getEffects(udata), transTriads)
-ualg <- sienaAlgorithmCreate(nsub = 2, n3 = 100, seed = 8642,
+ualg <- sienaAlgorithmCreate(nsub = 4, n3 = 1000, n2start = 100, seed = 8642,
 	modelType = c(ufr = 4), projname = NULL)
 timeit("x10_symmetric_B",
 	siena07(ualg, data = udata, effects = ueff, batch = TRUE, silent = TRUE))
