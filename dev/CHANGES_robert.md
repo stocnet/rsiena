@@ -49,6 +49,7 @@ baseline library: identical.
 | 11 (covariate access, inPopX/outActX family) | all 10 runs IDENTICAL to step 10; `cov_effects_check.R` (MoM and ML) IDENTICAL; bench_large with covariate effects IDENTICAL |
 | 12 (batched activity, triad, distance-2, two-network, interaction effects) | all 10 runs IDENTICAL to step 10; `effects_identity.R` (5 groups, 110 effects) and an ML run IDENTICAL; bench_large `tri` IDENTICAL |
 | 13 (**bug fixes that change results**: avDeg, sameXTransTrip family) | all 10 runs IDENTICAL to step 12; `effects_identity.R`: 4 groups IDENTICAL, the group with avDeg differs (intended); sameXTransTrip family IDENTICAL for integer covariates, different for non-integer ones (intended) |
+| 14 (development check of all effects; no change to the estimation code) | ex1, x6, x7 IDENTICAL to step 13 (only a new `.Call` entry point was added) |
 
 ---
 
@@ -1337,3 +1338,113 @@ standard errors are IDENTICAL to the old code.
   triads_x differs, because it contains avDeg, whose contributions changed,
   so the whole simulated trajectory differs.
 - The tables above: old = `lib_step10` build, new = this build.
+
+---
+
+## Step 14 — checking all effects (development tool; findings, nothing fixed yet)
+
+### 14.1 The checker
+**Files:** `src/siena07models.cpp:1296` (`checkEffectContributions`, a new
+`.Call` entry point registered in `src/init.cpp`; declared in
+`src/siena07models.h`) and `dev/verify/effects_check.R` (the driver).
+Not used by any estimation code.
+
+`effects_check.R` takes a rich data set: s50 friendship `fr`, a second
+network `w2`, the behaviors `drink` and `smoke`, the covariates `x`
+(centered), `xu` (non-centered), `z` (non-integer), `sm` (changing) and
+two dyadic covariates. It includes every evaluation effect available for
+`fr` and `drink` (1313 effects; w2 and smoke only appear as interaction
+variables, since their own effects are the same) in chunks of 25. In each
+siena07 run (simOnly), a `trace` on `terminateFRAN` calls the checker
+while the C++ data and model still exist. The checker:
+- takes the state at the start of period 1;
+- changes it at random: 200 tie toggles per network, and 30% of the
+  behavior values redrawn;
+- checks 12 egos per effect, each against all alters.
+
+It reports, per effect:
+- **batch:** `calculateContributions` (batched) must equal
+  `calculateContribution` exactly;
+- **(A) toggle invariance:** the contribution of tie i→j must be the same
+  with and without that tie (behavior: c(z, +1) = −c(z+1, −1));
+- **(B) path independence:** with D(x, j) the signed change for toggling
+  i→j, D(x, j) + D(x^j, k) = D(x, k) + D(x^k, j).
+  If (A) or (B) fails, the contributions are not the changes of any
+  function s_i(x).
+- **stat:** the contribution must equal s_i(with) − s_i(without) for the
+  effect's own actor statistic (`egoStatistic`). This statistic may
+  legitimately differ (it is only the MoM target), so a mismatch here is
+  informational.
+
+Run time: about 4 minutes.
+
+### 14.2 Results (1306 effects checked; 15 could not run)
+- **Batched contributions:** 0 mismatches. All batched code of Steps 5–12
+  equals the single-alter code bit for bit, for every effect.
+- **(A)/(B) hold, but the actor statistic differs** (37 effects). These are
+  by design: the target statistic counts each configuration once, or only
+  in a related way. Examples: cycle3 (ratio 3), cycle4 and sharedPop
+  (ratio 2), sameXCycle4, in2Plus/in3Plus/antiInIso2, sameXOutAct,
+  transRecTrip2, transTrip.FR/FE, cl.XWX, XXW. The estimates are not
+  affected.
+- **(A) or (B) fails** (208 effects). Triage:
+  1. **Documented elementary effects** (the manual: "not an evaluation
+     effect", distinguishable only by ML). They are correct as designed:
+     transTrip1/2, transTrip.EE, XWX1/2, cl.XWX1/2, XWX.ER, gwespFF/FB/RR,
+     the `_ego` effects (outAct_ego, outActMore_ego, outActSqrtMore_ego,
+     divOut_ego, reciAct_ego), inPop_dya, Jin, Jout.
+  2. **Settings-model effects** (primary, primDegAct*, nonPCompress,
+     primCompress). Their contributions depend on the setting step, so the
+     check does not apply.
+  3. **Generic alter-function effects whose contribution is evaluated in
+     the current state**, so it is only approximately the change of the
+     documented s_i:
+     - inPopX (off by v_i, depending on whether the tie exists);
+     - outActX (contribution W_i = Σ_h x_ih v_h, whereas the documented s_i
+       = x_i+ W_i changes by W_i + (x_i+ + 1) v_j);
+     - reciPop, reciPopSqrt, simDist2, sameXReciAct, diffXReciAct,
+       homXTransRecTrip, toAny, homXOutAct2.
+     Also effects that use only part of the change, as transTrip1 does:
+     simXTransTrip, crossXOutAct, sameXTransRecTrip, diffXTransRecTrip,
+     sameXWClosure, diffXWClosure, from.w.ind.
+     This is how these effects are built (`GenericNetworkEffect`,
+     `AlterFunction`). Whether the manual's s_i or the code is meant is a
+     question for the maintainers. Not changed.
+  4. **Behavior approximations** (small): quad_cc, avAlt_cc, totAlt_cc,
+     indegAvGroup, indegTotGroup. They ignore that the contemporaneous mean
+     or group values change with z_i. `constant`: the contribution is −1
+     for any change, while the statistic is −|z_i − z_i(start)|. This is a
+     proxy statistic, by design.
+  5. **Clear bugs** (pre-existing in 2c36ea4; not changed, because results
+     would change):
+     - **totSim, totSimPopAlt** (`SimilarityEffect.cpp:156-162`): the change
+       contribution subtracts `outDegree(actor) * similarityMean()`. That
+       centering constant does not depend on z_i, so it cancels in
+       s_i(z_i + d) − s_i(z_i). With it, both up and down steps get an extra
+       −x_i+ · mean-similarity: an unintended degree-weighted penalty on any
+       change. avSim (the average version) is correct.
+       *Fix:* remove lines 158-161.
+     - **avSimPopAlt, totSimPopAlt** (`NetworkDependentBehaviorEffect.cpp:384-388`,
+       noted in Step 7): for alters with the same value as ego, the in-degree
+       is added to `lnumberAlterHigherPop` instead of
+       `lnumberAlterEqualPop`. *Fix:* use `lnumberAlterEqualPop`.
+     - **avAltPop, totAltPop** (`AverageAlterEffect.cpp`, popularity branch
+       of `calculateChangeContribution`): the contribution starts at
+       `totalAlterValue(actor)` and is never multiplied by `difference`.
+       So a step down gets the same sign as a step up, and an extra term is
+       added. The checker shows the ratio contribution / change ≈ −1.1.
+       *Fix:* start at 0, sum v_j x_+j, multiply by `difference`.
+     - **avXAltDist2 family** (8 effects: av/tot × X/TX/AX × out/in,
+       `AltersDist2CovariateAverageEffect.cpp:69-73` and the in-version):
+       to exclude ego from alter j's covariate total, the code subtracts
+       ego's **behavior** value (`centeredValue(actor)`) instead of ego's
+       **covariate** value. *Fix:* `covariateValue(actor)`. (Identical
+       only when the covariate is the behavior itself.)
+     - **SettingSizeEffect** (`SettingSizeEffect.cpp:119`, found by a static
+       scan): `statistic = 1/(size+1)` with `int size` is integer
+       division, so the statistic of the inverse version is always 0.
+       Settings model only.
+- **Not run** (15): outXMore (needs parameter ≥ 1), homXOutAct2 (needs a
+  non-negative categorical covariate), avAlt.2M.tie (parameter 1 or 2), and
+  avGroupEgoX/totGroupEgoX (need a different data layout). These are
+  limits of the driver, not of the effects.

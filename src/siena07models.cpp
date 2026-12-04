@@ -41,6 +41,12 @@
 #include "model/variables/BehaviorVariable.h"
 #include "model/variables/NetworkVariable.h"
 #include "model/variables/ContinuousVariable.h"
+#include "model/effects/NetworkEffect.h"
+#include "model/effects/BehaviorEffect.h"
+#include "model/Function.h"
+#include "model/tables/Cache.h"
+#include "data/BehaviorLongitudinalData.h"
+#include <cmath>
 #include "network/Network.h"
 #include "network/TieIterator.h"
 #include "model/ml/MLSimulation.h"
@@ -1244,6 +1250,339 @@ SEXP getChainProbabilities(SEXP DATAPTR, SEXP MODELPTR,
 
 	UNPROTECT(1);
 	return  ans;
+}
+
+
+// ---------------------------------------------------------------------------
+// Development check (not used by the estimation): for every evaluation effect
+// of every network and behavior variable, compares the contribution that the
+// simulation uses with the change of the effect's own actor statistic.
+//   network:  calculateContribution(j) for ego i must equal
+//             s_i(x with tie i->j) - s_i(x without it);
+//             calculateContributions (batched) must equal it bit for bit.
+//   behavior: calculateChangeContribution(i, d) must equal
+//             s_i(z with z_i + d) - s_i(z), d = -1, +1 within the range.
+// The actor statistic need not be s_i (e.g. elementary effects, statistics
+// counting each configuration once), so two checks that do not use it:
+//   (A) toggle invariance: the contribution of tie i->j is the same with and
+//       without that tie (behavior: c(z, +1) == -c(z + 1, -1));
+//   (B) path independence: with D(x, j) the signed change of toggling i->j,
+//       D(x, j) + D(x^j, k) == D(x, k) + D(x^k, j) for all alters j, k.
+//   If (A) or (B) fails, the contributions are not the changes of any
+//   function s_i(x), i.e. the effect is not an evaluation effect.
+// The state is the observation at the start of PERIOD, changed by NTOGGLE
+// random tie toggles per network and random behavior values (R's RNG), so
+// that the check does not depend on the observed data only.
+// NEGO egos (spread over the actors) are checked, each with all alters.
+// Returns a list of vectors with one element per effect.
+// ---------------------------------------------------------------------------
+namespace
+{
+const BehaviorLongitudinalData * behaviorDataFor(const Data * pData,
+	const BehaviorVariable * pBV)
+{
+	for (unsigned d = 0; d < pData->rDependentVariableData().size(); d++)
+	{
+		if (pData->rDependentVariableData()[d]->name() == pBV->name())
+		{
+			return dynamic_cast<const BehaviorLongitudinalData *>(
+				pData->rDependentVariableData()[d]);
+		}
+	}
+	return 0;
+}
+}
+
+SEXP checkEffectContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
+	SEXP THETA, SEXP PERIOD, SEXP NEGO, SEXP NTOGGLE)
+{
+	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int period = Rf_asInteger(PERIOD);
+	int nEgo = Rf_asInteger(NEGO);
+	int nToggle = Rf_asInteger(NTOGGLE);
+	pModel->needScores(false);
+	pModel->needDerivatives(false);
+	pModel->needChain(false);
+	pModel->needChangeContributions(false);
+	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
+	Data * pData = (*pGroupData)[0];
+	EpochSimulation sim(pData, pModel);
+	sim.initialize(period);
+	Cache * pCache = sim.pCache();
+
+	// random perturbation of the state
+	GetRNGstate();
+	for (unsigned v = 0; v < sim.rVariables().size(); v++)
+	{
+		NetworkVariable * pNV =
+			dynamic_cast<NetworkVariable *>(sim.rVariables()[v]);
+		if (pNV)
+		{
+			Network * pNet = pNV->pNetwork();
+			bool oneMode = pNV->oneModeNetwork();
+			for (int t = 0; t < nToggle; t++)
+			{
+				int i = (int) (unif_rand() * pNet->n());
+				int j = (int) (unif_rand() * pNet->m());
+				if (oneMode && i == j) continue;
+				pNet->setTieValue(i, j, 1 - pNet->tieValue(i, j));
+			}
+		}
+		BehaviorVariable * pBV =
+			dynamic_cast<BehaviorVariable *>(sim.rVariables()[v]);
+		const BehaviorLongitudinalData * pBD =
+			pBV ? behaviorDataFor(pData, pBV) : 0;
+		if (pBD && nToggle > 0)
+		{
+			for (int i = 0; i < pBV->n(); i++)
+			{
+				if (unif_rand() < 0.3)
+				{
+					int lo = pBD->min(), hi = pBD->max();
+					pBV->value(i, lo + (int) (unif_rand() * (hi - lo + 1)));
+				}
+			}
+		}
+	}
+	PutRNGstate();
+
+	vector<string> varName, effName, int1, int2;
+	vector<double> maxDiff, maxBatchDiff, maxAbsContr, worstContr, worstStat;
+	vector<double> maxToggleDiff, maxPathDiff;
+	vector<int> nChecked, worstEgo, worstAlter, hasActorStat;
+
+	for (unsigned v = 0; v < sim.rVariables().size(); v++)
+	{
+		DependentVariable * pVar = sim.rVariables()[v];
+		const vector<Effect *> & rEffects =
+			pVar->pEvaluationFunction()->rEffects();
+		NetworkVariable * pNV = dynamic_cast<NetworkVariable *>(pVar);
+		BehaviorVariable * pBV = dynamic_cast<BehaviorVariable *>(pVar);
+		if (!pNV && !pBV) continue;
+		const BehaviorLongitudinalData * pBD =
+			pBV ? behaviorDataFor(pData, pBV) : 0;
+		for (unsigned e = 0; e < rEffects.size(); e++)
+		{
+			const EffectInfo * pInfo = rEffects[e]->pEffectInfo();
+			double mDiff = 0, mBatch = 0, mAbs = 0, wC = 0, wS = 0;
+			double mToggle = 0, mPath = 0;
+			int nC = 0, wE = -1, wA = -1, actorStat = 1;
+			if (pNV)
+			{
+				NetworkEffect * pEffect = (NetworkEffect *) rEffects[e];
+				Network * pNet = pNV->pNetwork();
+				int n = pNet->n(), m = pNet->m();
+				bool oneMode = pNV->oneModeNetwork();
+				int egos = min(nEgo, n);
+				vector<int> alters;
+				vector<double> batch(m + 1);
+				for (int k = 0; k < egos; k++)
+				{
+					int ego = (int) (((long) k * n) / egos);
+					alters.clear();
+					for (int j = 0; j < m; j++)
+					{
+						if (!oneMode || j != ego) alters.push_back(j);
+					}
+					pair<double, double *> cur =
+						pEffect->evaluationStatistic(true);
+					if (cur.second == 0) { actorStat = 0; break; }
+					double sCur = cur.second[ego];
+					delete[] cur.second;
+					pCache->initialize(ego);
+					pEffect->preprocessEgo(ego);
+					pEffect->calculateContributions(alters.data(),
+						(int) alters.size(), batch.data());
+					for (unsigned a = 0; a < alters.size(); a++)
+					{
+						int alter = alters[a];
+						pCache->initialize(ego);
+						pEffect->preprocessEgo(ego);
+						double c = pEffect->calculateContribution(alter);
+						double bd = fabs(batch[a] - c);
+						if (bd > mBatch || std::isnan(bd)) mBatch = bd;
+						int tie = pNet->tieValue(ego, alter);
+						pNet->setTieValue(ego, alter, 1 - tie);
+						pair<double, double *> tog =
+							pEffect->evaluationStatistic(true);
+						double sTog = tog.second[ego];
+						delete[] tog.second;
+						pNet->setTieValue(ego, alter, tie);
+						double change = tie ? sCur - sTog : sTog - sCur;
+						double d = fabs(c - change);
+						if (d > mDiff || std::isnan(d))
+						{
+							mDiff = d; wE = ego; wA = alter; wC = c; wS = change;
+						}
+						if (fabs(c) > mAbs) mAbs = fabs(c);
+						nC++;
+					}
+					// (A) and (B): D0[a] = signed change of toggling alters[a];
+					// M[a][k] = the same for alters[k] after toggling alters[a]
+					int na = alters.size();
+					vector<double> D0(na);
+					for (int a = 0; a < na; a++)
+					{
+						D0[a] = pNet->tieValue(ego, alters[a]) ? -batch[a] : batch[a];
+					}
+					vector<double> M((size_t) na * na);
+					vector<double> b2(m + 1);
+					for (int a = 0; a < na; a++)
+					{
+						int alter = alters[a];
+						int tie = pNet->tieValue(ego, alter);
+						pNet->setTieValue(ego, alter, 1 - tie);
+						pCache->initialize(ego);
+						pEffect->preprocessEgo(ego);
+						pEffect->calculateContributions(alters.data(), na,
+							b2.data());
+						for (int k = 0; k < na; k++)
+						{
+							M[(size_t) a * na + k] =
+								pNet->tieValue(ego, alters[k]) ? -b2[k] : b2[k];
+						}
+						pNet->setTieValue(ego, alter, tie);
+					}
+					for (int a = 0; a < na; a++)
+					{
+						double dt = fabs(M[(size_t) a * na + a] + D0[a]);
+						if (dt > mToggle || std::isnan(dt)) mToggle = dt;
+						for (int k = a + 1; k < na; k++)
+						{
+							double dp = fabs(D0[a] + M[(size_t) a * na + k] -
+								D0[k] - M[(size_t) k * na + a]);
+							if (dp > mPath || std::isnan(dp)) mPath = dp;
+						}
+					}
+				}
+			}
+			else
+			{
+				BehaviorEffect * pEffect = (BehaviorEffect *) rEffects[e];
+				int n = pBV->n();
+				int egos = min(nEgo, n);
+				vector<double> currentValues(n);
+				for (int k = 0; k < egos; k++)
+				{
+					int ego = (int) (((long) k * n) / egos);
+					for (int i = 0; i < n; i++)
+					{
+						currentValues[i] = pBV->centeredValue(i);
+					}
+					pair<double, double *> cur =
+						pEffect->evaluationStatistic(currentValues.data(), true);
+					if (cur.second == 0) { actorStat = 0; break; }
+					double sCur = cur.second[ego];
+					delete[] cur.second;
+					int z = pBV->value(ego);
+					for (int dlt = -1; dlt <= 1; dlt += 2)
+					{
+						if (pBD && (z + dlt < pBD->min() || z + dlt > pBD->max()))
+						{
+							continue;
+						}
+						pCache->initialize(ego);
+						pEffect->preprocessEgo(ego);
+						double c = pEffect->calculateChangeContribution(ego, dlt);
+						pBV->value(ego, z + dlt);
+						currentValues[ego] = pBV->centeredValue(ego);
+						pair<double, double *> nw =
+							pEffect->evaluationStatistic(currentValues.data(), true);
+						double sNew = nw.second[ego];
+						delete[] nw.second;
+						pBV->value(ego, z);
+						currentValues[ego] = pBV->centeredValue(ego);
+						double change = sNew - sCur;
+						double d = fabs(c - change);
+						if (d > mDiff || std::isnan(d))
+						{
+							mDiff = d; wE = ego; wA = dlt; wC = c; wS = change;
+						}
+						if (fabs(c) > mAbs) mAbs = fabs(c);
+						nC++;
+						if (dlt == 1)
+						{
+							// (A): c(z, +1) == -c(z + 1, -1)
+							pBV->value(ego, z + 1);
+							pCache->initialize(ego);
+							pEffect->preprocessEgo(ego);
+							double cBack = pEffect->calculateChangeContribution(ego, -1);
+							pBV->value(ego, z);
+							double dt = fabs(c + cBack);
+							if (dt > mToggle || std::isnan(dt)) mToggle = dt;
+						}
+					}
+				}
+			}
+			varName.push_back(pVar->name());
+			effName.push_back(pInfo->effectName());
+			int1.push_back(pInfo->interactionName1());
+			int2.push_back(pInfo->interactionName2());
+			maxDiff.push_back(mDiff);
+			maxBatchDiff.push_back(mBatch);
+			maxAbsContr.push_back(mAbs);
+			worstContr.push_back(wC);
+			worstStat.push_back(wS);
+			maxToggleDiff.push_back(mToggle);
+			maxPathDiff.push_back(mPath);
+			nChecked.push_back(nC);
+			worstEgo.push_back(wE);
+			worstAlter.push_back(wA);
+			hasActorStat.push_back(actorStat);
+		}
+	}
+
+	int ne = varName.size();
+	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 15));
+	SEXP nms = PROTECT(Rf_allocVector(STRSXP, 15));
+	const char * names[] = {"variable", "effect", "interaction1",
+		"interaction2", "maxDiff", "maxBatchDiff", "maxAbsContribution",
+		"worstContribution", "worstStatChange", "nChecked", "worstEgo",
+		"worstAlterOrDelta", "actorStatistics", "maxToggleDiff", "maxPathDiff"};
+	vector<string> * strs[] = {&varName, &effName, &int1, &int2};
+	for (int k = 0; k < 4; k++)
+	{
+		SEXP s = PROTECT(Rf_allocVector(STRSXP, ne));
+		for (int i = 0; i < ne; i++)
+		{
+			SET_STRING_ELT(s, i, Rf_mkChar((*strs[k])[i].c_str()));
+		}
+		SET_VECTOR_ELT(ans, k, s);
+		UNPROTECT(1);
+	}
+	vector<double> * dbls[] = {&maxDiff, &maxBatchDiff, &maxAbsContr,
+		&worstContr, &worstStat};
+	for (int k = 0; k < 5; k++)
+	{
+		SEXP s = PROTECT(Rf_allocVector(REALSXP, ne));
+		for (int i = 0; i < ne; i++) REAL(s)[i] = (*dbls[k])[i];
+		SET_VECTOR_ELT(ans, 4 + k, s);
+		UNPROTECT(1);
+	}
+	vector<int> * ints[] = {&nChecked, &worstEgo, &worstAlter, &hasActorStat};
+	for (int k = 0; k < 4; k++)
+	{
+		SEXP s = PROTECT(Rf_allocVector(INTSXP, ne));
+		for (int i = 0; i < ne; i++) INTEGER(s)[i] = (*ints[k])[i];
+		SET_VECTOR_ELT(ans, 9 + k, s);
+		UNPROTECT(1);
+	}
+	for (int k = 0; k < 15; k++)
+	{
+		SET_STRING_ELT(nms, k, Rf_mkChar(names[k]));
+	}
+	vector<double> * extra[] = {&maxToggleDiff, &maxPathDiff};
+	for (int k = 0; k < 2; k++)
+	{
+		SEXP s = PROTECT(Rf_allocVector(REALSXP, ne));
+		for (int i = 0; i < ne; i++) REAL(s)[i] = (*extra[k])[i];
+		SET_VECTOR_ELT(ans, 13 + k, s);
+		UNPROTECT(1);
+	}
+	Rf_setAttrib(ans, R_NamesSymbol, nms);
+	UNPROTECT(2);
+	return ans;
 }
 
 }
