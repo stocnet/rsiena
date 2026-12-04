@@ -67,7 +67,7 @@ public:
 	TieIterator ties() const;
 	IncidentTieIterator inTies(int i) const;
 	IncidentTieIterator outTies(int i) const;
-	IncidentTieIterator inTies(int i, std::string mess) const;
+	IncidentTieIterator inTies(int i, const char * mess) const;
 	IncidentTieIterator inTies(int i, int lowerBound) const;
 	IncidentTieIterator outTies(int i, int lowerBound) const;
 
@@ -95,9 +95,27 @@ protected:
 	virtual int changeTieValue(int i, int j, int v, ChangeType type);
 	virtual void onTieWithdrawal(int i, int j);
 	virtual void onTieIntroduction(int i, int j);
-	void checkSenderRange(int i) const;
-	void checkReceiverRange(int i) const;
-	void checkReceiverRange(int i, std::string message) const;
+	// Range checks: inline fast path; the error message is only built (out
+	// of line) when the check fails. Before, a std::string message was
+	// constructed on every call of tieValue, inTies, inDegree, ...
+	void checkSenderRange(int i) const
+	{
+		if (i < 0 || i >= this->ln)
+		{
+			this->throwSenderRange(i);
+		}
+	}
+	void checkReceiverRange(int i, const char * message = 0,
+		const char * suffix = 0) const
+	{
+		if (i < 0 || i >= this->lm)
+		{
+			this->throwReceiverRange(i, message, suffix);
+		}
+	}
+	[[noreturn]] void throwSenderRange(int i) const;
+	[[noreturn]] void throwReceiverRange(int i, const char * message,
+		const char * suffix) const;
 	virtual int maxTieCount() const;
 
 	// set of network change listener

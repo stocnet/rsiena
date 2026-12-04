@@ -385,8 +385,8 @@ IncidentTieIterator Network::inTies(int i) const {
 /**
  * Returns an iterator over incoming ties of the actor <i>i</i>, with message
  */
-IncidentTieIterator Network::inTies(int i, std::string mess) const {
-	this->checkReceiverRange(i, mess + " inTies");
+IncidentTieIterator Network::inTies(int i, const char * mess) const {
+	this->checkReceiverRange(i, mess, " inTies");
 	return IncidentTieIterator(this->lpInTies[i]);
 }
 
@@ -547,43 +547,30 @@ int Network::maxTieCount() const {
 // ----------------------------------------------------------------------------
 
 /**
- * Tests if the given actor is in the valid range of senders and throws an
- * std::out_of_range exception, if not.
+ * Throws the std::out_of_range exception for an invalid sender (the check
+ * itself is inline in Network.h).
  */
-void Network::checkSenderRange(int i) const {
-	if (i < 0 || i >= this->ln) {
-		throw std::out_of_range(
-				"The number " + toString(i) + " is not in the range [0,"
-						+ toString(this->ln)
-						+ ") of actors acting as senders of ties");
-	}
+void Network::throwSenderRange(int i) const {
+	throw std::out_of_range(
+			"The number " + toString(i) + " is not in the range [0,"
+					+ toString(this->ln)
+					+ ") of actors acting as senders of ties");
 }
 
 /**
- * Tests if the given actor is in the valid range of receivers and throws an
- * std::out_of_range exception, if not.
+ * Throws the std::out_of_range exception for an invalid receiver, with the
+ * optional message (and suffix) in front, as before.
  */
-void Network::checkReceiverRange(int i) const {
-	if (i < 0 || i >= this->lm) {
-		throw std::out_of_range(
-				"The number " + toString(i) + " is not in the range [0,"
-						+ toString(this->lm)
-						+ ") of nodes acting as receivers of ties");
+void Network::throwReceiverRange(int i, const char * message,
+	const char * suffix) const {
+	std::string prefix;
+	if (message) {
+		prefix = std::string(message) + (suffix ? suffix : "") + ": ";
 	}
-}
-
-
-/**
- * Tests if the given actor is in the valid range of receivers and throws an
- * std::out_of_range exception, if not; with an additional message
- */
-void Network::checkReceiverRange(int i, std::string message) const {
-	if (i < 0 || i >= this->lm) {
-		throw std::out_of_range(
-				message + ": The number " + toString(i) + 
-				" is not in the range [0," + toString(this->lm)
-						+ ") of nodes acting as receivers of ties");
-	}
+	throw std::out_of_range(
+			prefix + "The number " + toString(i) +
+			" is not in the range [0," + toString(this->lm)
+					+ ") of nodes acting as receivers of ties");
 }
 
 /**

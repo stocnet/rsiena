@@ -16,6 +16,7 @@
 #include <R_ext/Arith.h>
 #include <R_ext/Print.h>
 
+#include "utils/Profiler.h"
 #include "StatisticCalculator.h"
 #include "data/Data.h"
 #include "data/ActorSet.h"
@@ -353,6 +354,7 @@ void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData
  */
 void StatisticCalculator::calculateStatistics()
 {
+	SIENA_PROFILE_SCOPE("StatCalc::calculateStatistics");
 	const vector<LongitudinalData *> & rVariables = this->lpData->rDependentVariableData();
 
 	// set up the predictor and currentLessMissingsEtc states of these variables

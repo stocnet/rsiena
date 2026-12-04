@@ -19,6 +19,7 @@
 #include <memory>
 #include <vector>
 #include <cstring>
+#include "utils/Profiler.h"
 #include "siena07models.h"
 #include "siena07internals.h"
 #include "siena07utilities.h"
@@ -69,6 +70,7 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 	SEXP USESTREAMS, SEXP ADDCHAINTOSTORE, SEXP RETURNCHAINS, SEXP RETURNLOGLIK,
 	SEXP RETURNACTORSTATISTICS, SEXP RETURNCHANGECONTRIBUTIONS, SEXP RETURNDATAFRAME)
 {
+	SIENA_PROFILE_SCOPE("C::forwardModel");
 	SEXP NEWRANDOMSEED = PROTECT(Rf_duplicate(RANDOMSEED2)); // for parallel testing only
 
 	/* create a simulation and return the observed statistics and scores */
@@ -494,6 +496,7 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	SEXP RETURNDATAFRAME, SEXP RETURNDEPS, SEXP RETURNCHAINS,
 	SEXP RETURNLOGLIK, SEXP ONLYLOGLIK)
 {
+	SIENA_PROFILE_SCOPE("C::mlPeriod");
 	/* do some MH steps and return some or all of the scores and derivs
 	   of the chain at the end or the calculated log likelihood*/
 
