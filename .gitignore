@@ -39,5 +39,8 @@ man/Show.*
 Makevars
 Makevars.win
 
+# local verification libraries (dev/verify/run_examples.R)
+dev/verify/lib_*/
+
 # Mac OS
 .DS_Store

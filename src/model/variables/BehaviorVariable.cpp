@@ -946,10 +946,8 @@ void BehaviorVariable::accumulateDerivatives() const
 					contribution1 * contribution2 *	this->lprobabilities[2];
 			}
 
-			this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(),
-				this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-					pEffect2->pEffectInfo()) +	derivative);
+			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
+				pEffect2->pEffectInfo(), derivative);
 		}
 	}
 
@@ -997,11 +995,8 @@ void BehaviorVariable::accumulateDerivatives() const
 			{
 				Rprintf("effect2 %d \n", effect2);
 			}
-			this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(),
-				this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-					pEffect2->pEffectInfo()) +
-				product[effect1] * product[effect2]);
+			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
+				pEffect2->pEffectInfo(), product[effect1] * product[effect2]);
 		}
 	}
 	delete[] product;

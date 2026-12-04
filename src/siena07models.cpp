@@ -16,6 +16,7 @@
 
 
 #include <stdexcept>
+#include <memory>
 #include <vector>
 #include <cstring>
 #include "siena07models.h"
@@ -255,9 +256,9 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 		Data * pData = (*pGroupData)[group];
 		int observations = pData->observationCount();
 
-		/* create my epochsimulation object */
-		EpochSimulation * pEpochSimulation  = new
-			EpochSimulation(pData, pModel);
+		/* create my epochsimulation object (freed also on exceptions) */
+		std::unique_ptr<EpochSimulation> pEpochSimulation(
+			new EpochSimulation(pData, pModel));
 
 		for (int period = 0; period < observations - 1; period++)
 		{
@@ -347,13 +348,13 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 			/* run the epoch simulation for this period */
 			pEpochSimulation->runEpoch(period);
 
-			State State(pEpochSimulation);
+			State State(pEpochSimulation.get());
 			StatisticCalculator Calculator(pData, pModel, &State,
 				period);
 			vector<double> statistic(dim);
 			vector<double> score(dim);
 			getStatistics(EFFECTSLIST, &Calculator,
-				period, group, pData, pEpochSimulation,
+				period, group, pData, pEpochSimulation.get(),
 				&statistic, &score);  // ABC
 			/* fill up matrices for  return value list */
 			int iii = (periodFromStart - 1) * dim;
@@ -441,7 +442,6 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 					periodFromStart - 1);
 			}
 		} /* end of period */
-		delete pEpochSimulation;
 	} /* end of group */
 
 	/* send the .Random.seed back to R */
@@ -514,8 +514,9 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	/* update the parameters */
 	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
 
-	/* create the ML simulation object */
-	MLSimulation * pMLSimulation = new MLSimulation(pData, pModel);
+	/* create the ML simulation object (freed also on exceptions) */
+	std::unique_ptr<MLSimulation> pMLSimulation(
+		new MLSimulation(pData, pModel));
 
 	/* initialize some data from model */
 	pMLSimulation->simpleRates(pModel->simpleRates());
@@ -661,16 +662,18 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	// get chain
 	if (returnChains)
 	{
+		// The returned objects are freshly allocated, so no Rf_duplicate
+		// is needed (it only doubled the memory used).
 		SEXP theseValues;
 		if (returnDataFrame)
 		{
 			PROTECT(theseValues =
-				Rf_duplicate(getChainDFPlus(*(pMLSimulation->pChain()), false)));
+				getChainDFPlus(*(pMLSimulation->pChain()), false));
 		}
 		else
 		{
 			PROTECT(theseValues =
-				Rf_duplicate(getChainList(*(pMLSimulation->pChain()))));
+				getChainList(*(pMLSimulation->pChain())));
 		}
 		nProtects++;
 		SET_VECTOR_ELT(sims, 0, theseValues);
@@ -706,7 +709,7 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		vector<double> derivs(dim * dim);
 		vector<double> score(dim);
 
-		getScores(EFFECTSLIST, 	period, group, pMLSimulation,
+		getScores(EFFECTSLIST, 	period, group, pMLSimulation.get(),
 			&derivs, &score);
 
 		/* fra will contain the scores and must be initialised
@@ -767,7 +770,6 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	}
 
 	PutRNGstate();
-	delete pMLSimulation;
 	UNPROTECT(nProtects);
 	return(ans);
 }
@@ -813,26 +815,27 @@ SEXP getChainProbabilities(SEXP DATAPTR, SEXP MODELPTR,
 	/* update the parameters */
 	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
 
-	/* create the ML simulation object */
-	MLSimulation * pMLSimulation = new MLSimulation(pData, pModel);
-
-	pMLSimulation->simpleRates(pModel->simpleRates());
-
-	// get chain for this period from model
+	// get chain for this period from model; check the index before
+	// allocating anything (Rf_error does not run C++ destructors)
 	int index = pModel->rChainStore(groupPeriod).size() - Rf_asInteger(INDEX);
-	//Rprintf(" %d \n",pModel->rChainStore(groupPeriod).size());
 	if (index < 0)
 	{
 		Rf_error("index invalid");
 	}
+
+	/* create the ML simulation object (freed also on exceptions) */
+	std::unique_ptr<MLSimulation> pMLSimulation(
+		new MLSimulation(pData, pModel));
+
+	pMLSimulation->simpleRates(pModel->simpleRates());
+
 	Chain * pChain = pModel->rChainStore(groupPeriod)[index];
 	// then copy the chain to the MLSimulation object. (deleting new one first)
 	pMLSimulation->pChain(pChain->copyChain());
 
 	int needScores = Rf_asInteger(GETSCORES);
-	int deriv = 0;
 	pModel->needScores(needScores);
-	pModel->needDerivatives(deriv);
+	pModel->needDerivatives(false); // derivatives are never returned here
 
 	/* set the number of steps to zero */
 	pModel->numberMLSteps(0);
@@ -855,58 +858,25 @@ SEXP getChainProbabilities(SEXP DATAPTR, SEXP MODELPTR,
 			dim += Rf_length(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, i), 0));
 		}
 
-		/* fra will contain the scores and must be initialised
-		   to 0. Use rfra to reduce function evaluations. */
+		/* fra will contain the scores */
 		SEXP fra;
-		double * rfra;
 		PROTECT(fra = Rf_allocVector(REALSXP, dim));
-		rfra = REAL(fra);
-		for (int i = 0; i < Rf_length(fra); i++)
-		{
-			rfra[i] = 0;
-		}
+		double * rfra = REAL(fra);
 
-		/* dff will hold the return values of the derivatives */
-		SEXP dff;
-		double *rdff;
-		if (deriv)
-		{
-			PROTECT(dff = Rf_allocVector(REALSXP, dim * dim));
-			rdff = REAL(dff);
-			for (int i = 0; i < Rf_length(dff); i++)
-			{
-				rdff[i] = 0.0;
-			}
-		}
-
-		/* collect the scores and derivatives */
+		/* collect the scores (derivatives are computed but not returned;
+		   the former 'if (deriv)' branches were dead code since deriv
+		   was hard-coded to 0) */
 		vector<double> derivs(dim * dim);
 		vector<double> score(dim);
-		getScores(EFFECTSLIST, 	period, group, pMLSimulation,
+		getScores(EFFECTSLIST, 	period, group, pMLSimulation.get(),
 			&derivs, &score);
-		/* fill up vectors for  return value list */
-		for (unsigned effectNo = 0; effectNo < score.size();
-			 effectNo++)
+		for (int effectNo = 0; effectNo < dim; effectNo++)
 		{
 			rfra[effectNo] = score[effectNo];
 		}
-		if (deriv)
-		{
-			for (unsigned ii = 0; ii < derivs.size(); ii++)
-			{
-				rdff[ii] = derivs[ii];
-			}
-		}
 		SET_VECTOR_ELT(ans, 1, fra);
 		UNPROTECT(1);
-		if (deriv)
-		{
-			SET_VECTOR_ELT(ans, 2, dff);
-			UNPROTECT(1);
-		}
 	}
-
-	delete pMLSimulation;
 
 	UNPROTECT(1);
 	return  ans;

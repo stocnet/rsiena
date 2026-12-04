@@ -48,9 +48,7 @@ double nextExponentialQAD(double lambda)
  */
 double nextExponential(double lambda)
 {
-#ifndef STANDALONE
 	return rexp(1/lambda);
-#endif
 }
 
 /**
@@ -59,9 +57,7 @@ double nextExponential(double lambda)
 
 double nextGamma(double shape, double scale)
 {
-#ifndef STANDALONE
 	return rgamma(shape, scale);
-#endif
 }
 
 /**
@@ -71,9 +67,7 @@ double nextGamma(double shape, double scale)
 
 double nextNormal(double mean, double standardDeviation)
 {
-#ifndef STANDALONE
 	return rnorm(mean, standardDeviation);
-#endif
 }
 
 /**
@@ -84,9 +78,7 @@ double nextNormal(double mean, double standardDeviation)
 double normalDensity(double value, double mean, double standardDeviation,
 	 int log)
 {
-#ifndef STANDALONE
 	return dnorm(value, mean, standardDeviation, log);
-#endif
 }
 /**
  * Draws a uniformly distributed random integer from the interval [0,n).

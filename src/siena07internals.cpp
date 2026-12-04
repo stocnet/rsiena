@@ -2234,10 +2234,7 @@ void getScores(SEXP EFFECTSLIST, int period, int group,
 									pointerCol), i));
 				(*rscore)[storescore++] = pMLSimulation->score(pEffectInfo);
 
-				// get the map of derivatives
-				map<const EffectInfo *, double > deriv =
-					pMLSimulation->derivative(pEffectInfo);
-
+				// (an unused copy of the derivative map was made here)
 				for (int j = 0; j < Rf_length(VECTOR_ELT(EFFECTS,0)); j++)
 				{
 					const char * effectType =

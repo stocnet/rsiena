@@ -350,25 +350,17 @@ void EpochSimulation::runEpoch(int period) {
 					>= this->ltargetChange) {
 				break;
 			} else if (nIter > 1000000) {
-#ifdef STANDALONE
-				exit(1);
-#endif
-#ifndef STANDALONE
-				Rf_error("%s %s", "Unlikely to terminate this epoch:",
-						" more than 1000000 steps");
-#endif
+				// throw (not Rf_error) so that destructors run; converted to
+				// an R error by SafeCall in init.cpp
+				throw runtime_error("Unlikely to terminate this epoch: "
+						"more than 1000000 steps");
 			}
 		} else {
 			if (this->ltime >= 1) {
 				break;
 			} else if (nIter > 1000000) {
-#ifdef STANDALONE
-				exit(1);
-#endif
-#ifndef STANDALONE
-				Rf_error("%s %s", "Unlikely to terminate this epoch:",
-						" more than 1000000 steps");
-#endif
+				throw runtime_error("Unlikely to terminate this epoch: "
+						"more than 1000000 steps");
 			}
 		}
 	}
@@ -487,18 +479,13 @@ void EpochSimulation::calculateRates() {
  */
 void EpochSimulation::drawTimeIncrement() {
 	// use QAD if parallel running as other one uses 2 random numbers
-	// also use QAD if STANDALONE (SienaProfile.cpp)
 	double tau;
 
-#ifndef STANDALONE
 	if (this->lpModel->parallelRun()) {
-#endif
 		tau = nextExponentialQAD(this->lgrandTotalRate);
-#ifndef STANDALONE
 	} else {
 		tau = nextExponential(this->lgrandTotalRate);
 	}
-#endif
 
 	this->ltau = tau;
 }
@@ -644,7 +631,8 @@ void EpochSimulation::updateContinuousVariablesAndScores() {
 	// up to now only for one continuous variable
 	// function is never called if lcontVar's.size() == 0
 	if (this->lcontinuousVariables.size() > 1) {
-		Rf_error("EpochSimulation: Not more than one continuous variable.");
+		throw logic_error(
+			"EpochSimulation: Not more than one continuous variable.");
 	}
 
 	ContinuousVariable * pVariable = this->lcontinuousVariables[0];
@@ -846,7 +834,9 @@ double EpochSimulation::derivative(const EffectInfo * pEffect1,
 	double derivative = 0;
 
 	if (iter != this->lderivatives.end()) {
-		const map<const EffectInfo *, double> effect1Map = iter->second;
+		// reference, not a copy: this getter is called K^2 times per
+		// ministep in accumulateDerivatives
+		const map<const EffectInfo *, double> & effect1Map = iter->second;
 		map<const EffectInfo *, double>::const_iterator iter2 = effect1Map.find(
 				pEffect2);
 		if (iter2 != effect1Map.end()) {
@@ -867,17 +857,9 @@ double EpochSimulation::calculateLikelihood() const {
 	double sumLogChoiceProbabilities = 0;
 	double loglik = 0;
 //	Rprintf(" %d\n", this->lpChain->ministepCount());
-	// set up array to store counts of structurally active ministeps by variable
-	int *counts = new int[this->lvariables.size()];
-	for (unsigned i = 0; i < this->lvariables.size(); i++) {
-		counts[i] = 0;
-	}
-
-	// create array to store number of actors by variable
-	int *nActors = new int[this->lvariables.size()];
-	for (unsigned i = 0; i < this->lvariables.size(); i++) {
-		nActors[i] = this->lvariables[i]->n();
-	}
+	// counts of structurally active ministeps by variable
+	// (an unused nActors array was allocated here before)
+	vector<int> counts(this->lvariables.size(), 0);
 
 	MiniStep *pMiniStep = this->lpChain->pFirst()->pNext();
 
@@ -903,8 +885,10 @@ double EpochSimulation::calculateLikelihood() const {
 	}
 
 	loglik += sumLogChoiceProbabilities;
-	if (!R_finite(pMiniStep->logChoiceProbability())) {
-		Rprintf("sum choice %f", loglik);
+	// Previously this tested pMiniStep->logChoiceProbability(), but here
+	// pMiniStep is the last (dummy) ministep, not the accumulated sum.
+	if (!R_finite(loglik)) {
+		Rprintf("sum choice %f\n", loglik);
 	}
 	if (this->lsimpleRates) {
 		for (unsigned i = 0; i < this->lvariables.size(); i++) {
@@ -932,8 +916,6 @@ double EpochSimulation::calculateLikelihood() const {
 		// }
 	}
 
-	delete[] counts;
-	delete[] nActors;
 	return loglik;
 
 }
@@ -965,12 +947,13 @@ map<const EffectInfo*, double> EpochSimulation::derivative(
 	map<const EffectInfo *, map<const EffectInfo *, double> >::const_iterator iter =
 			this->lderivatives.find(pEffect);
 
-	map<const EffectInfo *, double> effectMap;
+	// Previously the found map was assigned to a shadowing local inside the
+	// if-block, so this function always returned an empty map.
 	if (iter != this->lderivatives.end()) {
-		const map<const EffectInfo *, double> effectMap = iter->second;
+		return iter->second;
 	}
 
-	return effectMap;
+	return map<const EffectInfo *, double>();
 }
 
 /**
@@ -979,6 +962,16 @@ map<const EffectInfo*, double> EpochSimulation::derivative(
 void EpochSimulation::derivative(const EffectInfo * pEffect1,
 		const EffectInfo * pEffect2, double value) {
 	this->lderivatives[pEffect1][pEffect2] = value;
+}
+
+/**
+ * Adds value to the derivative for the given effects (one map lookup
+ * instead of a get followed by a set).  A missing entry counts as 0, as in
+ * derivative(pEffect1, pEffect2).
+ */
+void EpochSimulation::addDerivative(const EffectInfo * pEffect1,
+		const EffectInfo * pEffect2, double value) {
+	this->lderivatives[pEffect1][pEffect2] += value;
 }
 
 /**

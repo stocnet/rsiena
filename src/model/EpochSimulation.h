@@ -82,6 +82,8 @@ public:
 			const EffectInfo * pEffect2) const;
 	void derivative(const EffectInfo * pEffect1, const EffectInfo * pEffect2,
 			double value);
+	void addDerivative(const EffectInfo * pEffect1,
+			const EffectInfo * pEffect2, double value);
 	Chain * pChain();
 	void  pChain(Chain * pChain);
 	void clearChain();
