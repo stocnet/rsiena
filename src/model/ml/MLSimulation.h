@@ -2,6 +2,7 @@
 #define MLSIMULATION_H_
 
 #include "model/EpochSimulation.h"
+#include "model/variables/DependentVariable.h"
 
 namespace siena
 {
@@ -108,6 +109,10 @@ public:
 
 	void gotoLastState();
 
+	// Number of MH steps of runEpoch: the Model's numberMLSteps, unless set
+	// here (for simulations on worker threads sharing the Model).
+	void numberMLSteps(int steps) { this->lnumberMLSteps = steps; }
+
 
 private:
 	void setStateBefore(MiniStep * pMiniStep);
@@ -118,6 +123,21 @@ private:
 	bool validDeleteMissingStep(MiniStep * pMiniStepA, bool applyTwice);
 	MiniStep * createMiniStep(const Option * pOption,
 		int difference, bool value) const;
+	int variableModificationCount(unsigned i) const;
+	void attachUndoLog(bool attach);
+	void invalidateState() { this->lstateValid = false; }
+
+	// Incremental setStateBefore: the variables are in the state after
+	// lpStateBase (ordering key lstateBaseKey) of the chain with serial
+	// lstateChainSerial, plus the changes in lundoLog. lstateCounts are the
+	// modification counts of the variables at that time.
+	bool lincrementalState {};
+	bool lstateValid {};
+	long lstateChainSerial {};
+	double lstateBaseKey {};
+	MiniStep * lpStateBase {};
+	std::vector<int> lstateCounts {};
+	std::vector<MLUndoRecord> lundoLog {};
 
 	double lproposalProbability{};
 	double lprobabilityArray[NBRTYPES-2]{};// probabilities of MH step types
@@ -129,6 +149,8 @@ private:
 	// current length of permuted interval
 	double lcurrentPermutationLength{};
 	unsigned lthisPermutationLength{};
+	// see numberMLSteps; -1: the Model's
+	int lnumberMLSteps {-1};
 
 	// A vector of options with missing values in the initial observation
 	std::vector<const Option *> linitialMissingOptions{};

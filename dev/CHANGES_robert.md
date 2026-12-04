@@ -50,6 +50,9 @@ baseline library: identical.
 | 12 (batched activity, triad, distance-2, two-network, interaction effects) | all 10 runs IDENTICAL to step 10; `effects_identity.R` (5 groups, 110 effects) and an ML run IDENTICAL; bench_large `tri` IDENTICAL |
 | 13 (**bug fixes that change results**: avDeg, sameXTransTrip family) | all 10 runs IDENTICAL to step 12; `effects_identity.R`: 4 groups IDENTICAL, the group with avDeg differs (intended); sameXTransTrip family IDENTICAL for integer covariates, different for non-integer ones (intended) |
 | 14 (development check of all effects; no change to the estimation code) | ex1, x6, x7 IDENTICAL to step 13 (only a new `.Call` entry point was added) |
+| 15 (incremental ML `setStateBefore`, contiguous tie-flip logits; new reference runs with n3 = 1000) | all 10 runs IDENTICAL to step 14 (new settings); `ml_check.R` (3 ML models) IDENTICAL; `effects_identity.R` IDENTICAL; bench_large IDENTICAL |
+| 16 (**threads on by default**: other random numbers) | with `options(RSiena.threads = 1)`: all 10 runs IDENTICAL to step 14; default: within Monte Carlo error (see 16.4) |
+| 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
 
 ---
 
@@ -1556,3 +1559,295 @@ Run time: about 4 minutes.
   non-negative categorical covariate), avAlt.2M.tie (parameter 1 or 2), and
   avGroupEgoX/totGroupEgoX (need a different data layout). These are
   limits of the driver, not of the effects.
+
+---
+
+## Step 15 — ML: incremental `setStateBefore`; contiguous tie-flip logits (all bit-identical)
+
+### 15.0 New reference settings (`dev/verify/run_examples.R`)
+At the user's request the reference models now run longer, so that results
+that differ only by random numbers (Steps 16 and 17) agree more closely:
+`nsub = 4, n3 = 1000, n2start = 100` for all runs. Exceptions: x7 (ML) uses
+n3 = 500, and x9 (finite differences) uses `nsub = 3, n3 = 300`. The new
+references are `dev/verify/baseline_v2.rds` (unmodified package) and
+`dev/verify/dev_step14_v2.rds` (Step 14). Baseline vs Step 14 with the new
+settings: 8 IDENTICAL, ex4 CLOSE (2e-13). x8 and x9 differ because nbrNodes
+has run as threads since Step 10 (other random numbers): theta differs by up
+to 0.014 (x8) and 0.068 (x9, finite differences, n3 = 300).
+`run_examples.R` also takes `RSIENA_THREADS=k` (sets
+`options(RSiena.threads = k)`).
+
+`dev/verify/ml_check.R <lib> <out.rds> [n3]` (new) estimates three ML models
+and saves theta, se, covtheta and sf:
+- `net`: s50, 2 waves, transTrip + inPop;
+- `missing`: 60 missing tie values, 3 waves;
+- `netbeh`: network + drink behavior.
+
+It also takes `RSIENA_THREADS`.
+
+### 15.1 Incremental `setStateBefore` (item 1 of the optimization list)
+`MLSimulation::setStateBefore(A)` must put the variables in the state just
+before ministep A. It did this by resetting them to the start of the period
+and replaying every ministep from the start of the chain up to A: O(chain
+length) per Metropolis–Hastings proposal. Consecutive proposals usually look
+at nearby positions, and most proposals are rejected, so the work is mostly
+the same replay again.
+
+Now the simulation remembers the state it left: "after ministep B (the base),
+plus a log of the changes made since". A later call moves from B to A, forward
+(execute B->next .. A->previous) or backward (undo B .. A), after undoing the
+logged changes. It falls back to the full replay whenever it cannot prove that
+the remembered state is valid.
+
+- **Undo log** (`DependentVariable.h:64`, `:105-106`, `:221-222`): a
+  `struct MLUndoRecord {variable, ego, alter, oldValue}` (alter = −1 for a
+  behavior variable). While a log is attached, `NetworkChange::makeChange` and
+  `BehaviorChange::makeChange` record what they change
+  (`NetworkChange.cpp:72-76`, `BehaviorChange.cpp:67-71`). The new
+  `MiniStep::undoChange` (`MiniStep.h:96`, empty in the base class) is
+  implemented by `NetworkChange.cpp:87` (toggles the tie back, not on the
+  diagonal) and `BehaviorChange.cpp:79` (value − difference).
+- **Chain change tracking** (`Chain.h`, `Chain.cpp:54-60, 111, 139, 191-192,
+  245-246, 621, 831-843`):
+  - each chain gets a unique serial number (an atomic counter);
+  - `lminChangedKey` is the smallest ordering key inserted or removed since
+    `markStateBase()`. It is set to −∞ (meaning "anything may have changed")
+    in the constructor, `clear`, `setupInitialState`, `changeInitialState` and
+    `resetOrderingKeys`.
+- **Change counts of behavior variables** (`BehaviorVariable.h`,
+  `BehaviorVariable.cpp:161, 263, 286, 351`): `lmodificationCount` counts
+  every write to the values. Networks already had a modification count.
+- **`MLSimulation::setStateBefore`** (`MLSimulation.cpp:432-527`, helpers
+  `:532-575`). The incremental path is taken only if all of these hold:
+  - all variables are network or behavior variables (`MLSimulation.cpp:66-76`);
+  - the remembered state is valid. `invalidateState()` is called by
+    `initialize`, `connect`, `preburnin`, `runEpoch`, `initializeInitialState`
+    and `resetVariables`;
+  - it is the same chain (serial number);
+  - no ministep at or before the base was inserted or removed since
+    (`minChangedKey() > base key`);
+  - every variable's modification count equals the remembered count plus its
+    logged changes, so nothing changed the variables behind the log's back.
+
+  Otherwise it does the full reset and replay, as before. Either way it then
+  records the new base (`A->pPrevious()`), its key, the chain serial and the
+  counts, clears and attaches the log, and marks the state valid.
+
+**Why bit-identical:** the state reached is exactly the same integer tie and
+behavior values (undo restores the old values recorded at the time), and the
+random number stream is not touched.
+
+**Gain:** the incremental path is used for 82% of the calls, at 9.5 µs
+instead of 14.6 µs (profile of x7). That is about 3–4% of ML time, less than
+first estimated: the MH proposals pick their positions at random, so the
+distance between consecutive positions is often large.
+
+### 15.2 Rates in ML (item 2): no change needed
+The profile showed `calculateRates` at 4% of ML time. Most of that was the
+profiler's own overhead (two scopes per call). `DependentVariable::calculateRates`
+already caches the rates when they cannot change (`lvalidRates`,
+`constantRates()`), so there was nothing to skip.
+
+### 15.3 Contiguous logits in `calculateTieFlipContributions` (item 4)
+`NetworkVariable.cpp:965-1105`, `NetworkVariable.h`
+(`levaluationSigns`, `levaluationLogits`). The evaluation-effect loop added
+`parameter * ±contribution` into `logits[alter]`. That is a scattered
+read-modify-write through the alter index, with a branch on whether the tie
+exists. Now pass 1 stores the sign (−1 for an existing tie, +1 otherwise) per
+evaluation alter (`:1015`). The effect loop accumulates
+`evalLogits[k] += parameter * (signs[k] * buffer[k])` over the contiguous k
+(`:1068-1099`; when contributions are stored the same product is stored).
+The result is copied to `logits[evaluationAlters[k]]` once at the end (`:1105`).
+**Bit-identical:** the same products are added in the same order, and
+`signs[k] * buffer[k]` is the exact negation or the value itself.
+
+### 15.4 Verification
+- run_examples (new settings): all 10 runs IDENTICAL to `dev_step14_v2.rds`.
+  x7 (ML) 169.9 s → 156.7 s (−8%).
+- `ml_check.R` (n3 = 200): net, missing, netbeh IDENTICAL to Step 14.
+- `effects_identity.R`: all 5 groups IDENTICAL.
+- bench_large (n = 300, n3 = 200): theta and se IDENTICAL; 9.55 s → 9.39 s.
+
+---
+
+## Step 16 — threaded forward simulation on by default
+
+### 16.1 What changed (`R/simstatsc.r:82-90, 178-238`, `R/phase3.r:658-667`)
+Step 9 made the threaded forward simulation an opt-in (`RSiena.threads > 1`).
+It is now the default:
+- `sienaThreads()` (`simstatsc.r:185`): without the option it returns
+  `sienaDefaultThreads()`. Otherwise it returns the option's value, as
+  before.
+- `sienaDefaultThreads()` (`:216`): the number of physical cores
+  (`parallel::detectCores(logical = FALSE)`), at most 8, computed once per
+  session. Under `R CMD check` with `_R_CHECK_LIMIT_CORES_` set it is 2,
+  following CRAN policy. The cap of 8: the Step 10 timings showed little gain
+  beyond 8 threads on this machine (efficiency cores, hyperthreads).
+- `sienaThreadedPath()` (`:206`): TRUE without the option, and for
+  `RSiena.threads > 1`. It replaces the test `threads > 1` in `simstats0c`
+  (`:86`) and `doPhase1or3Iterations` (`phase3.r:663`). So **the threaded
+  path is used even on a one-core machine**: the results then depend only on
+  the seed, not on the machine. Before, they would have changed with the
+  number of cores.
+- `options(RSiena.threads = 1)` gives the old serial simulation with R's
+  random numbers, and so the old results exactly.
+- man/siena.Rd (Details, "Threads"): documents the default, `RSiena.threads`, `RSiena.mlChains` (Step 17) and how to get the old
+  results.
+
+### 16.2 What it means for users
+Estimates differ from those of the serial simulation within Monte Carlo
+error, as any change of seed does (Step 9.6 measured this: the same size of
+difference as a change of seed). A given seed gives the same results on every
+machine and with any number of threads. Scripts that must reproduce results
+from older versions set `options(RSiena.threads = 1)`.
+
+### 16.3 Tests (`tests/newparallel.R`, `tests/newparallel.Rout.save`)
+`newparallel.Rout.save` holds results of the serial simulation. The test now
+sets `options(RSiena.threads = 1)` at the start (with a comment), so that its
+output still matches. The same lines were added to the `.Rout.save` echo.
+
+### 16.4 Verification
+- `RSIENA_THREADS=1` (the old serial simulation): all 10 runs of
+  run_examples IDENTICAL to `dev_step14_v2.rds` (this build also contains
+  Step 17).
+- Default (threads): against Step 14 (serial), with the new longer settings:
+
+| run | max \|Δθ\|/se | se ratio default / serial | time serial → default |
+|---|---|---|---|
+| ex1, ex2 (conditional) | 0.007 | 1.06, 1.02 | 1.14 s → 0.97 s |
+| ex3 (unconditional) | 0.043 | 0.97–1.10 | 1.05 s → 0.95 s |
+| ex4 (continuous) | 0.076 | 0.65–1.19 | 5.94 s → 5.81 s |
+| ex5 (ML, 4 actors) | 0 (theta from phase 2) | 1.02, 1.03 (rates NA in both) | 3.42 s → 3.14 s |
+| x6 (s50 network + behavior) | 0.056 | 0.79–1.31 (most 0.93–1.07; the extremes are rates) | 9.61 s → 5.63 s |
+| x7 (s50 ML) | 0 (theta from phase 2) | 0.66 (rate), 0.99–1.03 | 151.7 s → 134.3 s |
+| x8, x9 (nbrNodes: already threads since Step 10) | IDENTICAL | 1.00 | |
+| x10 (symmetric, type B) | 0.037 | 0.95, 0.98 | 7.24 s → 4.08 s |
+
+  For calibration, x8/x9 between the baseline (PSOCK) and Step 14 (threads),
+  which also differ only in their random numbers: max |Δθ|/se 0.034 and
+  0.069, se ratios 0.81–1.20. Absolute theta differences are at most 0.028.
+  The two timing columns were run at the same time on the same machine,
+  which slows both. Small models are not slower with threads (ex1:
+  one period, so no parallelism, and no extra cost).
+- The ML rows (x5, x7) also contain Step 17: phase 3 with 8 chains (the
+  rate se, see 17.4).
+
+---
+
+## Step 17 — ML phase 3: several independent chains, run in threads
+
+### 17.1 The idea
+In ML estimation, phase 3 estimates the covariance matrix: in every iteration,
+each period's Markov chain (the sequence of ministeps between the
+observations) is moved by `nrunMH` Metropolis–Hastings steps, and the scores
+and derivatives of the resulting chain are recorded. Before, there was one
+chain per period and the iterations were strictly sequential, one chain state
+after the other (`mlPeriod`, one `.Call` per iteration and period). Now each
+period has `K = 8` independent chains. Iteration b uses chain b mod K, and
+the chains run in parallel threads. Every chain is a valid MCMC chain for the
+same distribution, so the averages that phase 3 forms (mean score, mean
+derivative, covariance of the scores) estimate the same quantities.
+Consecutive iterations come from different chains, so they are almost
+uncorrelated: lag-1 autocorrelation of the rate score about 0.05, against
+about 0.4 with one chain.
+
+All K chains start as copies of the chain at the end of phase 2, which is
+already in equilibrium for theta; they diverge after the first MH run.
+
+### 17.2 C++ (`src/siena07models.cpp:1148-1532`, `src/siena07internals.cpp:2215-2318`, `src/model/EpochSimulation.*`, `src/model/ml/MLSimulation.*`)
+- **`mlChainsThreaded(DERIV, DATAPTR, MODELPTR, EFFECTSLIST, THETA,
+  CALLGRID, NRUNMH, NSIMS, NCHAINS, THREADS, INIT, RETURNDEPS)`**
+  (`siena07models.cpp:1172`, registered in `init.cpp`, declared in
+  `siena07models.h`):
+  - It runs NSIMS iterations for all periods (rows of CALLGRID). Each
+    (period, chain) is one task, with its own random stream seeded from R's
+    generator before the threads start. So the results depend on the seed, K
+    and the batch size, **not on the number of threads**.
+  - Per iteration it does exactly what `mlPeriod` does: a new `MLSimulation`
+    on a copy of the chain, `runEpoch` (nrunMH MH steps), `updateProbabilities`
+    with scores, `createInitialStateDifferences`, `createEndStateDifferences`.
+    The resulting chain is the chain's next state. It records the scores,
+    derivatives, accepts, rejects and aborts, and with RETURNDEPS the end state.
+  - With INIT the K chains are copies of the last stored chain, which is
+    removed. Otherwise they are the last K stored chains, left by the
+    previous call. At the end the K chains are stored again, and the adapted
+    permutation length (`currentPermutationLength`, per period on the Model)
+    is set to the mean over the K chains.
+  - Errors on a thread are kept and rethrown on R's thread after the join, as
+    in `forwardModelThreaded`.
+- **Shared Model flags made per simulation**
+  (`EpochSimulation.h`, `EpochSimulation.cpp:1010-1036`):
+  - `mlPeriod` switches `Model::needScores` / `needDerivatives` off for the MH
+    steps and on for the final pass. With several simulations on one Model in
+    parallel threads, that would race.
+  - `EpochSimulation::needScores()` / `needDerivatives()` now return the
+    simulation's own flags if `overrideModelFlags` was called, and the
+    Model's otherwise.
+  - All reads (`EpochSimulation.cpp`, `MLSimulation.cpp:231`,
+    `DependentVariable.cpp:718`, `NetworkVariable.cpp:611-685, 974-975,
+    2466-2484`, `BehaviorVariable.cpp:318-324, 769-774`) go through the
+    simulation.
+  - Unchanged for all existing code, which never overrides.
+- **`MLSimulation::numberMLSteps(int)`** (`MLSimulation.h`,
+  `MLSimulation.cpp:300`): nrunMH per simulation instead of the Model's (it
+  differs by period).
+- **`parseMLScoreSpecs` / `computeMLScores`** (`siena07internals.cpp:2219,
+  2284`, `siena07internals.h`): `getScores` read the R effects list on every
+  call, which a worker thread must not do. The list is now parsed once, on
+  R's thread, into `MLScoreSpec`s in the same order. `computeMLScores` fills
+  the same score and derivative vectors without R objects (as Step 9 did for
+  `getStatistics`). `getScores` itself is unchanged and is still used by
+  `mlPeriod`.
+- Audit: the ML code (`src/model/ml`) has no `unif_rand`, `Rprintf` or
+  `Rf_error` calls (only comments). All random draws go through `Random.cpp`,
+  which uses the thread's stream. The incremental state of Step 15 is per
+  simulation; the chain serial counter is atomic.
+
+### 17.3 R (`R/maxlikec.r:167-229`, `R/phase3.r:670-682, 812-824`)
+- `sienaMLChains()` (`maxlikec.r:170`): `getOption("RSiena.mlChains", 8)`.
+  It is deliberately not the number of threads, so that results do not depend
+  on the machine. With 8 chains and fewer cores the work is the same; it is
+  only less parallel.
+- `maxlikecThreaded(z, nsims, nchains, init, threads)` (`maxlikec.r:180`)
+  calls `mlChainsThreaded`. It returns a list of nsims results in exactly the
+  form of `maxlikec` (fra with the sign change, `dff`/`dff2` through
+  `reformatDerivs`, accepts/rejects/aborts summed over periods, sims, loglik).
+- `doPhase1or3Iterations` (`phase3.r:670-682`) uses it in phase 3 when all
+  of these hold:
+  - `maxlike` and `sienaThreadedPath()`;
+  - no cluster (`nbrNodes` processes);
+  - no `thetaValues`, `lrt`, `returnChains` or `addChainToStore` (Bayes,
+    importance sampling, `phase2imp`).
+
+  Batches of `4 * K = 32` iterations (`x$mlBatchSize` overrides this); the
+  last batch is cut to the iterations left. Results are consumed one per
+  iteration, so all stores, displays and the order are as before.
+- Phases 1 and 2 of ML are unchanged.
+
+### 17.4 Verification
+- **Serial unchanged:** with `RSiena.threads = 1`, `ml_check.R` (net,
+  missing, netbeh) is IDENTICAL to Step 14 (so the flag refactoring changes
+  nothing).
+- **Thread count:** 2 and 8 threads give IDENTICAL theta, covtheta and sf for
+  all three ML models.
+- **Statistically the same:** s50 net (transTrip + inPop), n3 = 1000, seeds
+  11–14:
+
+| | se(rate) over 4 seeds | var(rate score) | lag-1 acf of rate score | time |
+|---|---|---|---|---|
+| serial (one chain, R RNG) | 0.75, 1.61, 0.79, 0.75 | 6.40–7.57 | 0.36–0.43 | 59 s |
+| threaded, 1 chain | 0.78, 0.86, 0.91, 0.80 | 6.34–7.19 | 0.40–0.44 | 59 s |
+| threaded, 8 chains | 0.74, 0.87, 0.82, 0.97 | 6.31–7.24 | 0.01–0.11 | 27 s |
+
+  The standard errors of the other parameters agree to about 10% in all
+  three variants. The rate's information is a small difference of two large
+  numbers (mean derivative ≈ 8.2 minus score variance ≈ 6.8), so its se is
+  very noisy in **every** variant: the serial run with seed 12 gave 1.61. An
+  early comparison at n3 = 200 seemed to show larger se with threads; the
+  seed study shows that this was this noise, not a bias.
+- `returnDeps` with ML (2 periods, network + behavior): the sims have exactly
+  the serial structure. For ML they are the end states of the chains, i.e.
+  the observed data.
+- Two groups (ML, `sienaGroupCreate`): runs; theta identical (it comes from
+  phase 2); 28 s → 19 s.
+- run_examples: see 16.4 (x5 and x7 are ML).

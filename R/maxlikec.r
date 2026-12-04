@@ -164,6 +164,69 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 	}
 }
 
+##@sienaMLChains siena07 Number of chains per period for threaded ML phase 3
+## options(RSiena.mlChains = k); default 8. It is not the number of threads,
+## so that the results do not depend on the machine.
+sienaMLChains <- function()
+{
+	k <- suppressWarnings(as.integer(getOption("RSiena.mlChains", 8L)))
+	if (length(k) != 1L || is.na(k) || k < 1L) 8L else k
+}
+
+##@maxlikecThreaded siena07 nsims phase 3 ML iterations in threads
+## Iteration b of the call uses chain (b - 1) %% nchains + 1 of each period
+## (see mlChainsThreaded); init: start the chains from the stored one.
+## Returns a list of nsims results, each as maxlikec(z) returns it.
+maxlikecThreaded <- function(z, nsims, nchains, init, threads=sienaThreads())
+{
+	f <- FRANstore()
+	callGrid <- z$callGrid
+	storage.mode(callGrid) <- "integer"
+	returnDeps <- isTRUE(z$returnDeps)
+	deriv <- isTRUE(z$Deriv)
+	res <- .Call(C_mlChainsThreaded, PACKAGE=pkgname, deriv, f$pData,
+		f$pModel, f$myeffects, z$theta, callGrid, as.integer(z$nrunMH),
+		as.integer(nsims), as.integer(nchains), as.integer(threads),
+		isTRUE(init), returnDeps)
+	single <- nrow(callGrid) == 1
+	lapply(seq_len(nsims), function(b)
+	{
+		if (deriv)
+		{
+			resp <- reformatDerivs(z, f, res[[2]][[b]])
+			dff <- resp[[1]]
+			dff2 <- resp[[2]]
+		}
+		else
+		{
+			dff <- NULL
+			dff2 <- NULL
+		}
+		if (single)
+		{
+			accepts <- res[[3]][[b]][[1]]
+			rejects <- res[[4]][[b]][[1]]
+			aborts <- res[[5]][[b]][[1]]
+			sims <- if (returnDeps) res[[6]][[b]][[1]] else
+				'there are no simulated dependent variables'
+			loglik <- 0
+		}
+		else
+		{
+			accepts <- Reduce("+", res[[3]][[b]])
+			rejects <- Reduce("+", res[[4]][[b]])
+			aborts <- Reduce("+", res[[5]][[b]])
+			sims <- if (returnDeps) split(res[[6]][[b]], callGrid[, 1]) else
+				'no simulated dependent variables'
+			loglik <- rep(0, nrow(callGrid))
+		}
+		list(fra = -t(res[[1]][[b]]), ntim0 = NULL, feasible = TRUE, OK = TRUE,
+			sims = sims, dff = dff, dff2 = dff2, chain = NULL,
+			accepts = accepts, rejects = rejects, aborts = aborts,
+			loglik = loglik)
+	})
+}
+
 ##@doMLModel Maximum likelihood
 doMLModel <- function(x, callGrid, Deriv, thetaMat, nrunMH, addChainToStore,
                       returnDataFrame, returnDeps, returnChains,

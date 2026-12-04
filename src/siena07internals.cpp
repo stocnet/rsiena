@@ -2212,4 +2212,109 @@ void getScores(SEXP EFFECTSLIST, int period, int group,
 	UNPROTECT(1);
 }
 
+/**
+ * Reads the effects list into specs (on R's thread), in the order in which
+ * getScores stores the scores and derivatives.
+ */
+void parseMLScoreSpecs(SEXP EFFECTSLIST, vector<MLScoreSpec> * rSpecs)
+{
+	SEXP cols = PROTECT(Rf_install("names"));
+	SEXP Names = Rf_getAttrib(VECTOR_ELT(EFFECTSLIST, 0), cols);
+	int netTypeCol, nameCol, effectCol, parmCol, int1Col, int2Col, initValCol,
+		typeCol, groupCol, periodCol, pointerCol, rateTypeCol, intptr1Col,
+		intptr2Col, intptr3Col, settingCol;
+	getColNos(Names, &netTypeCol, &nameCol, &effectCol,
+		&parmCol, &int1Col, &int2Col, &initValCol,
+		&typeCol, &groupCol, &periodCol, &pointerCol,
+		&rateTypeCol, &intptr1Col, &intptr2Col, &intptr3Col,
+		&settingCol);
+	rSpecs->clear();
+	for (int ii = 0; ii < Rf_length(EFFECTSLIST); ii++)
+	{
+		SEXP EFFECTS = VECTOR_ELT(EFFECTSLIST, ii);
+		const char * networkName =
+			CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, nameCol), 0));
+		int n = Rf_length(VECTOR_ELT(EFFECTS, 0));
+		// the non-rate effects of this variable, in order
+		vector<EffectInfo *> nonRate;
+		for (int j = 0; j < n; j++)
+		{
+			if (strcmp(CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), j)),
+					"rate") != 0)
+			{
+				nonRate.push_back((EffectInfo *) R_ExternalPtrAddr(
+					VECTOR_ELT(VECTOR_ELT(EFFECTS, pointerCol), j)));
+			}
+		}
+		for (int i = 0; i < n; i++)
+		{
+			MLScoreSpec spec;
+			spec.networkName = networkName;
+			const char * effectName =
+				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, effectCol), i));
+			const char * effectType =
+				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), i));
+			if (strcmp(effectType, "rate") == 0)
+			{
+				if (strcmp(effectName, "Rate") != 0)
+				{
+					UNPROTECT(1);
+					throw std::domain_error("Non constant rate effects are not "
+						"yet implemented for maximum likelihood.");
+				}
+				spec.rate = true;
+				spec.group = INTEGER(VECTOR_ELT(EFFECTS, groupCol))[i] - 1;
+				spec.period = INTEGER(VECTOR_ELT(EFFECTS, periodCol))[i] - 1;
+			}
+			else
+			{
+				spec.pEffectInfo = (EffectInfo *) R_ExternalPtrAddr(
+					VECTOR_ELT(VECTOR_ELT(EFFECTS, pointerCol), i));
+				spec.derivativeEffects = nonRate;
+			}
+			rSpecs->push_back(spec);
+		}
+	}
+	UNPROTECT(1);
+}
+
+/**
+ * The scores and derivatives of getScores, from parsed specs.
+ */
+void computeMLScores(const vector<MLScoreSpec> & rSpecs, int period,
+	int group, const MLSimulation * pMLSimulation,
+	vector<double> * rderiv, vector<double> *rscore)
+{
+	int storescore = 0;
+	int storederiv = 0;
+	for (unsigned s = 0; s < rSpecs.size(); s++)
+	{
+		const MLScoreSpec & spec = rSpecs[s];
+		if (spec.rate)
+		{
+			if (spec.period == period && spec.group == group)
+			{
+				const DependentVariable * pVariable =
+					pMLSimulation->pVariable(spec.networkName);
+				(*rscore)[storescore++] = pVariable->basicRateScore();
+				(*rderiv)[storederiv++] = pVariable->basicRateDerivative();
+			}
+			else
+			{
+				(*rscore)[storescore++] = 0;
+				(*rderiv)[storederiv++] = 0;
+			}
+		}
+		else
+		{
+			(*rscore)[storescore++] = pMLSimulation->score(spec.pEffectInfo);
+			for (unsigned j = 0; j < spec.derivativeEffects.size(); j++)
+			{
+				(*rderiv)[storederiv++] = pMLSimulation->derivative(
+					spec.pEffectInfo, spec.derivativeEffects[j]);
+			}
+		}
+	}
+}
+
 

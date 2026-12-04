@@ -155,6 +155,10 @@ private:
 	// in calculateTieFlipContributions (same per-alter summation order as
 	// the old loop in calculateTieFlipProbabilities, which now reads it).
 	std::vector<double> ltieFlipLogits;
+	// Per evaluation alter (index k): -1 for a tie withdrawal, +1 otherwise;
+	// and the evaluation part of the logit, accumulated contiguously
+	std::vector<double> levaluationSigns;
+	std::vector<double> levaluationLogits;
 	// The cache object for repeated access of various structural properties
 	// of this network during the simulation.
 

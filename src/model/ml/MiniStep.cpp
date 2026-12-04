@@ -217,6 +217,13 @@ void MiniStep::makeChange(DependentVariable * pVariable)
 	// Nothing in the base class.
 }
 
+/**
+ * Reverses makeChange. Nothing in the base class.
+ */
+void MiniStep::undoChange(DependentVariable * pVariable)
+{
+}
+
 
 /**
  * Returns if this ministep is diagonal, namely, it does not change

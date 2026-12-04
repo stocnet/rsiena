@@ -158,6 +158,7 @@ int BehaviorVariable::value(int actor) const
 void BehaviorVariable::value(int actor, int newValue)
 {
 	this->lvalues[actor] = newValue;
+	this->lmodificationCount++;
 }
 
 
@@ -259,6 +260,7 @@ void BehaviorVariable::initialize(int period)
 	{
 		this->lvalues[i] = this->lpData->value(period, i);
 	}
+	this->lmodificationCount++;
 
 	this->behaviorModelType(this->lpData->behModelType());
 }
@@ -281,6 +283,7 @@ void BehaviorVariable::setLeaverBack(const SimulationActorSet * pActorSet,
 		for (int i = 0; i < this->n(); i++)
 		{
 			this->lvalues[actor] =	this->lpData->value(this->period(), actor);
+			this->lmodificationCount++;
 		}
 	}
 }
@@ -312,13 +315,13 @@ void BehaviorVariable::makeChange(int actor)
 		difference = 1;
 	}
 
-	if (this->pSimulation()->pModel()->needScores())
+	if (this->pSimulation()->needScores())
 	{
 		this->accumulateScores(difference + 1,
 			this->lupPossible,
 			this->ldownPossible);
 	}
-	if (this->pSimulation()->pModel()->needDerivatives())
+	if (this->pSimulation()->needDerivatives())
 	{
 		this->accumulateDerivatives(); // ABC
 	}
@@ -345,6 +348,7 @@ void BehaviorVariable::makeChange(int actor)
 
 		// Make the change
 		this->lvalues[actor] += difference;
+	this->lmodificationCount++;
 
 		// Update the distance from the observed data at the beginning of the
 		// period. Actors with missing values at any of the endpoints of the
@@ -762,12 +766,12 @@ double BehaviorVariable::probability(MiniStep * pMiniStep)
 	}
 
 	this->calculateProbabilities(pMiniStep->ego());
-	if (this->pSimulation()->pModel()->needScores())
+	if (this->pSimulation()->needScores())
 	{
 		this->accumulateScores(pBehaviorChange->difference() + 1,
 				this->lupPossible, this->ldownPossible);
 	}
-	if (this->pSimulation()->pModel()->needDerivatives())
+	if (this->pSimulation()->needDerivatives())
 	{
 		this->accumulateDerivatives();
 	}

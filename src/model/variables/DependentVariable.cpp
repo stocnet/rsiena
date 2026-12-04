@@ -715,7 +715,7 @@ namespace siena
 				sumRatesSquared += this->lrate[i] * this->lrate[i];
 			}
 
-			if (this->pSimulation()->pModel()->needScores())
+			if (this->pSimulation()->needScores())
 			{
 				this->calculateScoreSumTerms(); // for the non-constant rate components
 			}
