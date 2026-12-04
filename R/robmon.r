@@ -85,18 +85,20 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
     }
     ## Maximum likelihood with nbrNodes >= 2 and no cluster given: unless
     ## options(RSiena.nodeThreads = FALSE) or RSiena.threads = 1, no PSOCK
-    ## processes (one per period) are started. The periods of every
-    ## iteration run in threads anyway (maxlikec), and phase 3 runs
+    ## processes (one per period) are started. Instead the periods of every
+    ## iteration run in z$mlThreads threads (maxlikec), and phase 3 runs
     ## nbrNodes independent chains per period in threads (z$mlChains).
     z$mlChains <- 1L
+    z$mlThreads <- NULL
     if (useCluster && !clusterIter && !length(cl) && nbrNodes >= 2 &&
 		sienaMLNodesAsThreads(z, x))
     {
 		z$mlChains <- as.integer(nbrNodes)
+		z$mlThreads <- max(nbrNodes, sienaThreads())
 		z$int2 <- 1
 		useCluster <- FALSE
 		Report(c("Maximum likelihood: phase 3 uses", nbrNodes,
-				"independent chains per period, run in", sienaThreads(),
+				"independent chains per period, run in", z$mlThreads,
 				"threads.\n"), outf)
     }
     ##
@@ -465,7 +467,7 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 ## as before).
 sienaMLNodesAsThreads <- function(z, x)
 {
-	isTRUE(getOption("RSiena.nodeThreads", TRUE)) && sienaThreadedPath() &&
+	isTRUE(getOption("RSiena.nodeThreads", TRUE)) && !sienaSerialRequested() &&
 		identical(x$FRANname, "maxlikec") && isTRUE(x$maxlike) &&
 		!isTRUE(z$returnChains) && !isTRUE(x$phase2imp) &&
 		!isTRUE(as.logical(z$addChainToStore))

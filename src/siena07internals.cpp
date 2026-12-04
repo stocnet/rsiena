@@ -2107,114 +2107,14 @@ void getScores(SEXP EFFECTSLIST, int period, int group,
 		const MLSimulation * pMLSimulation,
 		vector<double> * rderiv, vector<double> *rscore)
 {
-
-	// get the column names from the names attribute
-	SEXP cols = PROTECT(Rf_install("names"));
-	SEXP Names = Rf_getAttrib(VECTOR_ELT(EFFECTSLIST, 0), cols);
-
-	int netTypeCol; /* net type */
-	int nameCol; /* network name */
-	int effectCol;  /* short name of effect */
-	int parmCol;
-	int int1Col;
-	int int2Col;
-	int initValCol;
-	int typeCol;
-	int groupCol;
-	int periodCol;
-	int pointerCol;
-	int rateTypeCol;
-	int intptr1Col;
-	int intptr2Col;
-	int intptr3Col;
-	int settingCol;
-
-// Get the column numbers:
-	getColNos(Names, &netTypeCol, &nameCol, &effectCol,
-			&parmCol, &int1Col, &int2Col, &initValCol,
-			&typeCol, &groupCol, &periodCol, &pointerCol,
-			&rateTypeCol, &intptr1Col, &intptr2Col, &intptr3Col,
-			&settingCol);
-
-	int storescore = 0;
-	int storederiv = 0;
-
-	for (int ii = 0; ii < Rf_length(EFFECTSLIST); ii++)
-	{
-		const char * networkName =
-			CHAR(STRING_ELT(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, ii),
-							nameCol), 0));
-		SEXP EFFECTS = VECTOR_ELT(EFFECTSLIST, ii);
-
-		for (int i = 0; i < Rf_length(VECTOR_ELT(EFFECTS,0)); i++)
-		{
-			const char * effectName =
-				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, effectCol),  i));
-			const char * effectType =
-				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), i));
-			if (strcmp(effectType, "rate") == 0)
-			{
-				if (strcmp(effectName, "Rate") == 0)
-				{
-					int groupno =
-						INTEGER(VECTOR_ELT(EFFECTS, groupCol))[i];
-					int periodno =
-						INTEGER(VECTOR_ELT(EFFECTS, periodCol))[i];
-					if ((periodno - 1) == period && (groupno - 1) == group)
-					{
-						const DependentVariable * pVariable =
-							pMLSimulation->pVariable(networkName);
-						(*rscore)[storescore++] = pVariable->basicRateScore();
-						(*rderiv)[storederiv++] =
-							pVariable->basicRateDerivative();
-					}
-					else
-					{
-						(*rscore)[storescore++] = 0;
-						(*rderiv)[storederiv++] = 0;
-					}
-				}
-				else
-				{
-					Rf_error("Non constant rate effects are not yet %s",
-							"implemented for maximum likelihood.");
-				}
-			}
-			else
-			{
-				EffectInfo * pEffectInfo = (EffectInfo *)
-					R_ExternalPtrAddr(VECTOR_ELT(VECTOR_ELT(EFFECTS,
-									pointerCol), i));
-				(*rscore)[storescore++] = pMLSimulation->score(pEffectInfo);
-
-				// (an unused copy of the derivative map was made here)
-				for (int j = 0; j < Rf_length(VECTOR_ELT(EFFECTS,0)); j++)
-				{
-					const char * effectType =
-						CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), j));
-
-					if (!(strcmp(effectType, "rate") == 0))
-					{
-						//	Rprintf("%s %s \n", effectType, netType);
-						EffectInfo * pEffectInfo2 = (EffectInfo *)
-							R_ExternalPtrAddr(
-									VECTOR_ELT(VECTOR_ELT(EFFECTS,
-											pointerCol), j));
-
-						(*rderiv)[storederiv++] =
-							pMLSimulation->derivative(pEffectInfo,
-									pEffectInfo2);
-					}
-				}
-			}
-		}
-	}
-	UNPROTECT(1);
+	vector<MLScoreSpec> specs;
+	parseMLScoreSpecs(EFFECTSLIST, &specs);
+	computeMLScores(specs, period, group, pMLSimulation, rderiv, rscore);
 }
-
 /**
- * Reads the effects list into specs (on R's thread), in the order in which
- * getScores stores the scores and derivatives.
+ * Reads the effects list into specs (on R's thread): per variable its effects
+ * in order; for each non-rate effect also the non-rate effects of its variable
+ * (the row of derivatives).
  */
 void parseMLScoreSpecs(SEXP EFFECTSLIST, vector<MLScoreSpec> * rSpecs)
 {
@@ -2279,7 +2179,8 @@ void parseMLScoreSpecs(SEXP EFFECTSLIST, vector<MLScoreSpec> * rSpecs)
 }
 
 /**
- * The scores and derivatives of getScores, from parsed specs.
+ * The scores and (for each non-rate effect, its row of) derivatives, in the
+ * order of the specs; rates of other periods or groups give 0.
  */
 void computeMLScores(const vector<MLScoreSpec> & rSpecs, int period,
 	int group, const MLSimulation * pMLSimulation,
