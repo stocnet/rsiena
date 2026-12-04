@@ -121,7 +121,7 @@ effectsDocumentation <- function(effects= NULL, type="html",
 # to ensure that nothing was forgotten - or superfluous.
 	equality <- all.equal(sort(unique(RSiena::allEffects$effectGroup)),
 							sort(myorder))
-	if (class(equality) == "character")
+	if (!isTRUE(equality))
 	{
 		cat(equality, "\n")
 		stop("effectsDocumentation does not contain the effectGroups in allEffects.csv")

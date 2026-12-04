@@ -2193,7 +2193,7 @@ bool NetworkVariable::calculateModelTypeBProbabilities()
 	// choose alter
 	int alter = this->lego;
 
-	double * cumulativeRates = new double[this->n()];
+	vector<double> cumulativeRates(this->n());
 
 	int numberPermitted = 0;
 	for (int i = 0; i < this->n(); i++)
@@ -2210,18 +2210,21 @@ bool NetworkVariable::calculateModelTypeBProbabilities()
 
     }
 
-	if (numberPermitted > 1)
+	// The loop below redraws until alter != ego. If no actor other than ego
+	// has a positive rate it could never end; then no alter is chosen
+	// (handled as "no change" below). In all other cases the random draws
+	// are exactly as before.
+	double otherRates = cumulativeRates[this->n() - 1] - this->rate(this->lego);
+	if (numberPermitted > 1 && otherRates > 0)
 	{
 		while (alter == this->lego)
 		{
 			alter = nextIntWithCumulativeProbabilities(this->n(),
-				cumulativeRates);
+				cumulativeRates.data());
 		}
 	}
 
 	this->lalterProbability = this->rate(alter) / cumulativeRates[this->n() - 1];
-
-	delete [] cumulativeRates;
 
 	this->lalter = alter;
 //	Rprintf("net ego %d alter %d\n",this->lego, this->lalter);
@@ -2524,10 +2527,8 @@ void NetworkVariable::accumulateDerivatives() const
 				}
 			}
 
-			this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(),
-				this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-					pEffect2->pEffectInfo()) +	derivative);
+			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
+				pEffect2->pEffectInfo(), derivative);
 		}
 	}
 
@@ -2567,11 +2568,8 @@ void NetworkVariable::accumulateDerivatives() const
 				pEffect2 = this->pCreationFunction()->rEffects()[creation2];
 			}
 
-			this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(),
-				this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-						pEffect2->pEffectInfo()) +
-					product[effect1] * product[effect2]);
+			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
+				pEffect2->pEffectInfo(), product[effect1] * product[effect2]);
 		}
 	}
 

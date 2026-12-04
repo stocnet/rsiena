@@ -1,5 +1,7 @@
 
 #include <stdlib.h> // for NULL
+#include <cstdio>
+#include <exception>
 #include "siena07setup.h"
 #include "siena07models.h"
 
@@ -7,6 +9,48 @@
 #include <R.h>
 //#include <Rinternals.h> // included by siena07models.h
 #include <R_ext/Rdynload.h>
+
+/*
+  Exception-safe entry points.
+
+  Every routine that R can .Call is registered through SafeCall<&f>::call
+  instead of &f.  SafeCall catches any C++ exception thrown inside f,
+  copies its message into a local buffer, lets the exception object (and
+  all C++ objects on the unwound stack) be destroyed, and only then hands
+  the message to Rf_error.  Previously the package relied on
+  std::set_terminate(Rterminate), which called Rf_error from inside the
+  terminate handler: undefined behaviour, installed only after setupData,
+  and blind to exceptions not derived from std::exception.
+*/
+namespace
+{
+template <auto F> struct SafeCall;
+
+template <typename... Args, SEXP (*F)(Args...)>
+struct SafeCall<F>
+{
+	static SEXP call(Args... args)
+	{
+		char message[2048];
+		try
+		{
+			return F(args...);
+		}
+		catch (const std::exception & e)
+		{
+			std::snprintf(message, sizeof(message), "%s", e.what());
+		}
+		catch (...)
+		{
+			std::snprintf(message, sizeof(message), "unknown C++ exception");
+		}
+		// The exception has been fully handled here; no C++ destructors are
+		// skipped by the longjmp in Rf_error.
+		Rf_error("%s (exception in RSiena C++ code)", message);
+		return R_NilValue; // not reached
+	}
+};
+}
 
 extern "C"
 {
@@ -17,7 +61,7 @@ extern "C"
   And I looked at how it is done in base package methods.
 */
 
-#define CALLDEF(name, n)  {#name, (DL_FUNC) &name, n}
+#define CALLDEF(name, n)  {#name, (DL_FUNC) &SafeCall<&name>::call, n}
 
 static const R_CallMethodDef CallEntries[] = {
    CALLDEF(Behavior, 2),

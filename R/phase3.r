@@ -637,6 +637,19 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 {
 	int <- z$int
 	nWaves <- z$observations - 1
+	## Parallel phase 3 in chunks: each worker runs up to chunkSize
+	## simulations per clusterCall (see simstats0cChunk); the results are
+	## buffered and consumed one batch per iteration below, so all stores,
+	## displays and the order of results are as before. Not used where the
+	## master must interact between simulations (finite differences,
+	## maximum likelihood, theta values from file).
+	chunked <- (phase == 3) && (int > 1) && !z$FinDiff.method &&
+		!x$maxlike && !z$thetaFromFile &&
+		!(isTRUE(x$lrt))
+	chunkSize <- if (is.null(x$parallelChunkSize)) 25L else
+		max(1L, as.integer(x$parallelChunkSize))
+	chunkBuffer <- NULL
+	chunkPos <- 0L
 	for (nit in nits)
 	{
 		z$nit <- nit
@@ -779,7 +792,22 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		}
 		else ### only do parallels at this level for forward simulation
 		{
-			zz <- clusterCall(z$cl, simstats0c, zsmall, xsmall)
+			if (chunked)
+			{
+				if (chunkPos == 0L || chunkPos >= length(chunkBuffer[[1]]))
+				{
+					nbatches <- min(chunkSize, sum(nits >= nit))
+					chunkBuffer <- clusterCall(z$cl, simstats0cChunk,
+						zsmall, xsmall, nbatches)
+					chunkPos <- 0L
+				}
+				chunkPos <- chunkPos + 1L
+				zz <- lapply(chunkBuffer, `[[`, chunkPos)
+			}
+			else
+			{
+				zz <- clusterCall(z$cl, simstats0c, zsmall, xsmall)
+			}
 			z$n <- z$n + z$int
 			if (phase == 1)
 			{

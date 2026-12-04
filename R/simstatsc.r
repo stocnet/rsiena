@@ -167,6 +167,17 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 		 actorStatistics = actorStatistics, changeContributions = changeContributions)
 }
 
+##@simstats0cChunk siena07 Several forward simulations in one call
+## Used on cluster workers in phase 3: one clusterCall returns nsims
+## simulations instead of one, removing a master-worker round trip (and the
+## serialization of z and x) per simulation. Each worker draws from its own
+## random number stream in the same order as with nsims separate calls, so
+## the results are identical.
+simstats0cChunk <- function(z, x, nsims)
+{
+	lapply(seq_len(nsims), function(i) simstats0c(z, x))
+}
+
 ##@clearData siena07 Finalizer to clear Data object in C++
 clearData <- function(pData)
 {

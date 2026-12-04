@@ -5,6 +5,7 @@
 ^pkgdown$
 ^\.github$
 ^\.git$
+^dev$
 ^checkEffects.R$
 ^checkTheEffects.R$
 ^checkEffects*.out$
