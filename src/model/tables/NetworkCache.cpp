@@ -9,6 +9,7 @@
  * NetworkCache.
  *****************************************************************************/
 
+#include <algorithm>
 #include "NetworkCache.h"
 #include "network/Network.h"
 #include "network/OneModeNetwork.h"
@@ -121,10 +122,11 @@ void NetworkCache::initialize(int ego)
 {
 	// Out-tie indicators
 
-	for (int i = 0; i < this->lpNetwork->m(); i++)
-	{
-		this->loutTieValues[i] = 0;
-	}
+	// std::fill with hoisted bounds (m() and n() are out-of-line calls,
+	// which prevented the compiler from turning these loops into memset)
+	const int nSenders = this->lpNetwork->n();
+	const int nReceivers = this->lpNetwork->m();
+	std::fill(this->loutTieValues, this->loutTieValues + nReceivers, 0);
 
 	if (ego >= 0 && ego < this->lpNetwork->n())
 	{
@@ -140,10 +142,7 @@ void NetworkCache::initialize(int ego)
 
 	if (this->loneModeNetwork)
 	{
-		for (int i = 0; i < this->lpNetwork->n(); i++)
-		{
-			this->linTieValues[i] = 0;
-		}
+		std::fill(this->linTieValues, this->linTieValues + nSenders, 0);
 
 		if (ego >= 0 && ego < this->lpNetwork->n())
 		{

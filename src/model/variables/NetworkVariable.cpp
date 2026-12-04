@@ -1577,11 +1577,26 @@ void NetworkVariable::accumulateScores(int alter) const
 	else if (sumPermitted >= 2)
 		// if sumPermitted == 1, no contribution to scores
 	{
-		for (unsigned i = 0;
-			i < this->pEvaluationFunction()->rEffects().size();
-			i++)
+		// Restructured (j-outer, effect-inner): the contribution rows
+		// [j][.] are read sequentially, once per alter, instead of once per
+		// effect with a stride. For every effect the subtractions happen in
+		// the same order of j as before, so the scores are identical.
+		const vector<Effect *> & rEvaluationEffects =
+			this->pEvaluationFunction()->rEffects();
+		const vector<Effect *> & rEndowmentEffects =
+			this->pEndowmentFunction()->rEffects();
+		const vector<Effect *> & rCreationEffects =
+			this->pCreationFunction()->rEffects();
+		int evaluationEffectCount = rEvaluationEffects.size();
+		int endowmentEffectCount = rEndowmentEffects.size();
+		int creationEffectCount = rCreationEffects.size();
+
+		vector<double> evaluationScores(evaluationEffectCount);
+		vector<double> endowmentScores(endowmentEffectCount, 0.0);
+		vector<double> creationScores(creationEffectCount, 0.0);
+
+		for (int i = 0; i < evaluationEffectCount; i++)
 		{
-			Effect * pEffect = this->pEvaluationFunction()->rEffects()[i];
 			double score = this->levaluationEffectContribution[alter][i];
 			if (R_IsNaN(score))
 			{
@@ -1589,142 +1604,98 @@ void NetworkVariable::accumulateScores(int alter) const
 					i, this->lego, alter, m);
 				Rf_error("nan score 41");
 			}
-			if (curSetting) {
-				permIter->reset();
-			}
-			// subtract sum over all permitted
-			int j = 0;
-			for (int alteri = 0; alteri < m; alteri++)
+			evaluationScores[i] = score;
+		}
+		if (this->lpNetworkCache->outTieExists(alter))
+		{
+			for (int i = 0; i < endowmentEffectCount; i++)
 			{
-				j = alteri;
-				if (permIter)
+				endowmentScores[i] += this->lendowmentEffectContribution[alter][i];
+			}
+		}
+		else
+		{
+			for (int i = 0; i < creationEffectCount; i++)
+			{
+				creationScores[i] += this->lcreationEffectContribution[alter][i];
+			}
+		}
+
+		if (curSetting) {
+			permIter->reset();
+		}
+
+		// subtract the expectation (sum over all permitted alters)
+		int j = 0;
+		for (int alteri = 0; alteri < m; alteri++)
+		{
+			j = alteri;
+			if (permIter)
+			{
+				if (!permIter->valid())
 				{
-					if (!permIter->valid())
-					{
-						Rf_error("iterator not valid");
-					}
-					j = permIter->actor();
-					permIter->next();
+					Rf_error("iterator not valid");
 				}
-				if (this->lpermitted[j])
+				j = permIter->actor();
+				permIter->next();
+			}
+			if (!this->lpermitted[j])
+			{
+				continue;
+			}
+			double pj = this->lprobabilities[j];
+			const double * evalRow = this->levaluationEffectContribution[j];
+			for (int i = 0; i < evaluationEffectCount; i++)
+			{
+				evaluationScores[i] -= evalRow[i] * pj;
+			}
+			if (this->lpNetworkCache->outTieExists(j))
+			{
+				const double * endowRow = this->lendowmentEffectContribution[j];
+				for (int i = 0; i < endowmentEffectCount; i++)
 				{
-					score -=
-						this->levaluationEffectContribution[j][i] *
-						this->lprobabilities[j];
-				}
-				if (R_IsNaN(score))
-				{
-					Rprintf("R_IsNaN error: i = %d ego = %d alter = %d j = %d m = %d\n",
-							i, this->lego, alter, j, m);
-					//						Rprintf("lpermitted: \n");
-					//						for (int hh = 0; hh < m; hh++)
-					//						{
-					//							if (this->lpermitted[hh])
-					//							{
-					//								Rprintf("%d 1", hh);
-					//							}
-					//							else
-					//							{
-					//								Rprintf("%d 0", hh);
-					//							}
-					//							Rprintf("\n");
-					//						}
-					Rprintf("R_IsNaN error: this->levaluationEffectContribution[j][i] = %f\n",
-							this->levaluationEffectContribution[j][i]);
-					Rprintf("R_IsNaN Rf_error: this->lprobabilities[j] = %f\n",
-							this->lprobabilities[j]);
-					Rf_error("nan score 1");
+					endowmentScores[i] -= endowRow[i] * pj;
 				}
 			}
-			if (R_IsNaN(this->pSimulation()->score(pEffect->pEffectInfo())))
+			else
+			{
+				const double * creatRow = this->lcreationEffectContribution[j];
+				for (int i = 0; i < creationEffectCount; i++)
+				{
+					creationScores[i] -= creatRow[i] * pj;
+				}
+			}
+		}
+
+		for (int i = 0; i < evaluationEffectCount; i++)
+		{
+			if (R_IsNaN(evaluationScores[i]))
 			{
 				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
 					i, this->lego, alter, m);
-					Rf_error("nan score 0");
+				Rf_error("nan score 1");
 			}
-			this->pSimulation()->score(pEffect->pEffectInfo(),
-				this->pSimulation()->score(pEffect->pEffectInfo()) + score);
+			const EffectInfo * pInfo = rEvaluationEffects[i]->pEffectInfo();
+			double current = this->pSimulation()->score(pInfo);
+			if (R_IsNaN(current))
+			{
+				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
+					i, this->lego, alter, m);
+				Rf_error("nan score 0");
+			}
+			this->pSimulation()->score(pInfo, current + evaluationScores[i]);
 		}
-
-		for (unsigned i = 0;
-			i < this->pEndowmentFunction()->rEffects().size();
-			i++)
+		for (int i = 0; i < endowmentEffectCount; i++)
 		{
-			Effect * pEffect = this->pEndowmentFunction()->rEffects()[i];
-
-			double score = 0;
-			if (this->lpNetworkCache->outTieExists(alter))
-			{
-				score += this->lendowmentEffectContribution[alter][i];
-			}
-
-			if (curSetting) {
-				permIter->reset();
-			}
-
-			// subtract sum over all permitted
-			int j = 0;
-			for (int alteri = 0; alteri < m; alteri++)
-			{
-				j = alteri;
-				if (permIter)
-				{
-					if (!permIter->valid())
-					{
-						Rf_error("iterator not valid");
-					}
-					j = permIter->actor();
-					permIter->next();
-				}
-				if (this->lpNetworkCache->outTieExists(j) && this->lpermitted[j])
-				{
-					score -= this->lendowmentEffectContribution[j][i]
-						* this->lprobabilities[j];
-				}
-			}
-
-			this->pSimulation()->score(pEffect->pEffectInfo(),
-				this->pSimulation()->score(pEffect->pEffectInfo()) + score);
+			const EffectInfo * pInfo = rEndowmentEffects[i]->pEffectInfo();
+			this->pSimulation()->score(pInfo,
+				this->pSimulation()->score(pInfo) + endowmentScores[i]);
 		}
-
-
-		for (unsigned i = 0; i < this->pCreationFunction()->rEffects().size(); i++)
+		for (int i = 0; i < creationEffectCount; i++)
 		{
-			Effect * pEffect = this->pCreationFunction()->rEffects()[i];
-			double score = 0;
-
-			if (!this->lpNetworkCache->outTieExists(alter))
-			{
-				score += this->lcreationEffectContribution[alter][i];
-			}
-
-			if (curSetting) {
-				permIter->reset();
-			}
-
-			// subtract sum over all permitted
-			int j = 0;
-			for (int alteri = 0; alteri < m; alteri++)
-			{
-				j = alteri;
-				if (permIter)
-				{
-					if (!permIter->valid())
-					{
-						Rf_error("iterator not valid");
-					}
-					j = permIter->actor();
-					permIter->next();
-				}
-				if (!this->lpNetworkCache->outTieExists(j) && this->lpermitted[j])
-				{
-					score -=
-						this->lcreationEffectContribution[j][i] *
-						this->lprobabilities[j];
-				}
-			}
-			this->pSimulation()->score(pEffect->pEffectInfo(),
-				this->pSimulation()->score(pEffect->pEffectInfo()) + score);
+			const EffectInfo * pInfo = rCreationEffects[i]->pEffectInfo();
+			this->pSimulation()->score(pInfo,
+				this->pSimulation()->score(pInfo) + creationScores[i]);
 		}
 	}
 	if (permIter != 0)

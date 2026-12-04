@@ -190,23 +190,17 @@ Network::~Network() {
 /**
  * Returns the number of actors acting as tie senders in this network.
  */
-int Network::n() const {
-	return this->ln;
-}
+// Network::n() is now inline in Network.h
 
 /**
  * Returns the number of actors acting as tie receivers in this network.
  */
-int Network::m() const {
-	return this->lm;
-}
+// Network::m() is now inline in Network.h
 
 /**
  * Returns the total number of ties of this network
  */
-int Network::tieCount() const {
-	return this->ltieCount;
-}
+// Network::tieCount() is now inline in Network.h
 
 // ----------------------------------------------------------------------------
 // Section: Basic structural operations

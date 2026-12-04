@@ -42,6 +42,7 @@ baseline library: identical.
 | 4 (profiler, hot-path loop invariants) | all 10 runs IDENTICAL |
 | 5 (batched effect contributions) | all 10 runs IDENTICAL |
 | 6 (fast exp, fused logits, network copy) | 9 IDENTICAL, ex4 CLOSE (max diff 7e-12) |
+| 7 (behaviour memo, scores, fused statistics) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
 
 ---
 
@@ -516,3 +517,88 @@ Profile x7 after 6.1 (profiled build, so slower): probability calls
 24.1 s, of which contributions 9.1 s; `setStateBefore` 5.4 s;
 `Cache::initialize` 2.3 s; `permissibleChanges` 1.5 s;
 `Epoch::calculateRates` 1.4 s.
+---
+
+## Step 7 — large-network hot spots (all bit-identical)
+
+New benchmark `dev/verify/bench_large.R`: synthetic network with n = 300
+(clustered, 3 waves), a behaviour variable (5 levels) and a covariate. It
+has 14 network effects (`transTrip`, `transRecTrip`, `cycle3`, `inPop`,
+`outAct`, `gwespFF`, and `egoX`/`altX`/`simX` for x and beh) and the
+behaviour effects `avSim` and `totAlt`. MoM, nsub = 1, n3 = 200.
+The s50 examples hid these costs because there the alter loops are short.
+
+Profile before step 7 (n3 = 100, profiled build): `forwardModel` 32.8 s,
+of which `StatisticCalculator::calculateStatistics` **13.0 s** (12 ms per
+call) and `Beh::calculateProbabilities` **7.2 s** (35 µs per call).
+
+Verified: `dev_step7.rds`, 9 runs IDENTICAL and ex4 CLOSE (as in step 6).
+`bench_large` baseline vs step 7: max |Δtheta| = 3e-15,
+max |Δse| = 6e-13.
+
+### 7.1 `NetworkDependentBehaviorEffect`: lazy, memoised alter statistics
+**Files:** `src/model/effects/NetworkDependentBehaviorEffect.h/.cpp`
+(`resetMemo` line 211, `preprocessEgo` 305, `computeOutRow` 353,
+`computeInRow` 400; accessors above them).
+**Problem.** `preprocessEgo(ego)` recomputed `totalAlterValue`,
+`totalInAlterValue` and the six `numberAlter*` counts **for all n actors**
+on every call, although they do not depend on the ego. That is O(n + ties)
+per ministep for every network-dependent behaviour effect (avAlt, avSim,
+totAlt, totSim, ...). In the statistics it is O(n·(n + ties)), because
+`evaluationStatistic` calls `preprocessEgo` for every ego.
+**Fix.** `preprocessEgo` compares the state with a snapshot: network
+pointer, its `modificationCount`, and a copy of the n behaviour values.
+Only if something changed does a new epoch start. Each accessor computes
+row i on first use in an epoch (`computeOutRow` / `computeInRow` contain
+the old loop bodies unchanged). Rows are only computed for the actors
+actually requested: usually only the ego, and for the distance-2 effects
+its alters. All callers call `preprocessEgo` before using the accessors
+(BehaviorVariable: preprocessEgo, then contributions; BehaviorEffect
+statistics: preprocessEgo per ego).
+**Effect.** `Beh::calculateProbabilities` 35 µs → **0.66 µs**.
+`calculateBehaviorStatistics` 9.75 ms → **0.13 ms** per call.
+**Pre-existing bug flagged, not changed:** in the "equal" branch the alter
+in-degree is added to `lnumberAlterHigherPop`, and `lnumberAlterEqualPop`
+is never incremented. `SimilarityEffect` uses these counts for its
+popularity-weighted variants. Fixing it would change results for those
+effects, so this needs a decision.
+
+### 7.2 `NetworkVariable::accumulateScores` (from line 1580)
+The loops for the expected score, Σ_j p_j c[j][i], ran effect-outer and
+alter-inner. That reads the contribution rows `[j][i]` with a stride, once
+per effect, and does two `std::map` lookups for the score per effect. Now
+there is one pass over the alters j, and each row is read sequentially
+into per-effect accumulators. For each effect the subtractions happen in
+the same order of j, so the scores are identical. The NaN checks are done
+once at the end (NaN propagates, so the outcome is the same; the error
+text no longer names j).
+
+### 7.3 `NetworkEffect::evaluationStatistics` (NetworkEffect.cpp line 219) and `StatisticCalculator` (line 616)
+Network evaluation statistics were computed effect by effect, and each
+effect re-initialised the shared `Cache` for every ego: n × effects cache
+initialisations, each recomputing the egocentric tables. The new static
+helper runs ego-outer, effect-inner: one `Cache::initialize` per ego, and
+the configuration tables are shared between effects. Hooks and the sums
+per effect are unchanged: `initializeStatisticCalculation`, then per ego
+`preprocessEgo`, `onNextEgo`, `egoStatistic`, then `cleanup`. It falls
+back to the per-effect path if the effects do not share network and cache.
+It is used when `countStaticChangeContributions` is off (normal
+estimation); the sienaRI path is unchanged. No network effect overrides
+`statistic()`/`evaluationStatistic()` (checked with grep). Any effect that
+does so in future must not go through this helper.
+
+### 7.4 Small items
+* `NetworkCache::initialize`: the clearing loops called the out-of-line
+  `Network::m()`/`n()` per iteration. Bounds are now hoisted and the loops
+  use `std::fill` (memset).
+* `Network::n()`, `m()`, `tieCount()` are now inline in `Network.h`.
+
+### Measured effect (normal build; the machine was also running another
+parallel R job, so absolute times vary)
+
+| run | baseline | step 6 | step 7 |
+|---|---|---|---|
+| bench_large (n=300, n3=200) | 48.36 s | — | **10.39 s** (4.7×) |
+| x6_s50_beh | 8.36 s | 4.98 s | 3.64 s |
+| x7_s50_ML | 66.25 s | 29.47 s | 27.25 s |
+| x10_symmetric_B | 0.82 s | 0.75 s | 0.56 s |
