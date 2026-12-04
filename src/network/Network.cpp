@@ -85,36 +85,51 @@ Network::Network(const Network & rNetwork) {
 Network & Network::operator=(const Network & rNetwork) {
 	if (this != &rNetwork) {
 		fireNetworkDisposeEvent();
-		// Empty the current network structure.
 
-		for (int i = 0; i < this->ln; i++) {
-			this->lpOutTies[i].clear();
-		}
+		if (this->ln == rNetwork.ln && this->lm == rNetwork.lm) {
+			// Same dimensions (the usual case: ML resets the network to the
+			// observation for every Metropolis-Hastings step). Assign the
+			// maps in place; std::map assignment reuses the existing tree
+			// nodes, so this avoids reallocating the arrays and most of the
+			// node allocations. The result is the same as below.
+			for (int i = 0; i < this->ln; i++) {
+				this->lpOutTies[i] = rNetwork.lpOutTies[i];
+			}
+			for (int i = 0; i < this->lm; i++) {
+				this->lpInTies[i] = rNetwork.lpInTies[i];
+			}
+		} else {
+			// Empty the current network structure.
 
-		for (int i = 0; i < this->lm; i++) {
-			this->lpInTies[i].clear();
-		}
+			for (int i = 0; i < this->ln; i++) {
+				this->lpOutTies[i].clear();
+			}
 
-		// Store the new size of actor sets
+			for (int i = 0; i < this->lm; i++) {
+				this->lpInTies[i].clear();
+			}
 
-		this->ln = rNetwork.ln;
-		this->lm = rNetwork.lm;
+			// Store the new size of actor sets
 
-		// Reallocate the data structures
+			this->ln = rNetwork.ln;
+			this->lm = rNetwork.lm;
 
-		this->deleteArrays();
-		this->allocateArrays();
+			// Reallocate the data structures
 
-		// Copy everything from rNetwork
+			this->deleteArrays();
+			this->allocateArrays();
 
-		for (int i = 0; i < this->ln; i++) {
-			this->lpOutTies[i].insert(rNetwork.lpOutTies[i].begin(),
-					rNetwork.lpOutTies[i].end());
-		}
+			// Copy everything from rNetwork
 
-		for (int i = 0; i < this->lm; i++) {
-			this->lpInTies[i].insert(rNetwork.lpInTies[i].begin(),
-					rNetwork.lpInTies[i].end());
+			for (int i = 0; i < this->ln; i++) {
+				this->lpOutTies[i].insert(rNetwork.lpOutTies[i].begin(),
+						rNetwork.lpOutTies[i].end());
+			}
+
+			for (int i = 0; i < this->lm; i++) {
+				this->lpInTies[i].insert(rNetwork.lpInTies[i].begin(),
+						rNetwork.lpInTies[i].end());
+			}
 		}
 
 		this->ltieCount = rNetwork.ltieCount;

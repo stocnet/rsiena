@@ -66,16 +66,21 @@ OneModeNetwork::OneModeNetwork(const OneModeNetwork & rNetwork) :
  */
 OneModeNetwork & OneModeNetwork::operator=(const OneModeNetwork & rNetwork) {
 	if (this != &rNetwork) {
+		int oldN = this->n();
+
 		// Let the base class do its part
 		Network::operator=(rNetwork);
 
 		// Now copy our own fields
 		this->lloopsPermitted = rNetwork.lloopsPermitted;
 
-		// Reallocate the reciprocal degree counters
+		// Reallocate the reciprocal degree counters (only if the size
+		// changed)
 
-		delete[] this->lpReciprocalDegree;
-		this->lpReciprocalDegree = new int[this->n()];
+		if (oldN != this->n() || !this->lpReciprocalDegree) {
+			delete[] this->lpReciprocalDegree;
+			this->lpReciprocalDegree = new int[this->n()];
+		}
 
 		// Copy the reciprocal degree counters
 

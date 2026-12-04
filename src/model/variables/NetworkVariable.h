@@ -151,6 +151,10 @@ private:
 	std::vector<int> lendowmentAlters;
 	std::vector<int> lcreationAlters;
 	std::vector<double> lcontributionBuffer;
+	// Per alter: sum of parameter * contribution over the effects, built
+	// in calculateTieFlipContributions (same per-alter summation order as
+	// the old loop in calculateTieFlipProbabilities, which now reads it).
+	std::vector<double> ltieFlipLogits;
 
 	// The cache object for repeated access of various structural properties
 	// of this network during the simulation.

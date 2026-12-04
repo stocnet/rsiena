@@ -16,6 +16,7 @@
 #include <R_ext/Arith.h>
 #include <R_ext/Error.h>
 #include "utils/Profiler.h"
+#include "utils/FastMath.h"
 #include "data/ActorSet.h"
 #include "utils/Random.h"
 #include <Rinternals.h>
@@ -485,13 +486,13 @@ void BehaviorVariable::calculateProbabilities(int actor)
 		// turn objective function values into probabilities
 	if (this->ldownPossible)
 	{
-		this->lprobabilities[0] = exp(this->lprobabilities[0] - maxValue);
+		this->lprobabilities[0] = fastExp(this->lprobabilities[0] - maxValue);
 	}
 	if (this->lupPossible)
 	{
-		this->lprobabilities[2] = exp(this->lprobabilities[2] - maxValue);
+		this->lprobabilities[2] = fastExp(this->lprobabilities[2] - maxValue);
 	}
-	this->lprobabilities[1]  = exp(-maxValue);
+	this->lprobabilities[1]  = fastExp(-maxValue);
 
 	double sum = 0;
 	if ((this->behaviorModelTypeABSORB()) && (ismin || ismax))

@@ -414,6 +414,7 @@ void MLSimulation::recordOutcome(const MiniStep & miniStep, bool accept,
  */
 void MLSimulation::setStateBefore(MiniStep * pMiniStep)
 {
+	SIENA_PROFILE_SCOPE("ML::setStateBefore");
 	this->resetVariables();
 	this->executeMiniSteps(this->pChain()->pFirst()->pNext(), pMiniStep);
 }
@@ -442,6 +443,7 @@ void MLSimulation::executeMiniSteps(MiniStep * pFirstMiniStep,
  */
 void MLSimulation::resetVariables()
 {
+	SIENA_PROFILE_SCOPE("ML::resetVariables");
 	// Initialize each dependent variable
 
 	for (unsigned i = 0; i < this->rVariables().size(); i++)
@@ -508,6 +510,7 @@ void MLSimulation::resetVariables()
  */
 bool MLSimulation::insertDiagonalMiniStep()
 {
+	SIENA_PROFILE_SCOPE("ML::insertDiagonal");
 	bool accept = false;
 	MiniStep * pMiniStep = this->pChain()->randomMiniStep();
 	this->setStateBefore(pMiniStep);
@@ -611,6 +614,7 @@ bool MLSimulation::insertDiagonalMiniStep()
  */
 bool MLSimulation::cancelDiagonalMiniStep()
 {
+	SIENA_PROFILE_SCOPE("ML::cancelDiagonal");
 	bool accept = false;
 
 	if (this->pChain()->diagonalMinistepCount() == 0)
@@ -667,6 +671,7 @@ bool MLSimulation::cancelDiagonalMiniStep()
  */
 bool MLSimulation::move()
 {
+	SIENA_PROFILE_SCOPE("ML::move");
 	//// not implemented for non simple rates
 	if (!this->simpleRates())
 	{
@@ -1110,6 +1115,7 @@ bool MLSimulation::move()
  */
 bool MLSimulation::permute(int c0)
 {
+	SIENA_PROFILE_SCOPE("ML::permute");
 	if (this->pChain()->ministepCount() <= 2)
 	{
 		return false;
@@ -1257,6 +1263,7 @@ bool MLSimulation::permute(int c0)
  */
 bool MLSimulation::insertPermute(int c0)
 {
+	SIENA_PROFILE_SCOPE("ML::insertPermute");
     if (this->pChain()->ministepCount() <= 1)
 	{
 		return false;
@@ -1719,6 +1726,7 @@ bool MLSimulation::insertPermute(int c0)
  */
 bool MLSimulation::deletePermute(int c0)
 {
+	SIENA_PROFILE_SCOPE("ML::deletePermute");
 	bool missdat = FALSE;
     missdat = (nextDouble() <
 		this->lmissingNetworkProbability +
