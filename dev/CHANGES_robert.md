@@ -53,6 +53,7 @@ baseline library: identical.
 | 15 (incremental ML `setStateBefore`, contiguous tie-flip logits; new reference runs with n3 = 1000) | all 10 runs IDENTICAL to step 14 (new settings); `ml_check.R` (3 ML models) IDENTICAL; `effects_identity.R` IDENTICAL; bench_large IDENTICAL |
 | 16 (**threads on by default**: other random numbers) | with `options(RSiena.threads = 1)`: all 10 runs IDENTICAL to step 14; default: within Monte Carlo error (see 16.4) |
 | 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
+| 18 (ML: chains = `nbrNodes`, all ML iterations threaded by period; single-alter ML probability; fewer network copies in the statistics) | with `RSiena.threads = 1`: all 10 runs, `ml_check.R`, `effects_identity.R` and the new `missing_check.R` IDENTICAL to step 17; default ML: theta and se within Monte Carlo error (see 18.4) |
 
 ---
 
@@ -1736,6 +1737,9 @@ output still matches. The same lines were added to the `.Rout.save` echo.
 
 ## Step 17 — ML phase 3: several independent chains, run in threads
 
+(Step 18 replaced the fixed K = 8 by `nbrNodes`, and removed the option
+`RSiena.mlChains`.)
+
 ### 17.1 The idea
 In ML estimation, phase 3 estimates the covariance matrix: in every iteration,
 each period's Markov chain (the sequence of ministeps between the
@@ -1851,3 +1855,103 @@ already in equilibrium for theta; they diverge after the first MH run.
 - Two groups (ML, `sienaGroupCreate`): runs; theta identical (it comes from
   phase 2); 28 s → 19 s.
 - run_examples: see 16.4 (x5 and x7 are ML).
+---
+
+## Step 18 — ML chains from `nbrNodes`; ML probability of one alter; fewer copies in the statistics
+
+### 18.1 ML: number of phase 3 chains = `nbrNodes` (user's decision; results change within Monte Carlo error)
+Step 17 fixed the number of phase 3 chains at 8 (`RSiena.mlChains`). At the
+user's request it is now `nbrNodes`. That option is removed.
+- **`R/robmon.r:91-104`, `sienaMLNodesAsThreads` (`:466`):** for maximum
+  likelihood with `nbrNodes >= 2` (and `useCluster`, which `siena()` sets
+  itself), no PSOCK processes are started:
+  - `z$mlChains = nbrNodes` and `z$int2 = 1`. Before, the processes each took
+    whole periods (`z$int2 = nbrNodes`, `clusterApply` by period in
+    `maxlikec`), which needed `nbrNodes < number of periods`.
+  - Not with `RSiena.threads = 1`, `RSiena.nodeThreads = FALSE`,
+    `returnChains`, `phase2imp` or the chain store: then the PSOCK cluster
+    by period is used as before (checked: runs with `nbrNodes = 2`,
+    `RSiena.threads = 1`).
+  - Otherwise `z$mlChains = 1`.
+- **`R/maxlikec.r:21` (`maxlikec`), `mlThreadable` (`:176`):** every ML
+  iteration of phases 1–3 (one `maxlikec` call) now goes through
+  `mlChainsThreaded` with one iteration and one chain per period:
+  - the periods run in parallel threads, replacing the per-period PSOCK
+    parallelism above;
+  - each period continues its single stored chain, exactly as `mlPeriod` does;
+  - only the random numbers differ (thread streams). **This changes ML theta
+    within Monte Carlo error**: phases 1 and 2 now also use the thread
+    streams.
+  - Not used with `RSiena.threads = 1`, a cluster, `byGroup`, likelihoods,
+    chains or the chain store (Bayes, lrt, importance sampling, multi-group
+    likelihoods): those keep `mlPeriod`.
+- **`R/phase3.r:675-680`:** phase 3 uses `z$mlChains` chains. Batches are
+  `max(32, 4 * chains)` iterations (`x$mlBatchSize` overrides this). With one
+  chain, phase 3 is one chain as before, with the periods in parallel.
+- `man/siena.Rd` (Details, "Threads") was updated.
+
+### 18.2 ML probability of a ministep: normalize only the alter needed (item 3; bit-identical)
+`NetworkVariable::calculateTieFlipProbabilities(int onlyAlter = -1)`
+(`NetworkVariable.cpp:1189`, `.h`). In the ML Metropolis–Hastings steps
+`NetworkVariable::probability` (`:2500`) needs neither scores nor derivatives,
+and uses only the probability of the ministep's alter. It now passes that
+alter. After the total is known, only that entry is normalized (`:1535`), with
+the same `* reciprocalTotal` as the loop over all m alters, which is skipped.
+Not for settings models (`permIter`), nor when scores or derivatives are
+needed, since `accumulateScores` / `accumulateDerivatives` read all entries.
+`randomMiniStep` and the forward simulation still normalize all entries.
+
+Also (`:1588`): the `Rprintf` diagnostics before the "total probability
+non-positive" exception are now part of the exception message, because this
+code also runs on worker threads, where R's API must not be called. The
+iterator is now deleted before the throw (it leaked).
+
+Gain: about 1.5% of ML time (ml_check `net`, serial: 29.0 s → 28.6 s).
+
+### 18.3 Statistics after a simulated period: fewer network copies (item 5; bit-identical)
+After every simulated period `StatisticCalculator` built new networks from
+the data:
+- **`calculateStatisticsInitNetwork` (`StatisticCalculator.cpp:325-337`):** it
+  cloned the current network, then subtracted the missing ties of both ends
+  of the period and overwrote the structural values of both ends. When those
+  four networks have no ties (the usual case), the clone equals the current
+  network. Now the current network itself is used. The clean-up at the end
+  of `calculateStatistics` (`:464-470`) deletes the network only if it is not
+  the current one.
+- **`calculateNetworkRateStatistics` (`:1198-1218`):** it cloned the observed
+  start network, overwrote structural values, and built the symmetric
+  difference network, all to obtain the basic rate distance. When there are
+  no structural values, no settings, no other rate effects and no
+  `parallelRun`, only the count is needed. The new `symmetricDifferenceCount`
+  (`NetworkUtils.cpp:48`, `.h`) counts it with the same merge as
+  `symmetricDifference`, without building any network.
+
+Nothing is cached, so nothing is shared between threads. Gain: about 2% for
+n = 300 (bench_large, serial: 9.75 s → 9.57 s, mean of 2 runs).
+
+### 18.4 Verification
+- **Serial (`RSiena.threads = 1`), against Step 17 / Step 14:**
+  - run_examples: all 10 runs IDENTICAL to `dev_step14_v2.rds`;
+  - `ml_check.R`: net, missing, netbeh IDENTICAL;
+  - `effects_identity.R`: 5 groups IDENTICAL;
+  - new `dev/verify/missing_check.R`, old build vs new: IDENTICAL. Model A
+    has missing ties, structural ones and zeros, and a covariate rate effect;
+    model B has missing ties only. These cover the old paths of 18.3, and
+    `effects_identity`/run_examples cover the new ones.
+- **ML with `nbrNodes = 4`:** 2 and 4 threads IDENTICAL.
+- **ML default vs serial** (s50, 3 waves, transTrip + inPop, nsub = 3,
+  n3 = 1000, seeds 11–13; 10 runs at the same time, so the times are only
+  relative):
+
+| | rate 1 | rate 2 | density | recip | transTrip | inPop | time |
+|---|---|---|---|---|---|---|---|
+| serial | 6.01–6.35 | 5.10–5.36 | −2.42 – −2.35 | 2.17–2.28 | 0.73–0.76 | −0.105 – −0.081 | 195 s |
+| default (`nbrNodes = 1`) | 6.31–6.55 | 5.00–5.41 | −2.35 – −2.33 | 2.19–2.32 | 0.72–0.74 | −0.109 – −0.096 | 141 s |
+| `nbrNodes = 4` | same theta as default (phases 1–2 are the same) | | | | | | 111 s |
+
+  The theta ranges overlap (se of the rates 0.6–0.9, of the others
+  0.06–0.2). The standard errors agree as in 17.4. The rate se is noisy in
+  every variant; one `nbrNodes = 4` run gave NA for the first rate's se (its
+  information estimate was not positive), as serial runs also do at times.
+  Lag-1 autocorrelation of the phase 3 scores: 0.4–0.5 with one chain,
+  0.04–0.08 with 4 chains.

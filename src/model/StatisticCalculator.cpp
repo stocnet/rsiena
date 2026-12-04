@@ -322,9 +322,22 @@ void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData
 	const Network * pPredictor = pNetworkData->pNetworkLessMissing(this->lperiod);
 	this->lpPredictorState->pNetwork(pNetworkData->name(), pPredictor);
 
+	// Without missing ties and structural values at either end of the period
+	// the steps below change nothing: use the current network itself (not
+	// owned; see the clean-up in calculateStatistics).
+	const Network * pCurrent = this->lpState->pNetwork(pNetworkData->name());
+	if (pNetworkData->pMissingTieNetwork(this->lperiod)->tieCount() == 0 &&
+		pNetworkData->pMissingTieNetwork(this->lperiod + 1)->tieCount() == 0 &&
+		pNetworkData->pStructuralTieNetwork(this->lperiod)->tieCount() == 0 &&
+		pNetworkData->pStructuralTieNetwork(this->lperiod + 1)->tieCount() == 0)
+	{
+		this->lpStateLessMissingsEtc->pNetwork(pNetworkData->name(), pCurrent);
+		return;
+	}
+
 	// Duplicate the current network and remove those ties that are missing at
 	// either end of the period.
-			Network * pNetwork = this->lpState->pNetwork(pNetworkData->name())->clone();
+			Network * pNetwork = pCurrent->clone();
 
 			subtractNetwork(pNetwork, pNetworkData->pMissingTieNetwork(this->lperiod));
 			subtractNetwork(pNetwork, pNetworkData->pMissingTieNetwork(this->lperiod + 1));
@@ -448,7 +461,12 @@ void StatisticCalculator::calculateStatistics()
 		if (pNetworkData)
 		{
 			const Network * pNetwork = this->lpStateLessMissingsEtc->pNetwork(name);
-			delete pNetwork;
+			// not a copy if calculateStatisticsInitNetwork used the current
+			// network itself
+			if (pNetwork != this->lpState->pNetwork(name))
+			{
+				delete pNetwork;
+			}
 		}
 	}
 }
@@ -1176,6 +1194,29 @@ void StatisticCalculator::calculateNetworkRateStatistics(
 	const Network * pConstNetwork =	this->lpStateLessMissingsEtc->
 			pNetwork(pNetworkData->name());
 	Network * pDifference = 0;
+
+	// Usual case (not parallelRun, no structural values at either end, no
+	// settings, no rate effects other than the basic rate): only the number
+	// of ties in which the current network differs from the start of the
+	// period is needed. Count it without building the start and difference
+	// networks (the start network is then pNetworkLessMissing itself).
+	const vector<EffectInfo *> & rRateEffects =
+		this->lpModel->rRateEffects(pNetworkData->name());
+	if (!this->lpModel->parallelRun() && rRateEffects.empty() &&
+		pNetworkData->rSettingNames().empty() &&
+		pNetworkData->pStructuralTieNetwork(this->lperiod)->tieCount() == 0 &&
+		pNetworkData->pStructuralTieNetwork(this->lperiod + 1)->tieCount() == 0)
+	{
+		if (!this->ldistances[pNetworkData])
+		{
+			this->ldistances[pNetworkData] =
+				new int[pNetworkData->observationCount() - 1];
+		}
+		this->ldistances[pNetworkData][this->lperiod] =
+			symmetricDifferenceCount(
+				pNetworkData->pNetworkLessMissing(this->lperiod), pConstNetwork);
+		return;
+	}
 
 	// if parallel running, do processing from scratch
 	if (this->lpModel->parallelRun())

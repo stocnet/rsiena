@@ -668,16 +668,15 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 	threadBuffer <- NULL
 	threadPos <- 0L
 	## Maximum likelihood phase 3 (default; not with RSiena.threads = 1):
-	## sienaMLChains() independent chains per period, run in threads by
-	## mlChainsThreaded in batches of mlBatch iterations; iteration b uses
-	## chain b %% chains (instead of one chain for all iterations).
+	## z$mlChains (= nbrNodes) independent chains per period, run in threads
+	## by mlChainsThreaded in batches of mlBatch iterations; iteration b uses
+	## chain b %% chains. With one chain (nbrNodes = 1) the iterations are
+	## those of one chain, as before, with the periods in parallel threads.
 	mlThreaded <- (phase == 3) && (int == 1) && isTRUE(x$maxlike) &&
-		sienaThreadedPath() && identical(x$FRANname, "maxlikec") &&
-		is.null(z$cl) && !z$thetaFromFile && !isTRUE(x$lrt) &&
-		!isTRUE(zsmall$returnChains) &&
-		!isTRUE(as.logical(zsmall$addChainToStore))
-	mlChains <- sienaMLChains()
-	mlBatch <- if (is.null(x$mlBatchSize)) 4L * mlChains else
+		identical(x$FRANname, "maxlikec") && !z$thetaFromFile &&
+		!isTRUE(x$lrt) && mlThreadable(zsmall)
+	mlChains <- if (is.null(z$mlChains)) 1L else as.integer(z$mlChains)
+	mlBatch <- if (is.null(x$mlBatchSize)) max(32L, 4L * mlChains) else
 		max(1L, as.integer(x$mlBatchSize))
 	mlStarted <- FALSE
 	for (nit in nits)

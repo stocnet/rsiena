@@ -16,6 +16,12 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 					 returnLoglik=FALSE, onlyLoglik=FALSE)
 {
 # note: parameter x is not used. Just for consistency with other possibilities for FRAN.
+	## Default (threads): one iteration, the periods in parallel threads,
+	## each continuing its single stored chain (as mlPeriod does).
+	if (mlThreadable(z, byGroup, returnLoglik, onlyLoglik))
+	{
+		return(maxlikecThreaded(z, 1L, 1L, init = FALSE)[[1]])
+	}
     ## retrieve stored information
     f <- FRANstore()
     callGrid <- z$callGrid
@@ -164,16 +170,18 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 	}
 }
 
-##@sienaMLChains siena07 Number of chains per period for threaded ML phase 3
-## options(RSiena.mlChains = k); default 8. It is not the number of threads,
-## so that the results do not depend on the machine.
-sienaMLChains <- function()
+##@mlThreadable siena07 Can maxlikec use mlChainsThreaded?
+## Not with the serial simulation (RSiena.threads = 1), a cluster by period,
+## chains, likelihoods, the chain store (Bayes, lrt, phase2imp) or byGroup.
+mlThreadable <- function(z, byGroup=FALSE, returnLoglik=FALSE,
+	onlyLoglik=FALSE)
 {
-	k <- suppressWarnings(as.integer(getOption("RSiena.mlChains", 8L)))
-	if (length(k) != 1L || is.na(k) || k < 1L) 8L else k
+	sienaThreadedPath() && is.null(z$cl) && isTRUE(z$int2 == 1) &&
+		!isTRUE(byGroup) && !isTRUE(returnLoglik) && !isTRUE(onlyLoglik) &&
+		!isTRUE(z$returnChains) && !isTRUE(as.logical(z$addChainToStore))
 }
 
-##@maxlikecThreaded siena07 nsims phase 3 ML iterations in threads
+##@maxlikecThreaded siena07 nsims ML iterations in threads
 ## Iteration b of the call uses chain (b - 1) %% nchains + 1 of each period
 ## (see mlChainsThreaded); init: start the chains from the stored one.
 ## Returns a list of nsims results, each as maxlikec(z) returns it.
