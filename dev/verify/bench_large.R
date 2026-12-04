@@ -1,6 +1,6 @@
 ## Larger synthetic data set (n = 300) for profiling and timing; not part of
 ## the equality checks (run_examples.R).
-## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads]
+## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads] [nbrNodes] [n2start|none]
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
@@ -10,6 +10,8 @@ out <- if (length(args) >= 3) normalizePath(args[3], winslash = "/",
 library(RSiena, lib.loc = lib)
 threads <- if (length(args) >= 4) as.integer(args[4]) else 1L
 options(RSiena.threads = threads)
+nodes <- if (length(args) >= 5) as.integer(args[5]) else 1L
+n2start <- if (length(args) >= 6 && args[6] == "none") NULL else 60
 old <- setwd(tempdir()); on.exit(setwd(old))
 
 set.seed(20261204)
@@ -44,12 +46,14 @@ eff <- includeEffects(eff, transTrip, transRecTrip, cycle3, inPop, outAct, gwesp
 eff <- includeEffects(eff, egoX, altX, simX, interaction1 = "x")
 eff <- includeEffects(eff, egoX, altX, simX, interaction1 = "beh")
 eff <- includeEffects(eff, avSim, totAlt, name = "beh", interaction1 = "net")
-alg <- sienaAlgorithmCreate(nsub = 1, n2start = 60, n3 = n3, seed = 31415,
+alg <- sienaAlgorithmCreate(nsub = 1, n2start = n2start, n3 = n3, seed = 31415,
 	projname = NULL)
 t0 <- proc.time()[["elapsed"]]
-ans <- siena07(alg, data = dat, effects = eff, batch = TRUE, silent = TRUE)
+ans <- siena07(alg, data = dat, effects = eff, batch = TRUE, silent = TRUE,
+	nbrNodes = nodes, useCluster = nodes > 1)
 el <- proc.time()[["elapsed"]] - t0
-cat(sprintf("bench_large: threads %d elapsed %.2f s\n", threads, el))
+cat(sprintf("bench_large: threads %d nodes %d elapsed %.2f s tconv.max %.3f phase-2 iterations %d (x %d sims)\n",
+	threads, nodes, el, ans$tconv.max, ans$n - ans$phase1Its - ans$n3, nodes))
 print(round(cbind(theta = ans$theta, se = ans$se), 4))
 if (!is.null(out)) saveRDS(list(theta = ans$theta, se = ans$se,
 	elapsed = el), out)

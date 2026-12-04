@@ -31,7 +31,8 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
  * Runs several forward simulations in threads (see siena07models.cpp).
  */
 SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
-	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA);
+	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA,
+	SEXP RETURNDEPS);
 
 /**
  * Does some MH steps for a specified group and period.

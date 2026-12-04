@@ -152,7 +152,10 @@ siena <- function(data = NULL, effects = NULL,
 		}
 		if (clusterIter)
 		{
-			x$firstg <- control_algo$firstg * sqrt(nbrNodes)
+			sc <- nodeScaling(nbrNodes)
+			x$firstg <- control_algo$firstg * sc$gain
+			z$nodeIterDivisor <- sc$iterations
+			z$nodeExtraDivisor <- sc$extra
 			z$int <- nbrNodes
 			z$int2 <- 1
 		}
@@ -257,7 +260,10 @@ siena <- function(data = NULL, effects = NULL,
 		#		  stopCluster(z$cl)
 
 		## need to reset the random number type to the normal one
-		assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		if (!is.null(z$oldRandomNumbers)) # not with nbrNodes as threads
+		{
+			assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		}
 	}
 	class(z$theta) <- "coef_siena"
 	class(z) <- "sienaFit"
@@ -386,7 +392,10 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		#}
 		if (clusterIter)
 		{
-			x$firstg <- x$firstg * sqrt(nbrNodes)
+			sc <- nodeScaling(nbrNodes)
+			x$firstg <- x$firstg * sc$gain
+			z$nodeIterDivisor <- sc$iterations
+			z$nodeExtraDivisor <- sc$extra
 			z$int <- nbrNodes
 			z$int2 <- 1
 		}
@@ -529,7 +538,10 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		#		  stopCluster(z$cl)
 
 		## need to reset the random number type to the normal one
-		assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		if (!is.null(z$oldRandomNumbers)) # not with nbrNodes as threads
+		{
+			assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		}
 	}
 
 	class(z) <- "sienaFit"
@@ -619,7 +631,8 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 		}
 		n1pos <- z$n1 * (z$pp + 1)
 		z$n2min0 <- 7 + z$pp
-		z$n2min0 <- max(5, z$n2min0 / z$int)
+		z$n2min0 <- max(5, z$n2min0 /
+			(if (is.null(z$nodeIterDivisor)) z$int else z$nodeIterDivisor))
 		z$n2minimum<- rep(0, x$nsub)
 		z$n2maximum<- rep(0, x$nsub)
 		## 2.5198421 = 2^(4/3); this gives a gain parameter of order n^(-3/4) ##
@@ -627,13 +640,16 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 		{
 			z$n2minimum[1] <-
 				ifelse(is.null(x$n2start), trunc(z$n2min0 * 2.52), x$n2start)
-			z$n2maximum[1] <- z$n2minimum[1] + 200
+			## the 200 extra iterations allowed are scaled as the lengths
+			n2extra <- round(200 /
+				(if (is.null(z$nodeExtraDivisor)) 1 else z$nodeExtraDivisor))
+			z$n2maximum[1] <- z$n2minimum[1] + n2extra
 			if (x$nsub > 1)
 			{
 				for (i in 2:x$nsub)
 				{
 					z$n2minimum[i] <- trunc(z$n2minimum[i-1] * 2.52)
-					z$n2maximum[i] <- z$n2minimum[i] + 200
+					z$n2maximum[i] <- z$n2minimum[i] + n2extra
 				}
 			}
 		}
@@ -944,4 +960,29 @@ fromObjectToText <- function(a, type='notex'){
 		b <- gsub('_(', '(', fixed=TRUE, b)
 	}
 	b
+}
+
+##@nodeScaling siena07 Phase 2 with nbrNodes simulations per step
+## With nbrNodes >= 2 (cluster or threads) every phase 2 step averages the
+## deviations of nbrNodes simulations, which reduces the noise of the step,
+## but not the deterministic progress, which goes with gain * iterations.
+## Up to RSiena 1.5 the initial gain was multiplied by sqrt(nbrNodes) and the
+## minimum subphase lengths divided by nbrNodes; with 16 nodes that did not
+## converge (tconv.max 0.8-1.8 for the s50 model of dev/verify/nodes_many.R:
+## gain 0.8 is too large). Now the gain is multiplied by
+## g = min(sqrt(nbrNodes), 2) and the minimum subphase lengths and the 200
+## extra iterations allowed are divided by g: gain * iterations stays as for
+## one simulation per step, and the noise per step is not larger
+## (g^2 / nbrNodes <= 1). The old rule: options(RSiena.nodeScaling = "legacy").
+nodeScaling <- function(nbrNodes)
+{
+	if (identical(getOption("RSiena.nodeScaling", "default"), "legacy"))
+	{
+		list(gain = sqrt(nbrNodes), iterations = nbrNodes, extra = 1)
+	}
+	else
+	{
+		g <- min(sqrt(nbrNodes), 2)
+		list(gain = g, iterations = g, extra = g)
+	}
 }

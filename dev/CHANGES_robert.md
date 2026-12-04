@@ -45,6 +45,7 @@ baseline library: identical.
 | 7 (behaviour memo, scores, fused statistics) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
 | 8 (skip unused stores, outAct/transRecTrip batch) | 9 IDENTICAL, ex4 CLOSE; bench_large within 6e-13 |
 | 9 (threaded simulation; default off) | threads=1: 9 IDENTICAL, ex4 CLOSE; threads>1: independent of thread count, within Monte Carlo error (see 9.6) |
+| 10 (nbrNodes as threads, phase 2 scaling, threaded returnDeps) | without nbrNodes: 9 IDENTICAL, ex4 CLOSE; PSOCK + `RSiena.nodeScaling="legacy"`: x8, x9 IDENTICAL; default x8/x9 within Monte Carlo error (see 10.6) |
 
 ---
 
@@ -777,3 +778,156 @@ Phase 2 can use at most groups × periods threads (2 for 3-wave data). So it
 limits the speedup for few-wave data, while phases 1 and 3 scale with
 threads. (The serial bench_large was 9.96 s in step 8 on a less busy
 machine.)
+
+---
+
+## Step 10 — `nbrNodes` runs in threads; phase 2 averaging that converges
+
+**Question asked:** why did `nbrNodes > 1` not use threads, and could phase 2
+average several simulations per step, for precision and speed?
+
+Phase 2 already had that averaging, but only with a PSOCK cluster
+(`z$int = nbrNodes`): each step averaged the deviations of `nbrNodes`
+simulations (`phase2.r`, `rowMeans(fra)`). Step 10 keeps that algorithm, runs
+it in threads of the R process, and fixes how it scales with the number of
+nodes.
+
+### 10.1 `nbrNodes` as threads (`R/robmon.r:71-86, 446-457`)
+* `nbrNodes >= 2` without a cluster given in `cl` now runs the `nbrNodes`
+  simulations of each iteration with `forwardModelThreaded`. No PSOCK
+  processes are started, so there is no copying of data and model to workers
+  and no start-up cost. `z$nodeThreads = max(nbrNodes, getOption("RSiena.threads"))`.
+* `sienaNodesAsThreads(z, x)` decides this. It requires `simstats0c` (method
+  of moments), no maximum likelihood, no finite differences, no chains,
+  change contributions or `phase2imp`. Otherwise the PSOCK cluster is used
+  as before. `options(RSiena.nodeThreads = FALSE)` forces PSOCK.
+* The results do not depend on the number of threads (only on the seed and
+  `nbrNodes`).
+* `siena07.r:263, 541`: `.Random.seed` is only restored if a cluster saved it.
+
+### 10.2 One dispatcher for the node simulations (`R/simstatsc.r:250-276`)
+* `simstatsNodes(z, zsmall, xsmall, nsims)` returns the `z$int` simulations
+  of an iteration. It uses `clusterCall` on a cluster. With threads it uses
+  `forwardModelThreaded`; when that cannot be used (finite differences), it
+  runs the simulations one after another.
+* Callers:
+  * `phase2.r:322` (the averaged step);
+  * `phase3.r:824-857` (phases 1 and 3). With threads, phase 1 is chunked
+    too: one call makes the simulations of about `8 * threads / nbrNodes`
+    iterations, consumed `nbrNodes` at a time (`phase3.r:646-655`).
+* **Finite differences that switch on during phase 1** (unreliable
+  derivatives, symmetric networks) keep working with threads:
+  * the base simulations run serially and keep their seeds
+    (`z$nodeSeeds`, `phase3.r:852`);
+  * `FiniteDifferences` restores each simulation's seeds before its
+    perturbed runs (`phase1.r:522-534`), as each PSOCK worker did.
+  * Phase 2 needs no seeds and always uses threads (`simstatsc.r:259`).
+
+### 10.3 Phase 2 scaling with several simulations per step (`R/siena07.r:155-158, 395-398, 644-652, 965-985`)
+**Bug found.** The old cluster rule multiplied the initial gain by
+√nbrNodes and divided the minimum subphase lengths by nbrNodes. With 16 nodes
+(gain 0.8, about 12 steps in subphase 1) it **did not converge**. On the s50
+model, PSOCK and threads alike gave `tconv.max` 0.8–1.8 on all 4 seeds,
+with |Δθ|/se 0.35–0.69 against a long serial run (`dev/verify/nodes_many.R`).
+
+Averaging m simulations reduces the noise of a step by a factor m. It does
+not speed up the deterministic progress, which goes with gain × number of
+steps. Experiments (s50, 4 seeds, m = 2–24) showed:
+
+| rule (gain ×, lengths ÷) | m=16 tconv.max | note |
+|---|---|---|
+| √m, m (old) | 0.84–1.85 | not converged |
+| √m, √m | 0.91–1.46 | not converged: gain too large |
+| m^¼, √m | 0.09–0.25 | converges |
+| 1, √m | 0.10–0.16 | converges; large model worse (too few steps) |
+| 1, 1 | 0.11–0.16 | converges; most simulations |
+| **g = min(√m, 2), g** | 0.10–0.15 | converges; chosen |
+
+**New rule (`nodeScaling`):**
+* g = min(√nbrNodes, 2);
+* the gain is multiplied by g;
+* the minimum subphase lengths, and the 200 extra iterations allowed
+  (`n2maximum`), are divided by g.
+* So gain × steps is the same as with one simulation per step, and the
+  noise per step is no larger (g²/m ≤ 1).
+* The cap on the gain (0.4 for the default `firstg` 0.2) keeps it stable for
+  any number of nodes.
+* `options(RSiena.nodeScaling = "legacy")` restores the old rule (used to
+  check that the PSOCK path still reproduces the baseline).
+
+This changes results with `nbrNodes >= 2` also for PSOCK clusters, within
+Monte Carlo error.
+
+### 10.4 Returned dependent variables from threads (`src/siena07models.cpp:76-160, 614-626, 763, 813-845`; `R/simstatsc.r:195-248`)
+* `forwardModelThreaded` has a new argument `RETURNDEPS` (registered with 8
+  arguments in `init.cpp:81`).
+* Worker threads copy each simulated variable into plain C++ vectors
+  (`SimulatedValues`, filled by `copySimulatedValues`):
+  * networks as an edge list (ego, alter, value; 1-based);
+  * behaviour and continuous variables as their values.
+* After the threads have joined, the main thread builds the same R objects
+  as `forwardModel` (`sims[[group]][[variable]][[period]]`).
+* `nameSimulatedDeps` (factored out of `simstats0c`) names them for both
+  paths.
+* So `returnDeps = TRUE` (for `sienaGOF`) no longer turns threading off;
+  `simstatsThreadable` no longer excludes it.
+
+### 10.5 Harness
+* `run_examples.R`: environment variables `RSIENA_NODETHREADS=false` and
+  `RSIENA_NODESCALING=legacy` give the old PSOCK behaviour.
+* New `dev/verify/nodes_check.R`: determinism, agreement, `returnDeps`
+  structure and `sienaGOF`, forced finite differences, timings.
+* New `dev/verify/nodes_many.R`: convergence over seeds and node counts.
+* `bench_large.R`: arguments 5 (`nbrNodes`) and 6 (`none`: no `n2start`).
+
+### 10.6 Verification
+* Without `nbrNodes`: all runs IDENTICAL to the baseline, ex4 CLOSE (3e-13).
+* PSOCK + legacy scaling: x8 and x9 IDENTICAL.
+* Default (x8 threads, x9 PSOCK with the new scaling): max |Δθ| 0.09 and
+  0.02, Monte Carlo error at n3=100–200.
+* `nodes_check.R` (s50 network + behaviour, n3=1000):
+  * nbrNodes = 4 in 4 and in 12 threads: identical.
+  * max |Δθ|/se against serial, compared with 0.18 for serial with another
+    seed:
+
+    | run | max \|Δθ\|/se |
+    |---|---|
+    | threads 4 | 0.09 |
+    | threads 8 | 0.10 |
+    | PSOCK 4 | 0.15 |
+    | threads 16 | 0.13 |
+    | threads 24 | 0.13 |
+
+  * `returnDeps`: same structure as serial. Mean simulated ties 115.8 vs
+    115.8, mean drink 3.35 vs 3.31. `sienaGOF` works on the threaded
+    simulations.
+  * Finite differences forced through threads vs PSOCK: |Δθ|/se 0.11.
+* `nodes_many.R`, new rule, 4 seeds each:
+
+  | nbrNodes | tconv.max | max \|Δθ\|/se |
+  |---|---|---|
+  | 2 | 0.12–0.24 | ≤ 0.16 |
+  | 4 | 0.14–0.36 | ≤ 0.15 |
+  | 8 | 0.15–0.26 | ≤ 0.13 |
+  | 16 | 0.10–0.15 | ≤ 0.12 |
+  | 24 | 0.11–0.17 | ≤ 0.12 |
+
+  Reference: a serial run with n3 = 4000.
+
+### 10.7 Timings (machine otherwise idle; i7-14650HX, 8 P + 8 E cores, 24 threads)
+
+| run | serial | `RSiena.threads=8` | nbrNodes 2 | 4 | 8 | 16 | PSOCK 4 | PSOCK 8 |
+|---|---|---|---|---|---|---|---|---|
+| s50 network + behaviour (default nsub, n3=1000) | 5.05 s | (2.2 s, step 9) | 3.17 s | 2.15 s | **1.99 s** | 4.32 s | 3.79 s | 4.19 s |
+| bench_large (n=300, nsub=1, n3=400) | 13.72 s | 4.14 s | | 5.47 s | 4.81 s (3.98 s with 16 threads) | 6.33 s | | |
+
+* nbrNodes 4–8 is the sweet spot on this machine. Above that, the extra
+  phase 2 simulations cost more than the extra cores give: E-cores and
+  hyperthreads, about 50% efficiency at 16 threads in
+  `forwardModelThreaded`.
+* Each threaded call has about 1–2 ms of fixed cost (starting threads, one
+  `EpochSimulation` per thread). That matters only for very small models; a
+  persistent thread pool could remove it.
+* For a large model, `nbrNodes` buys precision (8× the phase 2 simulations)
+  at about the speed of `RSiena.threads`. For pure speed with the serial
+  algorithm, use `options(RSiena.threads = k)`.

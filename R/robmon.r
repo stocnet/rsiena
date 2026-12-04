@@ -67,6 +67,23 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 		tcltk::tkconfigure(z$tkvars$phaselabel, text="Phase")
 	}
     ##
+    ## nbrNodes >= 2 and no cluster given (cl): unless
+    ## options(RSiena.nodeThreads = FALSE), the nbrNodes simulations of each
+    ## iteration run in threads of this R process instead of in PSOCK
+    ## processes. The algorithm is that of the cluster (z$int = nbrNodes
+    ## simulations per iteration, averaged in phase 2, firstg * sqrt(nbrNodes));
+    ## the random numbers differ. The number of threads is nbrNodes, or
+    ## getOption("RSiena.threads") if larger; results do not depend on it.
+    z$nodeThreads <- NULL
+    if (useCluster && clusterIter && !length(cl) &&
+		sienaNodesAsThreads(z, x))
+    {
+		z$nodeThreads <- max(nbrNodes, sienaThreads())
+		useCluster <- FALSE
+		Report(c("The", nbrNodes, "simulations of each iteration are run in",
+				z$nodeThreads, "threads.\n"), outf)
+    }
+    ##
     ##if conditional, FRAN changes z$theta etc
     #######################################################
     if (useCluster)
@@ -426,3 +443,16 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
     z
 }
 
+##@sienaNodesAsThreads siena07 Run the nbrNodes simulations in threads?
+## Only for the default method of moments simulations (simstats0c) without
+## finite differences, chains, change contributions or phase2imp; otherwise
+## the PSOCK cluster is used as before. Off with
+## options(RSiena.nodeThreads = FALSE).
+sienaNodesAsThreads <- function(z, x)
+{
+	isTRUE(getOption("RSiena.nodeThreads", TRUE)) &&
+		identical(x$FRANname, "simstats0c") && !isTRUE(x$maxlike) &&
+		!isTRUE(x$FinDiff.method) && !isTRUE(z$returnChains) &&
+		!isTRUE(z$returnChangeContributions) && !isTRUE(x$phase2imp) &&
+		!isTRUE(as.logical(z$addChainToStore))
+}

@@ -40,6 +40,9 @@
 #include "model/EpochSimulation.h"
 #include "model/variables/BehaviorVariable.h"
 #include "model/variables/NetworkVariable.h"
+#include "model/variables/ContinuousVariable.h"
+#include "network/Network.h"
+#include "network/TieIterator.h"
 #include "model/ml/MLSimulation.h"
 #include "model/ml/Chain.h"
 #include "model/ml/MiniStep.h"
@@ -63,6 +66,98 @@ static int sexp_to_int(SEXP value, int def) {
 		return Rf_asInteger(value);
 	}
 	return def;
+}
+
+namespace
+{
+// A simulated dependent variable at the end of one period, held in C++ while
+// worker threads run: an edge list (ego, alter, value; 1-based) for a
+// network, the values for a behaviour or continuous variable.
+struct SimulatedValues
+{
+	enum Kind { EDGES, INTEGERS, REALS } kind;
+	vector<int> ints;
+	vector<double> reals;
+};
+
+void copySimulatedValues(EpochSimulation * pSimulation,
+	vector<SimulatedValues> * pValues)
+{
+	const vector<DependentVariable *> & rVariables =
+		pSimulation->rVariables();
+	const vector<ContinuousVariable *> & rContinuous =
+		pSimulation->rContinuousVariables();
+	pValues->assign(rVariables.size() + rContinuous.size(), SimulatedValues());
+	for (unsigned i = 0; i < rVariables.size(); i++)
+	{
+		SimulatedValues & v = (*pValues)[i];
+		NetworkVariable * pNetwork =
+			dynamic_cast<NetworkVariable *>(rVariables[i]);
+		BehaviorVariable * pBehavior =
+			dynamic_cast<BehaviorVariable *>(rVariables[i]);
+		if (pNetwork)
+		{
+			const Network * pNet = pNetwork->pNetwork();
+			v.kind = SimulatedValues::EDGES;
+			v.ints.reserve(3 * pNet->tieCount());
+			for (TieIterator iter = pNet->ties(); iter.valid(); iter.next())
+			{
+				v.ints.push_back(iter.ego() + 1);
+				v.ints.push_back(iter.alter() + 1);
+				v.ints.push_back(iter.value());
+			}
+		}
+		else if (pBehavior)
+		{
+			v.kind = SimulatedValues::INTEGERS;
+			v.ints.assign(pBehavior->values(),
+				pBehavior->values() + pBehavior->n());
+		}
+		else
+		{
+			throw std::domain_error(rVariables[i]->name() +
+				": unexpected class of DependentVariable");
+		}
+	}
+	for (unsigned i = 0; i < rContinuous.size(); i++)
+	{
+		SimulatedValues & v = (*pValues)[rVariables.size() + i];
+		v.kind = SimulatedValues::REALS;
+		v.reals.assign(rContinuous[i]->values(),
+			rContinuous[i]->values() + rContinuous[i]->n());
+	}
+}
+
+// The R object for one variable, as var_to_sexp or getContinuousValues
+// would make it.
+SEXP simulatedValuesToSexp(const SimulatedValues & v)
+{
+	SEXP ans;
+	if (v.kind == SimulatedValues::EDGES)
+	{
+		int nties = v.ints.size() / 3;
+		ans = PROTECT(Rf_allocMatrix(INTSXP, nties, 3));
+		int * ians = INTEGER(ans);
+		for (int t = 0; t < nties; t++)
+		{
+			ians[t] = v.ints[3 * t];
+			ians[nties + t] = v.ints[3 * t + 1];
+			ians[2 * nties + t] = v.ints[3 * t + 2];
+		}
+	}
+	else if (v.kind == SimulatedValues::INTEGERS)
+	{
+		ans = PROTECT(Rf_allocVector(INTSXP, v.ints.size()));
+		std::copy(v.ints.begin(), v.ints.end(), INTEGER(ans));
+	}
+	else
+	{
+		ans = PROTECT(Rf_allocVector(REALSXP, v.reals.size()));
+		std::copy(v.reals.begin(), v.reals.end(), REAL(ans));
+	}
+	UNPROTECT(1);
+	return ans;
+}
 }
 
 extern "C"
@@ -501,8 +596,10 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
  * spread over THREADS threads (the calling thread included).
  *
  * This is forwardModel without its options for finite differences, stored
- * seeds, chains, likelihoods, actor statistics, change contributions and
- * returned dependent variables, which R must not ask for here.
+ * seeds, chains, likelihoods, actor statistics and change contributions,
+ * which R must not ask for here. With RETURNDEPS the simulated dependent
+ * variables are returned as by forwardModel: the worker threads copy them into
+ * plain C++ vectors and the R objects are made on this thread afterwards.
  *
  * Every (simulation, group, period) is one task with its own random stream
  * (ThreadRandomStream), seeded by a 64-bit number drawn from R's generator
@@ -510,11 +607,13 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
  * the number of threads or on which thread runs which task; they differ from
  * those of forwardModel (other random numbers), within Monte Carlo error.
  *
- * Returns a list of NSIMS elements, each list(fra, scores, ntim) with fra and
- * scores (NULL if !DERIV) dim x totalPeriods matrices as in forwardModel.
+ * Returns a list of NSIMS elements, each list(fra, scores, ntim, sims) with
+ * fra and scores (NULL if !DERIV) dim x totalPeriods matrices as in
+ * forwardModel, and sims (NULL if !RETURNDEPS) as element 6 of its result.
  */
 SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
-	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA)
+	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA,
+	SEXP RETURNDEPS)
 {
 	SIENA_PROFILE_SCOPE("C::forwardModelThreaded");
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
@@ -524,6 +623,7 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	int nsims = Rf_asInteger(NSIMS);
 	int nThreads = Rf_asInteger(THREADS);
 	int deriv = Rf_asInteger(DERIV);
+	bool returnDeps = Rf_asLogical(RETURNDEPS) == TRUE;
 	if (nsims < 1 || nsims == NA_INTEGER)
 	{
 		throw std::invalid_argument("forwardModelThreaded: nsims < 1");
@@ -580,7 +680,7 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	vector<double *> rntim(nsims);
 	for (int sim = 0; sim < nsims; sim++)
 	{
-		SEXP one = Rf_allocVector(VECSXP, 3);
+		SEXP one = Rf_allocVector(VECSXP, 4);
 		SET_VECTOR_ELT(ans, sim, one);
 		SEXP fra = Rf_allocMatrix(REALSXP, dim, totObservations);
 		SET_VECTOR_ELT(one, 0, fra);
@@ -599,6 +699,9 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 		rntim[sim] = REAL(ntim);
 		std::fill(rntim[sim], rntim[sim] + totObservations, 0.0);
 	}
+
+	/* simulated dependent variables per task, if asked for */
+	vector<vector<SimulatedValues> > taskValues(returnDeps ? tasks.size() : 0);
 
 	std::atomic<size_t> nextTask(0);
 	std::atomic<bool> failed(false);
@@ -655,6 +758,10 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 				{
 					rntim[task.sim][task.column] = pSimulation->time();
 				}
+				if (returnDeps)
+				{
+					copySimulatedValues(pSimulation, &taskValues[k]);
+				}
 			}
 		}
 		catch (const std::exception & e)
@@ -700,6 +807,40 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	{
 		UNPROTECT(1);
 		throw std::runtime_error(firstError);
+	}
+	if (returnDeps)
+	{
+		/* sims[[group]][[variable]][[period]] as in forwardModel */
+		int nVariables = (*pGroupData)[0]->rDependentVariableData().size();
+		for (int sim = 0; sim < nsims; sim++)
+		{
+			SEXP sims = Rf_allocVector(VECSXP, nGroups);
+			SET_VECTOR_ELT(VECTOR_ELT(ans, sim), 3, sims);
+			for (int group = 0; group < nGroups; group++)
+			{
+				SEXP groupSims = Rf_allocVector(VECSXP, nVariables);
+				SET_VECTOR_ELT(sims, group, groupSims);
+				int periods = (*pGroupData)[group]->observationCount() - 1;
+				for (int variable = 0; variable < nVariables; variable++)
+				{
+					SET_VECTOR_ELT(groupSims, variable,
+						Rf_allocVector(VECSXP, periods));
+				}
+			}
+		}
+		for (size_t k = 0; k < tasks.size(); k++)
+		{
+			const Task & task = tasks[k];
+			SEXP groupSims = VECTOR_ELT(VECTOR_ELT(VECTOR_ELT(ans, task.sim), 3),
+				task.group);
+			for (unsigned i = 0; i < taskValues[k].size() &&
+				(int) i < nVariables; i++)
+			{
+				SET_VECTOR_ELT(VECTOR_ELT(groupSims, i), task.period,
+					simulatedValuesToSexp(taskValues[k][i]));
+			}
+			vector<SimulatedValues>().swap(taskValues[k]);
+		}
 	}
 	UNPROTECT(1);
 	return ans;

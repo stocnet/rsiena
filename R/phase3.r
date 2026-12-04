@@ -643,11 +643,16 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 	## displays and the order of results are as before. Not used where the
 	## master must interact between simulations (finite differences,
 	## maximum likelihood, theta values from file).
-	chunked <- (phase == 3) && (int > 1) && !z$FinDiff.method &&
-		!x$maxlike && !z$thetaFromFile &&
+	## With nbrNodes run as threads (z$nodeThreads) phase 1 is chunked too,
+	## and one forwardModelThreaded call makes the int simulations of
+	## chunkSize iterations (default: about 8 simulations per thread).
+	nodeThreads <- z$nodeThreads
+	chunked <- (phase == 3 || !is.null(nodeThreads)) && (int > 1) &&
+		!z$FinDiff.method && !x$maxlike && !z$thetaFromFile &&
 		!(isTRUE(x$lrt))
-	chunkSize <- if (is.null(x$parallelChunkSize)) 25L else
-		max(1L, as.integer(x$parallelChunkSize))
+	chunkSize <- if (!is.null(x$parallelChunkSize))
+		max(1L, as.integer(x$parallelChunkSize)) else if (is.null(nodeThreads))
+		25L else max(1L, (8L * nodeThreads) %/% int)
 	chunkBuffer <- NULL
 	chunkPos <- 0L
 	## Threaded simulations (option RSiena.threads > 1, no cluster): the
@@ -816,19 +821,40 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		{
 			if (chunked)
 			{
-				if (chunkPos == 0L || chunkPos >= length(chunkBuffer[[1]]))
+				if (!is.null(nodeThreads))
 				{
-					nbatches <- min(chunkSize, sum(nits >= nit))
-					chunkBuffer <- clusterCall(z$cl, simstats0cChunk,
-						zsmall, xsmall, nbatches)
-					chunkPos <- 0L
+					## a flat list of int simulations per iteration
+					if (chunkPos == 0L || chunkPos * int >= length(chunkBuffer))
+					{
+						nbatches <- min(chunkSize, sum(nits >= nit))
+						chunkBuffer <- simstatsNodes(z, zsmall, xsmall,
+							nbatches * int)
+						chunkPos <- 0L
+					}
+					zz <- chunkBuffer[chunkPos * int + seq_len(int)]
+					chunkPos <- chunkPos + 1L
 				}
-				chunkPos <- chunkPos + 1L
-				zz <- lapply(chunkBuffer, `[[`, chunkPos)
+				else
+				{
+					if (chunkPos == 0L || chunkPos >= length(chunkBuffer[[1]]))
+					{
+						nbatches <- min(chunkSize, sum(nits >= nit))
+						chunkBuffer <- clusterCall(z$cl, simstats0cChunk,
+							zsmall, xsmall, nbatches)
+						chunkPos <- 0L
+					}
+					chunkPos <- chunkPos + 1L
+					zz <- lapply(chunkBuffer, `[[`, chunkPos)
+				}
 			}
 			else
 			{
-				zz <- clusterCall(z$cl, simstats0c, zsmall, xsmall)
+				zz <- simstatsNodes(z, zsmall, xsmall)
+				if (!is.null(nodeThreads) && z$FinDiff.method)
+				{
+					## seeds of each simulation, for FiniteDifferences
+					z$nodeSeeds <- lapply(zz, `[[`, 7)
+				}
 			}
 			z$n <- z$n + z$int
 			if (phase == 1)

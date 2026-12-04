@@ -86,7 +86,7 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 	if (threads > 1L && simstatsThreadable(z, fromFiniteDiff, returnDeps,
 			returnLoglik, randomseed2))
 	{
-		return(simstats0cThreaded(z, x, 1L, threads)[[1]])
+		return(simstats0cThreaded(z, x, 1L, threads, returnDeps)[[1]])
 	}
     ## z$int2 is the number of processors if iterating by period, so 1 means
     ## we are not. Now have removed option to parallelize by period
@@ -156,19 +156,7 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 	}
     if (returnDeps)
     {
-        ## attach the names
-        names(sims) <- f$groupNames
-        periodNo <- 1
-        for (i in 1:length(sims))
-        {
-            names(sims[[i]]) <- f$depNames
-            for (j in 1:length(sims[[i]]))
-            {
-                periodNos <- periodNo:(periodNo  + length(sims[[i]][[j]]) - 1)
-                names(sims[[i]][[j]]) <- periodNos
-            }
-            periodNo <- periodNos[length(periodNos)] + 2
-        }
+        sims <- nameSimulatedDeps(sims, f)
     }
 		 ## browser()
     list(sc = sc, fra = fra, ntim0 = ntim, feasible = TRUE, OK = TRUE,
@@ -204,15 +192,33 @@ sienaThreads <- function()
 	}
 }
 
+##@nameSimulatedDeps siena07 Names of the simulated dependent variables
+## sims[[group]][[variable]][[period]], named by group, variable and period
+## (periods numbered on through the groups, skipping one between groups).
+nameSimulatedDeps <- function(sims, f)
+{
+	names(sims) <- f$groupNames
+	periodNo <- 1
+	for (i in seq_along(sims))
+	{
+		names(sims[[i]]) <- f$depNames
+		for (j in seq_along(sims[[i]]))
+		{
+			periodNos <- periodNo:(periodNo  + length(sims[[i]][[j]]) - 1)
+			names(sims[[i]][[j]]) <- periodNos
+		}
+		periodNo <- periodNos[length(periodNos)] + 2
+	}
+	sims
+}
+
 ##@simstatsThreadable siena07 Can simstats0c use forwardModelThreaded?
 ## Not with finite differences, stored or given seeds, chains, likelihoods,
-## actor statistics, change contributions, returned dependent variables, or
-## on cluster workers.
+## actor statistics, change contributions, or on cluster workers.
 simstatsThreadable <- function(z, fromFiniteDiff=FALSE, returnDeps=FALSE,
 	returnLoglik=FALSE, randomseed2=NULL)
 {
 	!isTRUE(fromFiniteDiff) && !isTRUE(as.logical(z$FinDiff.method)) &&
-		!isTRUE(returnDeps) && !isTRUE(z$returnDeps) &&
 		!isTRUE(returnLoglik) && is.null(randomseed2) &&
 		is.null(FRANstore()$randomseed2) &&
 		!isTRUE(z$returnChains) && !isTRUE(as.logical(z$addChainToStore)) &&
@@ -222,18 +228,50 @@ simstatsThreadable <- function(z, fromFiniteDiff=FALSE, returnDeps=FALSE,
 
 ##@simstats0cThreaded siena07 nsims forward simulations in threads
 ## Returns a list of nsims results, each as from simstats0c.
-simstats0cThreaded <- function(z, x, nsims, threads=sienaThreads())
+## With returnDeps (default z$returnDeps) the simulated dependent variables
+## are returned as by simstats0c.
+simstats0cThreaded <- function(z, x, nsims, threads=sienaThreads(),
+	returnDeps=isTRUE(z$returnDeps))
 {
 	f <- FRANstore()
 	deriv <- if (is.null(z$Deriv)) FALSE else z$Deriv
+	returnDeps <- isTRUE(returnDeps)
 	anss <- .Call(C_forwardModelThreaded, PACKAGE=pkgname,
 		as.integer(nsims), as.integer(threads), deriv, f$pData, f$pModel,
-		f$myeffects, z$theta)
+		f$myeffects, z$theta, returnDeps)
 	lapply(anss, function(ans)
 		list(sc = if (deriv) t(ans[[2]]) else NULL, fra = t(ans[[1]]),
-			ntim0 = ans[[3]], feasible = TRUE, OK = TRUE, sims = NULL,
+			ntim0 = ans[[3]], feasible = TRUE, OK = TRUE,
+			sims = if (returnDeps) nameSimulatedDeps(ans[[4]], f) else NULL,
 			NULL, chain = NULL, loglik = NULL, actorStatistics = NULL,
 			changeContributions = NULL))
+}
+
+##@simstatsNodes siena07 The z$int simulations of one iteration
+## With a cluster (z$cl) one simulation on each node, as before. With
+## nbrNodes run as threads (z$nodeThreads) the simulations are run here by
+## forwardModelThreaded; when that cannot be used (finite differences) they
+## are run one after another, and their seeds (element 7) are kept for the
+## finite differences.
+simstatsNodes <- function(z, zsmall, xsmall, nsims=z$int)
+{
+	if (is.null(z$nodeThreads))
+	{
+		return(clusterCall(z$cl, simstats0c, zsmall, xsmall))
+	}
+	if (identical(zsmall$Phase, 2))
+	{
+		## phase 2 needs no seeds for finite differences
+		zsmall$FinDiff.method <- FALSE
+	}
+	if (simstatsThreadable(zsmall))
+	{
+		simstats0cThreaded(zsmall, xsmall, nsims, z$nodeThreads)
+	}
+	else
+	{
+		lapply(seq_len(nsims), function(i) simstats0c(zsmall, xsmall))
+	}
 }
 
 ##@clearData siena07 Finalizer to clear Data object in C++

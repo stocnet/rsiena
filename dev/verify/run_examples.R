@@ -20,6 +20,19 @@ library(RSiena, lib.loc = lib)
 cat("RSiena loaded from:", find.package("RSiena"), "\n")
 stopifnot(normalizePath(dirname(find.package("RSiena")), winslash = "/") == lib)
 
+## RSIENA_NODETHREADS=false: nbrNodes uses PSOCK processes (as the baseline)
+if (nzchar(Sys.getenv("RSIENA_NODETHREADS")))
+{
+	options(RSiena.nodeThreads = as.logical(Sys.getenv("RSIENA_NODETHREADS")))
+}
+## RSIENA_NODESCALING=legacy: phase 2 scaling for nbrNodes as before Step 10
+if (Sys.getenv("RSIENA_NODESCALING") == "legacy")
+{
+	options(RSiena.nodeScaling = "legacy")
+}
+cat("RSiena.nodeThreads:", getOption("RSiena.nodeThreads", TRUE),
+	" RSiena.nodeScaling:", getOption("RSiena.nodeScaling", "default"), "\n")
+
 old <- setwd(tempdir())  # siena writes .txt output files
 on.exit(setwd(old))
 
