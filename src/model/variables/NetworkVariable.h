@@ -155,7 +155,6 @@ private:
 	// in calculateTieFlipContributions (same per-alter summation order as
 	// the old loop in calculateTieFlipProbabilities, which now reads it).
 	std::vector<double> ltieFlipLogits;
-
 	// The cache object for repeated access of various structural properties
 	// of this network during the simulation.
 

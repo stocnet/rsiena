@@ -109,4 +109,30 @@ double OutdegreeActivityEffect::endowmentStatistic(Network * pLostTieNetwork)
 	return statistic;
 }
 
+
+/**
+ * Batched contributions: the ego's out-degree is read once per batch
+ * (same values as calculateContribution).
+ */
+void OutdegreeActivityEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	int d = this->pNetwork()->outDegree(this->ego());
+	for (int k = 0; k < count; k++)
+	{
+		if (this->outTieExists(alters[k]))
+		{
+			out[k] = 2*d - 1 - this->lcentering;
+		}
+		else
+		{
+			out[k] = 2*d + 1 - this->lcentering;
+		}
+	}
+}
+
 }

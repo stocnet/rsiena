@@ -964,6 +964,13 @@ void NetworkVariable::calculateTieFlipContributions()
 		this->ltieFlipLogits.resize(maxAlters);
 	}
 	double * logits = this->ltieFlipLogits.data();
+	// The per-alter contribution rows are only read by accumulateScores,
+	// accumulateDerivatives and the change-contribution path. Otherwise
+	// (e.g. phase 2) only the logits are needed and the scattered stores
+	// into the rows are skipped.
+	const Model * pModel = this->pSimulation()->pModel();
+	const bool storeContributions = pModel->needScores() ||
+		pModel->needDerivatives() || pModel->needChangeContributions();
 	int * evaluationAlters = this->levaluationAlters.data();
 	int * endowmentAlters = this->lendowmentAlters.data();
 	int * creationAlters = this->lcreationAlters.data();
@@ -1005,7 +1012,7 @@ void NetworkVariable::calculateTieFlipContributions()
 		{
 			evaluationAlters[evaluationAlterCount++] = alter;
 		}
-		else if (!permitted)
+		else if (!permitted && storeContributions)
 		{
 			for (int i = 0; i < evaluationEffectCount; i++)
 			{
@@ -1020,7 +1027,7 @@ void NetworkVariable::calculateTieFlipContributions()
 		{
 			endowmentAlters[endowmentAlterCount++] = alter;
 		}
-		else
+		else if (storeContributions)
 		{
 			double fill = permitted ? 0 : R_NaN;
 			for (int i = 0; i < endowmentEffectCount; i++)
@@ -1036,7 +1043,7 @@ void NetworkVariable::calculateTieFlipContributions()
 		{
 			creationAlters[creationAlterCount++] = alter;
 		}
-		else
+		else if (storeContributions)
 		{
 			double fill = permitted ? 0 : R_NaN;
 			for (int i = 0; i < creationEffectCount; i++)
@@ -1053,8 +1060,12 @@ void NetworkVariable::calculateTieFlipContributions()
 	{
 		NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
 		const double parameter = pEffect->parameter();
-		pEffect->calculateContributions(evaluationAlters,
-			evaluationAlterCount, buffer);
+		{
+			SIENA_PROFILE_DYNAMIC_SCOPE("NetEff::" +
+				pEffect->pEffectInfo()->effectName());
+			pEffect->calculateContributions(evaluationAlters,
+				evaluationAlterCount, buffer);
+		}
 		for (int k = 0; k < evaluationAlterCount; k++)
 		{
 			int a = evaluationAlters[k];
@@ -1064,7 +1075,10 @@ void NetworkVariable::calculateTieFlipContributions()
 			{
 				contribution = -contribution;
 			}
-			this->levaluationEffectContribution[a][i] = contribution;
+			if (storeContributions)
+			{
+				this->levaluationEffectContribution[a][i] = contribution;
+			}
 			logits[a] += parameter * contribution;
 		}
 	}
@@ -1079,7 +1093,10 @@ void NetworkVariable::calculateTieFlipContributions()
 		{
 			int a = endowmentAlters[k];
 			double contribution = -buffer[k];
-			this->lendowmentEffectContribution[a][i] = contribution;
+			if (storeContributions)
+			{
+				this->lendowmentEffectContribution[a][i] = contribution;
+			}
 			logits[a] += parameter * contribution;
 		}
 	}
@@ -1093,7 +1110,10 @@ void NetworkVariable::calculateTieFlipContributions()
 		for (int k = 0; k < creationAlterCount; k++)
 		{
 			int a = creationAlters[k];
-			this->lcreationEffectContribution[a][i] = buffer[k];
+			if (storeContributions)
+			{
+				this->lcreationEffectContribution[a][i] = buffer[k];
+			}
 			logits[a] += parameter * buffer[k];
 		}
 	}

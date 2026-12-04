@@ -67,4 +67,30 @@ double TransitiveReciprocatedTripletsEffect::tieStatistic(int alter)
 	return statistic;
 }
 
+
+/**
+ * Batched contributions: one fetch of the two-path and RB tables per batch
+ * (same values as calculateContribution).
+ */
+void TransitiveReciprocatedTripletsEffect::calculateContributions(
+	const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const int * twoPaths = this->pTwoPathTable()->values();
+	const int * rb = this->pRBTable()->values();
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		double contribution1 = 0;
+		if (this->inTieExists(alter))
+		{
+			contribution1 = twoPaths[alter];
+		}
+		out[k] = contribution1 + rb[alter];
+	}
+}
+
 }
