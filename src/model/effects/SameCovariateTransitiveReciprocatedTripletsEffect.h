@@ -34,7 +34,7 @@ protected:
 	virtual double tieStatistic(int alter);
 
 private:
-	bool inequalityCondition(int a) const;
+	bool inequalityCondition(double a) const;
 	// lsame indicates if the requirement inthe condition is "same" or "different"
 	bool lsame {};
 

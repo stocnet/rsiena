@@ -9,6 +9,7 @@
  * SameCovariateTransitiveTripletsEffect.
  *****************************************************************************/
 
+#include <cmath>
 #include "SameCovariateTransitiveTripletsEffect.h"
 #include "utils/Utils.h"
 #include "network/Network.h"
@@ -37,15 +38,15 @@ SameCovariateTransitiveTripletsEffect::SameCovariateTransitiveTripletsEffect(
 	this->lsame = same;
 }
 
-bool SameCovariateTransitiveTripletsEffect::inequalityCondition(int a) const
+bool SameCovariateTransitiveTripletsEffect::inequalityCondition(double a) const
 {
 	if (lsame)
 	{
-		return (abs(a) < EPSILON);
+		return (fabs(a) < EPSILON);
 	}
 	else
 	{
-		return (abs(a) >= EPSILON);
+		return (fabs(a) >= EPSILON);
 	}
 }
 

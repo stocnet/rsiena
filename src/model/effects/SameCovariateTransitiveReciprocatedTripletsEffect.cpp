@@ -9,6 +9,7 @@
  * TransitiveReciprocatedTripletsEffect.
  *****************************************************************************/
 
+#include <cmath>
 #include "SameCovariateTransitiveReciprocatedTripletsEffect.h"
 #include "utils/Utils.h"
 #include "network/OneModeNetwork.h"
@@ -34,15 +35,15 @@ SameCovariateTransitiveReciprocatedTripletsEffect::SameCovariateTransitiveRecipr
 	this->lsame = same;
 }
 
-bool SameCovariateTransitiveReciprocatedTripletsEffect::inequalityCondition(int a) const
+bool SameCovariateTransitiveReciprocatedTripletsEffect::inequalityCondition(double a) const
 {
 	if (lsame)
 	{
-		return (abs(a) < EPSILON);
+		return (fabs(a) < EPSILON);
 	}
 	else
 	{
-		return (abs(a) >= EPSILON);
+		return (fabs(a) >= EPSILON);
 	}
 }
 
