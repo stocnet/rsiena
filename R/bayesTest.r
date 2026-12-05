@@ -68,7 +68,7 @@ multipleBayesTest <- function(z, testedPar, nfirst=z$nwarm+1, tested0=0, ndigits
 	# 7 lines borrowed from multi_siena code:
 	vec1 <- 4 - theEffects$randomEffects[theEffects$include]
 	vec1[z$basicRate] <- 2
-	vec1[z$ratePositions[[1]]] <- 1
+	vec1[z$ratePositions[[bayesRefGroup(z)]]] <- 1
 	vec1[theEffects$fix[theEffects$include]] <- 5
 	# now 1=rates group 1; 2=other rates; 3=randomly varying;
 	# 4 = estimated non-varying (eta); 5 = non-estimated, fixed.
@@ -272,9 +272,10 @@ getNames <- function(x){
 #		for (i in (2:length(b))){tpar[i] <- !b[i]|(b[i]&!b[i-1])}
 #		tpar[1] <- TRUE
 		tpar <- !x$basicRate
-		tpar[unlist(x$rateParameterPosition[[1]])] <- TRUE
+		# (the reference group: the one with most periods)
+		tpar[unlist(x$rateParameterPosition[[bayesRefGroup(x)]])] <- TRUE
 		theNames <- x$requestedEffects$effectName[tpar]
-		if (length(unlist(x$rateParameterPosition[[1]]) <= 1))
+		if (length(unlist(x$rateParameterPosition[[bayesRefGroup(x)]]) <= 1))
 		{
 		# Take away the ' (period 1)' in the first rate parameter
 			theNames <- sub(' (period 1)','', theNames, fixed=TRUE)
@@ -314,7 +315,7 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
     vec1 <- 4 - zlist[[1]]$requestedEffects$randomEffects[zlist[[1]]$requestedEffects$include]
     vec1[zlist[[1]]$requestedEffects$fix[zlist[[1]]$requestedEffects$include]] <- 5
     vec1[zlist[[1]]$basicRate] <- 2
-    vec1[zlist[[1]]$ratePositions[[1]]] <- 1
+    vec1[zlist[[1]]$ratePositions[[bayesRefGroup(zlist[[1]])]]] <- 1
     zlist[[1]]$estimatedNonvaryingParametersInGroup <- vec1[vec1!= 2] == 4	
 	varyingInEstimatedOrFixed <- vec1[vec1 %in% c(1,3,4,5)] %in% c(1,3)	
 	varyingEstimatedParametersInGroup <- vec1[(vec1!= 2) & (vec1!= 5) ] %in% c(1,3)	
@@ -490,8 +491,11 @@ extract_posteriorMeans <- function(z, nfirst=z$nwarm+1, pmonly=1,
 			}
 			else
 			{
-				seth <- sort(union(z$ratePositions[[h]],
-							which(z$varyingObjectiveParameters)))
+				# (Step 28) the varying elements of the group's vector, NA for
+				# periods the group does not have; with all periods the same
+				# as sort(union(z$ratePositions[[h]],
+				# which(z$varyingObjectiveParameters)))
+				seth <- bayesGroupSlots(z, h)[z$varyingParametersInGroup]
 			}
 			posttheta <- df[seth,"value"]
 			postsd <- df[seth,"se"]

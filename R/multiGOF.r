@@ -55,6 +55,13 @@ simulate.sienaBayesFit <- function(object, nsim = 1, seed = NULL, data,
 		effs1 <- update_specification(effs1, reff, object$effects)
 # Construct matrix of parameter values for simulations
 		thetaValues0.g <- object$ThinParameters[nstart + (1:nsim)*thin,g,]
+		# (Step 28) only the periods this group has
+		keep <- !is.na(bayesGroupSlots(object, g))
+		if (!all(keep))
+		{
+			thetaValues0.g <- matrix(object$ThinParameters[nstart + (1:nsim)*thin,
+				g, keep], nsim, sum(keep))
+		}
 		thetaValues.g <- thetaValues0.g
 		sim_algo <- set_algorithm_saom(cond=FALSE, simOnly=TRUE, seed=seed, 
 								nsub=0, n3=nsim, thetaValues=thetaValues.g)

@@ -90,7 +90,9 @@ multi_glue(z1, z2, nwarm2=0)
      1: prior is defined by mean and covariance matrix of estimated 
         rate parameters from initialization phase;\cr
      2: prior is defined by robust estimates for location and multivariate scale
-        of estimated rate parameters from initialization phase.}
+        of estimated rate parameters from initialization phase;
+        if the groups have different numbers of periods, 1 is used instead
+        (with a warning).}
   \item{reductionFactor}{Positive number.
    If \code{priorRatesFromData} = 1 or 2, the prior distribution for the rate
    parameters is the estimated covariance matrix of the estimated rate 
@@ -286,6 +288,20 @@ multi_glue(z1, z2, nwarm2=0)
   the prior distribution for the basic rate parameters is determined
   in a data-dependent way.  For the non-varying parameters,
   a flat prior is assumed. \cr
+  The groups may have different numbers of periods. The groupwise
+  parameter vector, of which \code{mu} and \code{Sigma} are the expected
+  value and covariance matrix, then has the basic rate parameters of the
+  largest number of periods (period \eqn{k} of a group is matched to period
+  \eqn{k} of the others); the reference group is the first group with this
+  number of periods, and its effect names are used in the output.
+  For a group with fewer periods, the rate parameters of the periods it does
+  not have are latent: they are drawn in each iteration from their
+  conditional normal distribution given the group's other parameters,
+  \code{mu} and \code{Sigma}, and have no likelihood, so they do not change
+  the posterior distribution of the other parameters; they are stored as
+  \code{NA} in \code{ThinParameters}. With \code{priorRatesFromData = 1},
+  the prior mean and covariance of each rate parameter are computed from the
+  groups that have its period. \cr
   The procedure consists of three parts: initialization, warming,
   main phase.\cr
   In the initialization phase, initial parameter values and the proposal

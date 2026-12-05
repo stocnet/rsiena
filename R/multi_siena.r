@@ -99,8 +99,10 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 			# Drop those elements of the parameters array
 			# that are NA because for a given group they refer
 			# to rate parameters of other groups.
+			# (Step 28: in the elements of the reference group; NA for a
+			# period the group does not have)
 			z$ThinParameters[z$iimain, group, ] <<-
-					z$thetaMat[group, !is.na(z$thetaMat[group, ])]
+					z$thetaMat[group, bayesGroupSlots(z, group)]
 		}
 		if (storeAll)
 		{
@@ -136,7 +138,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 				for (group in 1:z$nGroup)
 				{
 					z$adsThinParameters[z$iimain, group, , k] <<-
-						s$z$thetaMat[group, !is.na(s$z$thetaMat[group, ])]
+						s$z$thetaMat[group, bayesGroupSlots(z, group)]
 				}
 			}
 		}
@@ -418,6 +420,8 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		{
 			# sample the global parameters:
 			sampleMuSigma()
+			# (Step 28) the latent rates of groups with fewer periods
+			sampleLatent()
 			zm$posteriorMu[i, ] <<- z$muTemp
 			zm$posteriorEta[i,] <<- z$thetaMat[1,z$set2]
 			zm$PosteriorSigma[i, ,] <<- z$SigmaTemp
@@ -467,7 +471,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 	## members together (adsStack); z$adsThinPosteriorMu, ... by member.
 	adsFields <- c("thetaMat", "muTemp", "SigmaTemp", "scaleFactors",
 		"scaleFactor0", "scaleFactorEta", "acceptEta", "scaleFactorShift",
-		"adaptSteps")
+		"adaptSteps", "latent")
 	adsNoise <- 0.01
 
 	##@adsSave internal multi_siena; store the state of member k
@@ -771,13 +775,14 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 				logJacobian[i] <- moved$logJacobian
 				thetaNew[i, z$set1] <- tmp
 			}
+			sel <- varyingSelection()
+			fullOld <- bayesGroupParameters(z, thetaOld)[, sel, drop=FALSE]
+			fullNew <- bayesGroupParameters(z, thetaNew)[, sel, drop=FALSE]
 			priorDif <- sapply(1:z$nGroup, function(i)
 				{
-					tmpNew <- thetaNew[i, z$set1]
-					tmpOld <- thetaOld[i, z$set1]
-					dmvnorm2(tmpNew[!is.na(tmpNew)], mean=z$muTemp, evs=evs,
+					dmvnorm2(fullNew[i, ], mean=z$muTemp, evs=evs,
 						sigma.inv=sigInv) -
-					dmvnorm2(tmpOld[!is.na(tmpOld)], mean=z$muTemp, evs=evs,
+					dmvnorm2(fullOld[i, ], mean=z$muTemp, evs=evs,
 						sigma.inv=sigInv)
 				})
 			logpOld <- currentLoglik()
@@ -905,9 +910,14 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 			use <- (!is.na(tmp))
 			if (onlyRates){use[!z$basicRate[z$set1]] <- FALSE}
 			# !is.na to get rid of parameters for other groups
-			R <- if (all(restrictProposal)) z$proposalChol[[i]] else
-				cholSafe(z$proposalCov[[i]][restrictProposal, restrictProposal,
-					drop=FALSE])
+			rp <- restrictProposal
+			if (isTRUE(z$anyLatent) && (length(rp) != nrow(z$proposalCov[[i]])))
+			{
+				# (Step 28) the group's own coordinates (fewer periods)
+				rp <- rp[!is.na(bayesGroupSlots(z, i)[varyingSelection()])]
+			}
+			R <- if (all(rp)) z$proposalChol[[i]] else
+				cholSafe(z$proposalCov[[i]][rp, rp, drop=FALSE])
 			d <- rmvnormChol(R, z$scaleFactors[i])
 			moved <- moveCoordinates(tmp[use], d,
 				rateMaskOf(use, length(d)))
@@ -919,19 +929,21 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		{
 			restrictProposal <- rep(TRUE, z$p1) # no restriction from here on
 		}
+		# the prior of the group's vector given mu and Sigma (Step 28: with the
+		# latent rates of periods the group does not have; with all periods
+		# these are the set1 parameters of the group, in the same order)
+		sel <- varyingSelection()
+		fullOld <- bayesGroupParameters(z, thetaOld)[, sel, drop=FALSE]
+		fullNew <- bayesGroupParameters(z, thetaNew)[, sel, drop=FALSE]
 		priorOld <- sapply(1:z$nGroup, function(i)
 				{
-					tmp <- thetaOld[i, z$set1]
-					use <- !is.na(tmp)
-					dmvnorm2(tmp[use],	mean=z$muTemp, evs=z$SigmaTemp.evs,
+					dmvnorm2(fullOld[i, ],	mean=z$muTemp, evs=z$SigmaTemp.evs,
 										sigma.inv=z$SigmaTemp.inv) #density
 				}
 				)
 		priorNew <- sapply(1:z$nGroup, function(i)
 				{
-					tmp <- thetaNew[i, z$set1]
-					use <- !is.na(tmp)
-					dmvnorm2(tmp[use],	mean=z$muTemp, evs=z$SigmaTemp.evs,
+					dmvnorm2(fullNew[i, ],	mean=z$muTemp, evs=z$SigmaTemp.evs,
 										sigma.inv=z$SigmaTemp.inv) #density
 				}
 				)
@@ -1097,14 +1109,23 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		d <- rmvnormChol(R, z$scaleFactorShift)
 		thetaOld <- z$thetaMat
 		thetaNew <- thetaOld
+		latentNew <- z$latent
+		sel <- which(varyingSelection())
+		if (length(sel) != z$p1)
+		{
+			return(invisible(NULL))
+		}
 		for (i in 1:z$nGroup)
 		{
-			cols <- which(z$set1 & !is.na(thetaOld[i, ]))
-			if (length(cols) != z$p1)
+			# the group's elements in mu (Step 28: the latent rates of periods
+			# the group does not have shift as well)
+			cols <- bayesGroupSlots(z, i)[sel]
+			ok <- !is.na(cols)
+			thetaNew[i, cols[ok]] <- thetaOld[i, cols[ok]] + d[ok]
+			if (any(!ok))
 			{
-				return(invisible(NULL))
+				latentNew[i, sel[!ok]] <- latentNew[i, sel[!ok]] + d[!ok]
 			}
-			thetaNew[i, cols] <- thetaOld[i, cols] + d
 		}
 		muOld <- as.vector(z$muTemp)
 		muNew <- muOld + d
@@ -1142,6 +1163,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		if (change && accept)
 		{
 			z$muTemp <<- matrix(muNew, ncol=1)
+			z$latent <<- latentNew
 		}
 		else
 		{
@@ -1401,16 +1423,12 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		# inefficient if drawn multiply for the same S
 		protectedInverse(rWishart(1,v,protectedInverse(S, delta0))[,,1], delta0)
 		}
-		if (priorRatesFromData < 0)
-		{
-			Thetas <- t(matrix( z$thetaMat[!is.na(z$thetaMat)],
-									z$nGroup, z$TruNumParsPlus))[z$varyingGeneralParametersInGroup,]
-		}
-		else
-		{
-		Thetas <- t(matrix( z$thetaMat[!is.na(z$thetaMat)],
-									z$nGroup, z$TruNumPars))[z$randomParametersInGroup,]
-		}
+		# Potential bug 18 fixed (Step 28): the parameter vectors of the groups
+		# (with the latent rates of periods a group does not have), instead of
+		# matrix(z$thetaMat[!is.na(z$thetaMat)], z$nGroup, ...), which for
+		# groups with two or more periods put rates of different groups and
+		# periods in one row. Identical for one period per group.
+		Thetas <- t(bayesGroupParameters(z))[varyingSelection(), , drop=FALSE]
 		muhat <- rowMeans( Thetas )# the average across groups
 		matQ <- (z$nGroup - 1)*cov(t(Thetas))
 # prior Lambda = z$priorDf*z$priorSigma
@@ -1473,14 +1491,65 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		S
 		}
 
+	##@varyingSelection internal multi_siena; the elements of the parameter
+	## vector of a group (bayesGroupParameters) that are in mu and Sigma
+	varyingSelection <- function()
+	{
+		if (z$priorRatesFromData < 0) z$varyingGeneralParametersInGroup else
+			z$randomParametersInGroup
+	}
+
+	##@sampleLatent internal multi_siena; (Step 28) Gibbs step for the rates
+	## of the periods a group does not have: from their conditional normal
+	## distribution given the group's other varying parameters, mu and Sigma.
+	## They have no likelihood, so they do not change the posterior of the
+	## other parameters; they make the groups' vectors complete for mu and
+	## Sigma, and for the prior of the groupwise parameters.
+	sampleLatent <- function()
+	{
+		if (!isTRUE(z$anyLatent) || is.null(z$latent) || (z$p1 <= 0))
+		{
+			return(invisible(NULL))
+		}
+		sel <- which(varyingSelection())
+		mu <- as.vector(z$muTemp)
+		S <- z$SigmaTemp
+		full <- bayesGroupParameters(z)
+		for (i in 1:z$nGroup)
+		{
+			miss <- is.na(z$groupSlots[[i]][sel])
+			if (!any(miss))
+			{
+				next
+			}
+			x <- full[i, sel]
+			if (all(miss))
+			{
+				m <- mu
+				C <- S
+			}
+			else
+			{
+				A <- S[miss, !miss, drop=FALSE] %*%
+					chol2inv(cholSafe(S[!miss, !miss, drop=FALSE]))
+				m <- mu[miss] + drop(A %*% (x[!miss] - mu[!miss]))
+				C <- S[miss, miss, drop=FALSE] -
+					A %*% S[!miss, miss, drop=FALSE]
+				C <- (C + t(C)) / 2
+			}
+			z$latent[i, sel[miss]] <<- m + rmvnormChol(cholSafe(C))
+		}
+	}
+
 	##@averageTheta internal multi_siena; algorithm to average past theta values
 	averageTheta <- function(z)
 	{
 		thetaMean <- rep(NA, z$pp)
 		for (group in 1:z$nGroup)
 		{
-			thetaMean[z$ratePositions[[group]]] <-	colMeans(
-				z$ThinParameters[, group, !z$generalParametersInGroup,
+			m <- bayesRateMap(z, group)
+			thetaMean[m$cols] <-	colMeans(
+				z$ThinParameters[, group, m$slots,
 						drop=FALSE], na.rm=TRUE)
 		}
 		if ((z$priorRatesFromData <0) | z$incidentalBasicRates)
@@ -1970,12 +2039,15 @@ covtrob <- function(x){
 			ridge <- function(S) S + diag(1e-10, nrow(S))
 			groupCov <- lapply(1:z$nGroup, function(i)
 				{
-					# columns of ThinParameters: the non-NA ones of thetaMat
-					idx <- which(z$set1[!is.na(z$thetaMat[i, ])])
+					# elements of ThinParameters: bayesGroupSlots (the non-NA
+					# columns of thetaMat, if all groups have all periods)
+					slotCols <- bayesGroupSlots(z, i)
+					ok <- !is.na(slotCols)
+					idx <- which(ok)[z$set1[slotCols[ok]]]
 					m <- matrix(prevBayes$ThinParameters[rowsPrev, i, idx],
 						length(rowsPrev))
 					# in the proposal coordinates: log for the rates
-					rateCols <- z$basicRate[!is.na(z$thetaMat[i, ])][idx]
+					rateCols <- z$basicRate[slotCols[idx]]
 					m[, rateCols] <- log(m[, rateCols])
 					ridge(cov(m))
 				})
@@ -2030,8 +2102,19 @@ covtrob <- function(x){
 					covtrob(prevBayes$ThinPosteriorEta[nfirst:ntot,, drop=FALSE])
 			}
 			z$proposalCov <- lapply(1:z$nGroup, function(i){
+				if (isTRUE(z$anyLatent))
+				{
+					# (Step 28) the group's own varying parameters
+					slotCols <- bayesGroupSlots(z, i)
+					ok <- !is.na(slotCols)
+					idx <- which(ok)[z$set1[slotCols[ok]]]
+				}
+				else
+				{
+					idx <- !effects0$fix[effects0$include]
+				}
 				covtrob(apply(prevBayes$ThinParameters[nfirst:ntot,i,
-														!effects0$fix[effects0$include], drop=FALSE],
+														idx, drop=FALSE],
 								c(1,3), function(x)x))})
 # the inner apply is used here to get rid of the middle dimension i;
 # this dimension is retained because of the drop=FALSE,
@@ -2358,19 +2441,21 @@ initializeBayes <- function(data, effects, algo,
 	
 	allDistances <- lapply(1:length(data),
 		function(i){lapply(data[[i]]$depvars, function(y){attr(y,'distance')})})
-	matDistances <- matrix(unlist(allDistances), nrow=length(data),
-									ncol=length(unlist(allDistances[[1]])), byrow=TRUE)
-	colnames(matDistances) <- names(unlist(allDistances[[1]]))
+	# long format: the groups may have different numbers of periods
+	distTab <- do.call(rbind, lapply(seq_along(data), function(i){
+		d <- unlist(allDistances[[i]])
+		data.frame(group=i, name=names(d), dist=unname(d))}))
 
-	if (min(matDistances) <= 0)
+	if (min(distTab$dist) <= 0)
 	{
 		message('In some groups, there is no change for a dependent variable.')
 		message('This is not allowed.')
 		dist.check <- 3
-		wh <- which((matDistances <= dist.check), arr.ind=TRUE, useNames=FALSE)
+		wh <- distTab[distTab$dist <= dist.check, ]
+		wh <- wh[order(match(wh$name, unique(distTab$name)), wh$group), ]
 		message('The following shows the dependent variables and periods')
 		message('for which there are less than',dist.check+1, 'changes: ')
-		prmatrix(cbind(wh[,1], colnames(matDistances)[wh[,2]], matDistances[wh]),
+		prmatrix(cbind(wh$group, wh$name, wh$dist),
 						rowlab=rep('',dim(wh)[1]),
 						collab=c('group', 'depvar/period', '# changes'), quote=FALSE)
 		message('In any case, there should be no groups with 0 changes.')
@@ -2518,17 +2603,14 @@ initializeBayes <- function(data, effects, algo,
 	# This would lead to different numbers of effects between groups.
 		for (j in 1:length(data[[1]]$depvars))
 		{
-			diverse <- ((any(sapply(1:ngroups,
-						function(i)attr(data[[i]]$depvars[[j]], "uponly"))))&&
-					(!all(sapply(1:ngroups,
-						function(i){attr(data[[i]]$depvars[[j]], "uponly")}))))
+			# unlist: the attributes have one value per period, and the
+			# groups may have different numbers of periods
+			attrAll <- function(a) unlist(lapply(1:ngroups,
+						function(i){attr(data[[i]]$depvars[[j]], a)}))
+			diverse <- (any(attrAll("uponly")) && !all(attrAll("uponly")))
 			diverse <- diverse ||
-					((any(sapply(1:ngroups,
-						function(i)attr(data[[i]]$depvars[[j]], "downonly"))))&&
-					(!all(sapply(1:ngroups,
-					 function(i){attr(data[[i]]$depvars[[j]], "downonly")}))))
-			if (diverse && any(sapply(1:ngroups,
-					function(i){attr(data[[i]]$depvars[[j]], "allowOnly")})))
+					(any(attrAll("downonly")) && !all(attrAll("downonly")))
+			if (diverse && any(attrAll("allowOnly")))
 			{
 			message("\nThere is heterogeneity between the groups with respect to")
 			message("\ngoing up only, or down only, for dependent variable ",
@@ -2699,8 +2781,22 @@ initializeBayes <- function(data, effects, algo,
 	# weight for groupwise precision, relative to global precision:
 	w <- 0.8
 
-	# number of parameters per group:
-	npars <- sum(startupGlobal$requestedEffects$group==1)
+	# Groups may have different numbers of periods (Step 28): the reference
+	# group is the first one with the most basic rate parameters; the rates
+	# of the periods another group does not have are latent parameters.
+	reqEff <- startupGlobal$requestedEffects
+	nRatesGroup <- sapply(1:ngroups, function(i)
+		sum(reqEff$basicRate & (reqEff$group == i)))
+	refGroup <- which.max(nRatesGroup)
+	# the effects of the reference group: its rates and the other effects
+	inRef <- (reqEff$basicRate & (reqEff$group == refGroup)) |
+		((!reqEff$basicRate) & (reqEff$group == 1))
+	# rates of different groups correspond if they have the same dependent
+	# variable and period (within the group)
+	rateKeys <- paste(reqEff$name, reqEff$period)
+	refRateKeys <- rateKeys[reqEff$basicRate & (reqEff$group == refGroup)]
+	# number of parameters per group (of the reference group):
+	npars <- sum(inRef)
 	# requestedEffects must be used, because startupGlobal$effects
 	# includes also all main effects corresponding to interactions,
 	# which is not necessarily the case for startupGlobal$requestedEffects.
@@ -2709,18 +2805,17 @@ initializeBayes <- function(data, effects, algo,
 	if (ngroups >= 2)
 	{
 	#	if ((startupGlobal$pp - npars)%%(ngroups-1) != 0)
-		if (var(sapply(data,function(x){x$observations})) > 1e-6)
-		{
-			stop("Not all groups have the same number of periods.")
-		}
+		# (Step 28: groups may have different numbers of periods; before,
+		# this stopped with "Not all groups have the same number of periods.")
 	}
-	nBasicRatesPerGroup <-
-		sum(startupGlobal$requestedEffects$basicRate) / ngroups
-	if (abs(nBasicRatesPerGroup - round(nBasicRatesPerGroup)) > 1e-6)
+	groupObservations <- sapply(data, function(x){x$observations})
+	if (sum(nRatesGroup) != sum(reqEff$basicRate))
 	{
 		stop("Effects object and data object do not correspond.")
 	}
-	rateParameters <- matrix(NA, nBasicRatesPerGroup, ngroups)
+	# rows: the rates of the reference group; NA for periods a group does
+	# not have
+	rateParameters <- matrix(NA, length(refRateKeys), ngroups)
 	nActors <- rep(0, ngroups)
 	initialEstimates <- matrix(0, ngroups, startupGlobal$pp)
 	factorsBasicRate <- matrix(0, ngroups, startupGlobal$pp)
@@ -2746,16 +2841,16 @@ initializeBayes <- function(data, effects, algo,
 	if (incidentalBasicRates)
 	{
 		z$p1 <- npars - z$p2 - with(startupGlobal$requestedEffects,
-									sum(((type == 'rate') | fix) & (group==1)))
+									sum(((type == 'rate') | fix) & inRef))
 	}
 	else
 	{
-		z$p1 <- npars - z$p2 - with(startupGlobal$requestedEffects, sum(fix & (group==1)))
+		z$p1 <- npars - z$p2 - with(startupGlobal$requestedEffects, sum(fix & inRef))
 	}
 	# Note that z$p1 = sum(z$set1) + (z$nGroup-1)*(number of rate parameters per group)
 	# unless incidentalBasicRates
 
-	if ((data[[1]]$observations >= 3) & (incidentalBasicRates))
+	if (any(groupObservations >= 3) & (incidentalBasicRates))
 	{
 		stop("There is an error in the use of incidentalBasicRates for 2 or more periods.")
 # the error occurs in sampleVaryingParameters
@@ -3014,7 +3109,8 @@ initializeBayes <- function(data, effects, algo,
 		initialEstimates[i,use] <- startup1$theta
 		factorsBasicRate[i,use] <- (1/nActors[i])*startup1$theta
 		# non-rate parameters will be dropped from this object, hence the name
-		rateParameters[,i] <- trafo(startup1$theta[rates])
+		rateParameters[match(rateKeys[reqEff$basicRate & (reqEff$group == i)],
+			refRateKeys), i] <- trafo(startup1$theta[rates])
 		# estimate uncertainties for this group:
 
 		covmati <- chol2inv(chol(
@@ -3041,12 +3137,17 @@ initializeBayes <- function(data, effects, algo,
 		# (which now includes the non-varying effects)
 		z$proposalCov[[i]] <- covmati[
 				!effects0$fix[effects0$include], !effects0$fix[effects0$include]]
+		if (i == refGroup)
+		{
+			effects0Ref <- effects0
+		}
 # Another idea would be to also take the prior into account
 # and use the quasi-posterior. Not pursued now.
 	} # end for (i in 1:ngroups)
 
-	z$effectName <- effects0$effectName[effects0$include]
-	z$effectDepvar <- effects0$name[effects0$include]
+	# (the effects of the reference group, which has all periods)
+	z$effectName <- effects0Ref$effectName[effects0Ref$include]
+	z$effectDepvar <- effects0Ref$name[effects0Ref$include]
 	z$requestedEffects <- startup1$requestedEffects
 	z$FRAN <- getFromNamespace(algo$FRANname, pkgname)
 	z <- initializeFRAN(z, algo, data=data, effects=effects,
@@ -3097,6 +3198,21 @@ initializeBayes <- function(data, effects, algo,
 		   }, periods=groupPeriods - 1, data=z$f[1:z$nGroup]
 			   )
 	z$ratePositions <- lapply(z$rateParameterPosition, unlist)
+	# (Step 28) the reference group (most periods) and the elements of the
+	# parameter vectors of the groups (see bayesGroupSlots)
+	z$refGroup <- refGroup
+	refCols <- sort(c(z$ratePositions[[refGroup]],
+		which(!z$requestedEffects$basicRate)))
+	keysAll <- paste(z$requestedEffects$name, z$requestedEffects$period)
+	z$groupSlots <- lapply(1:z$nGroup, function(i)
+		{
+			slots <- refCols
+			isRate <- z$requestedEffects$basicRate[refCols]
+			own <- z$ratePositions[[i]]
+			slots[isRate] <- own[match(keysAll[refCols[isRate]], keysAll[own])]
+			slots
+		})
+	z$anyLatent <- anyNA(unlist(z$groupSlots))
 	# Indicator of parameters in the parameter vector of length pp,
 	# for which the hierarchical model applies,
 	# which is the set of all parameters without the basic rate parameters:
@@ -3105,7 +3221,7 @@ initializeBayes <- function(data, effects, algo,
 #	z$dependentVariable <- z$requestedEffects$name
 
 	# Number of parameters in each group:
-	z$TruNumPars <- sum( !z$basicRate ) + length(z$ratePositions[[1]])
+	z$TruNumPars <- sum( !z$basicRate ) + length(z$ratePositions[[refGroup]])
 	z$TruNumParsPlus <- z$TruNumPars
 	if (priorRatesFromData < 0)
 	{
@@ -3133,8 +3249,8 @@ initializeBayes <- function(data, effects, algo,
 	vec1 <- 4 - effects$randomEffects[effects$include]
 	vec1[effects$fix[effects$include]] <- 5
 	vec1[z$basicRate] <- 2
-	vec1[z$ratePositions[[1]]] <- 1
-	# now 1=rates group 1; 2=other rates; 3=randomly varying;
+	vec1[z$ratePositions[[refGroup]]] <- 1
+	# now 1=rates group 1 (Step 28: of the reference group); 2=other rates; 3=randomly varying;
 	# 4 = estimated non-varying (eta); 5 = rate & (non-estimated, i.e. fixed).
 	# set1 = (1,2,3) set2 = (4)
 	# Note that fixed rates still have code 1 or 2.
@@ -3171,6 +3287,13 @@ initializeBayes <- function(data, effects, algo,
 	if (z$priorDf + z$nGroup <= z$p1)
 	{
 		z$priorDf <- z$p1 - z$nGroup + 2
+	}
+	if ((priorRatesFromData == 2) && anyNA(rateParameters))
+	{
+		# (Step 28) the robust estimates need all groups to have all periods
+		warning('priorRatesFromData = 2 needs equal numbers of periods; changed to 1.',
+				noBreaks. = TRUE)
+		priorRatesFromData <- 1
 	}
 	if (priorRatesFromData == 2)
 	{
@@ -3210,11 +3333,28 @@ initializeBayes <- function(data, effects, algo,
 	{
 	# Rate parameters are nuisance parameters, and get a data-induced prior;
 	# observed covariance matrix plus a small ridge.
-		z$priorMu[z$ratesInVarying] <- rowMeans(rateParameters)
+		if (anyNA(rateParameters))
+		{
+			# (Step 28) groups with fewer periods: means and covariances over
+			# the groups that have the periods; a covariance that cannot be
+			# computed is 0, a variance the mean of the others
+			z$priorMu[z$ratesInVarying] <- rowMeans(rateParameters, na.rm=TRUE)
+			rateCov <- suppressWarnings(cov(t(rateParameters),
+				use="pairwise.complete.obs"))
+			dv <- diag(rateCov)
+			dv[is.na(dv)] <- mean(dv, na.rm=TRUE)
+			rateCov[is.na(rateCov)] <- 0
+			diag(rateCov) <- dv
+		}
+		else
+		{
+			z$priorMu[z$ratesInVarying] <- rowMeans(rateParameters)
+			rateCov <- cov(t(rateParameters))
+		}
 		z$priorSigma[z$ratesInVarying,] <- 0
 		z$priorSigma[,z$ratesInVarying] <- 0
 		z$priorSigma[z$ratesInVarying,z$ratesInVarying] <-
-			reductionFactor * cov(t(rateParameters))
+			reductionFactor * rateCov
 		diag(z$priorSigma)[z$ratesInVarying] <-
 			(diag(z$priorSigma)[z$ratesInVarying] + 0.01)
 	}
@@ -3222,13 +3362,28 @@ initializeBayes <- function(data, effects, algo,
 	# depending on the prior for the rates:
 	if ((priorRatesFromData >= 0) & (!incidentalBasicRates)) # else all rates are fixed or incidental
 	{
-	z$thetaMat[,z$basicRate] <- pmin(z$thetaMat[,z$basicRate],
-			z$priorMu[z$ratesInVarying] + 2*sqrt(diag(z$priorSigma)[z$ratesInVarying]))
+	rateBound <- z$priorMu[z$ratesInVarying] +
+		2*sqrt(diag(z$priorSigma)[z$ratesInVarying])
+	if (z$anyLatent)
+	{
+		# (Step 28) each rate with the bound of its own period
+		rateSlots <- which(!z$generalParametersInGroup)
+		for (group in 1:z$nGroup)
+		{
+			m <- bayesRateMap(z, group)
+			z$thetaMat[group, m$cols] <- pmin(z$thetaMat[group, m$cols],
+				rateBound[match(m$slots, rateSlots)])
+		}
+	}
+	else
+	{
+	z$thetaMat[,z$basicRate] <- pmin(z$thetaMat[,z$basicRate], rateBound)
 	for (group in 1:z$nGroup)
 	{
 		z$thetaMat[group, z$ratePositions[[group]]] <-
 						pmin(z$thetaMat[group, z$ratePositions[[group]]],
-		z$priorMu[z$ratesInVarying] + 2*sqrt(diag(z$priorSigma)[z$ratesInVarying]))
+		rateBound)
+	}
 	}
 	}
 
@@ -3250,7 +3405,7 @@ initializeBayes <- function(data, effects, algo,
 	# Now generalParametersInGroup is a logical vector of length TruNumPars,
 	# indicating the non-basicRate parameters.
 
-	if (sum(z$basicRate) != z$nGroup*length(z$ratePositions[[1]]))
+	if (sum(z$basicRate) != length(unlist(z$ratePositions)))
 		{
 		stop("Function multi_siena does not allow non-basic rate parameters.")
 		}
@@ -3271,16 +3426,30 @@ initializeBayes <- function(data, effects, algo,
 
 #cat("factorsBasicRate\n", z$factorsBasicRate,"\n")
 #cat("factorsEta\n", z$factorsEta,"\n")
-	meanThetaMat <- colMeans(matrix( z$thetaMat[!is.na(z$thetaMat)],
-									z$nGroup, z$TruNumParsPlus))
+	# (Step 28) latent rates for the periods a group does not have: start at
+	# the mean over the groups that have them
+	z$latent <- NULL
+	if (z$anyLatent)
+	{
+		obs <- bayesGroupParameters(z)
+		z$latent <- matrix(NA_real_, z$nGroup, ncol(obs))
+		for (i in 1:z$nGroup)
+		{
+			miss <- is.na(z$groupSlots[[i]])
+			z$latent[i, miss] <- colMeans(obs[, miss, drop=FALSE], na.rm=TRUE)
+		}
+	}
+	# Potential bug 18 fixed (Step 28): the parameter vectors of the groups
+	# (bayesGroupParameters), not matrix(thetaMat[!is.na(thetaMat)], nGroup,
+	# ...), which mixed the rates of groups and periods for groups with two
+	# or more periods. Identical for one period per group.
+	meanThetaMat <- colMeans(bayesGroupParameters(z))
 	if (priorRatesFromData < 0)
 	{
 		z$muTemp <- matrix(meanThetaMat[z$varyingGeneralParametersInGroup], z$p1, 1)
 	}
 	else
 	{
-	meanThetaMat <- colMeans(matrix( z$thetaMat[!is.na(z$thetaMat)],
-									z$nGroup, z$TruNumPars))
 		z$muTemp <- matrix(meanThetaMat[z$randomParametersInGroup], z$p1, 1)
 	}
 	z$SigmaTemp <- diag(z$p1)
@@ -3505,6 +3674,69 @@ flattenChains <- function(zz)
 		}
 	zz <- do.call(c, zz)
 	zz
+}
+
+##@bayesRefGroup internal multi_siena: the reference group, the first one
+## with the largest number of basic rate parameters (most periods); the
+## parameter vector of every group (ThinParameters[, g, ], mu, Sigma) has
+## the elements of this group. 1 for objects from before this was added.
+bayesRefGroup <- function(z)
+{
+	if (is.null(z$refGroup)) 1L else z$refGroup
+}
+
+##@bayesGroupSlots internal multi_siena: for group g, the column of thetaMat
+## of every element of the group's parameter vector (the elements of the
+## reference group; rates matched by dependent variable and period within
+## the group); NA for a period that group g does not have (its rate is a
+## latent parameter, z$latent). With equal numbers of periods these are the
+## non-NA columns of thetaMat[g, ], in their order, as before.
+bayesGroupSlots <- function(z, g)
+{
+	if (!is.null(z$groupSlots)) z$groupSlots[[g]] else
+		which(!is.na(z$thetaMat[g, ]))
+}
+
+##@bayesGroupParameters internal multi_siena: matrix (groups x elements of
+## the parameter vector) of the parameters of all groups: from theta (as
+## thetaMat), and for the periods a group does not have from latent (as
+## z$latent: same dimensions as the result, NA except for these).
+bayesGroupParameters <- function(z, theta=z$thetaMat, latent=z$latent)
+{
+	do.call(rbind, lapply(seq_len(z$nGroup), function(g)
+	{
+		idx <- bayesGroupSlots(z, g)
+		ok <- !is.na(idx)
+		v <- rep(NA_real_, length(idx))
+		v[ok] <- theta[g, idx[ok]]
+		if (!is.null(latent) && any(!ok))
+		{
+			v[!ok] <- latent[g, !ok]
+		}
+		v
+	}))
+}
+
+##@bayesRateMap internal multi_siena: the columns of thetaMat (cols) of the
+## basic rates of group g and the corresponding elements of its parameter
+## vector (slots; ThinParameters[, g, slots]).
+bayesRateMap <- function(z, g)
+{
+	slots <- which(!z$generalParametersInGroup)
+	if (isTRUE(z$anyLatent))
+	{
+		cols <- z$groupSlots[[g]][slots]
+		ok <- !is.na(cols)
+		list(cols=cols[ok], slots=slots[ok])
+	}
+	else
+	{
+		# As before. Potential bug 19: ratePositions is ordered by period,
+		# then dependent variable, but the slots (columns of thetaMat) by
+		# dependent variable, then period; they differ for two or more
+		# dependent variables with two or more periods.
+		list(cols=z$ratePositions[[g]], slots=slots)
+	}
 }
 
 ##@cholSafe internal multi_siena: upper Cholesky factor of a covariance
