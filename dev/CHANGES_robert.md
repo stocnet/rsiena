@@ -46,7 +46,8 @@ threads; before, it stopped with an error. `prevBayes` works; before, it
 stopped with an error.
 Optional adaptive direction sampling (`set_algorithm_mcmc(adsChains = K)`,
 K >= 4; Step 26): a population of K chains with differential evolution
-proposals; the default (`adsChains = 1`) is unchanged.
+proposals; results over all chains together; also with `prevBayes`. The
+default (`adsChains = 1`) is unchanged.
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -2947,3 +2948,69 @@ test script's own `nmain` between runs.
 - `adsChains = 1`: `multi_baseline.R` IDENTICAL to `multi_dev_plain.rds`
   (C, D, E2 as before); `tests/multiSiena.R` matches its `.Rout.save`.
 - `tools::checkRd` on `man/multi_siena.Rd`: clean.
+
+### 26.5 Results of all chains stacked; ADS with prevBayes (user's request)
+- **Stacked results** (`adsStack`, `R/multi_siena.r:577`, called at 1900):
+  `ThinParameters`, `ThinPosteriorMu`, `ThinPosteriorEta`,
+  `ThinPosteriorSigma`, `ThinBayesAcceptances` = warming iterations of
+  chain 1, then the main phase of chain 1, 2, ..., K; `nmain` becomes K ×
+  nmain (`adsNmainPerChain` keeps the per-chain number). So `z$theta`,
+  print, summary, tests and extract functions (which use rows nwarm+1 to
+  the last) are over all iterations of all chains. Before, only chain 1.
+  `print.summary.sienaBayesFit` (`R/multiprint.r:340`) says how the main
+  phase is made up. `storeAll` keeps chain 1 only.
+- **prevBayes** (restriction removed; incidental rates and
+  `priorRatesFromData < 0` are now checked on prevBayes, 1261-1270):
+  - an earlier population's final states (`adsFinalStates`, new, 1900) are
+    continued, with its gamma factors (`prevAds`, 1446);
+  - further chains: final state of prevBayes + normal perturbation with the
+    covariance matrix of its main-phase posterior draws (pooled over its
+    chains if stacked), per group over the varying parameters, and for
+    eta (1604-1630; `adsStart` takes these, 480);
+  - the 3 cycles that warm up the SAOM chains are done for every chain;
+  - after `improveMH` (newProposalFromPrev) all chains get its scale
+    factors; without gamma factors to take over, gamma is adapted during
+    5 cycles that are not stored (1718), then fixed;
+  - an ADS prevBayes continued without ADS: its `ads*` results are dropped.
+- **Test** `dev/verify/ads_prevbayes.R` (new): stacking (rows = those of each
+  chain, posterior mean = mean over chains), print and summary; ADS→ADS
+  (starts = final states, same gamma factors), usual→ADS (start distances
+  0.96, 0.97, 0.37 posterior sd), ADS→usual. ALL OK.
+- **Verification:** `multi_baseline.R` IDENTICAL to `multi_dev_plain.rds`, and
+  to the build before this change for all runs including D (prevBayes).
+
+### 26.6 ESS of ADS against K usual runs, per parameter
+The ratios of 26.3 were the minimum over the parameters (the slowest one,
+mostly mu of the rate). Per parameter, ESS(ADS)/ESS(4 usual runs) at equal
+time, over 3 seeds: 0.5–3.4, median about 1.4. Largest gains for the slow
+parameters (mu rate 1.2–3.2, eta 1.6–3.0, mu density up to 3.4); the
+variances in Sigma, which mix well already, about 1. (The usual runs
+started from the same initial estimate, which flatters their R-hat.)
+
+### 26.7 Suggestions that change results (not done; random paths differ)
+1. **Tune during warming instead of `improveMH`** (57% of the MCMC time is
+   in `improveMH` cycles whose draws are thrown away): adapt the log scale
+   factors per group and for eta by Robbins–Monro on the acceptance during
+   prewarming and warming (as the gamma factors), fixed in the main phase.
+2. **Proposal covariances from the warming draws** (Haario et al.):
+   `proposalCov[[i]] = 2.38^2/d × cov(warming draws of group i)`, as
+   `newProposalFromPrev` does already for prevBayes. The start covariances
+   (groupwise method of moments estimates) ignore the shrinkage and are 1 to
+   4.6 posterior sd wide (26.2).
+3. **Joint shift of mu and all theta_j** (interweaving / non-centred step):
+   propose theta_j + d for all j and mu + d, accept on the likelihoods.
+   mu of the rate mixes worst everywhere (lowest ESS); for small groups
+   theta_j and mu are strongly dependent, which this step resolves.
+4. **Cholesky instead of `mvrnorm` (eigen)** for the proposals: no sign flips
+   of eigenvectors from last-bit differences (25.5), so paths would agree
+   across platforms and builds; also cheaper.
+5. **Rates on the log scale** with the Jacobian, instead of the truncation at
+   0.01 (not a symmetric MH step, as the comment in
+   `sampleVaryingParameters` says).
+6. **Potential bug 12** (chains use the parameters of the start of the cycle)
+   in the usual path: ADS already uses the current ones.
+7. **ADS chains in parallel**: a basic rate per simulation in C++ (now read
+   from the shared Model per data object), so the rows of all chains run
+   in one threaded call; K times as many rows also evens out the load.
+8. **Thinning**: choose the ML MH steps per batch (`mult`) and
+   `nrunMHBatches` by ESS per second rather than fixed values.

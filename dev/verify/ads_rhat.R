@@ -141,7 +141,9 @@ stack3 <- function(d)
 	}
 	aperm(array(unlist(d), c(dim(d[[1]]), length(d))), c(1, 3, 2))
 }
-mainRows <- function(z) (z$nwarm + 1):(z$nwarm + z$nmain)
+## (for ADS the main rows of each chain: z$nmain is that of all chains)
+mainRows <- function(z) (z$nwarm + 1):(z$nwarm +
+	if (is.null(z$adsNmainPerChain)) z$nmain else z$adsNmainPerChain)
 drawsStd <- function(zs)
 {
 	one <- function(z)
