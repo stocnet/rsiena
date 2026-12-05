@@ -429,6 +429,10 @@ on the `robert` branch.
     most rates). Similarly the positions of the prior in the starting
     values (`objectiveInRandom`, 2956) used group 1 (fixed with
     the reference group; the same with equal periods).
+25. **`PartialBayesResult.RData` is written even with `saveFreq = 0`**
+    (`multi_siena`, the `savePartial()` after phase 2, line 2325): a file in
+    the working directory that the user did not ask for. *Not changed*
+    (behaviour of the original; found in Step 29).
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
 XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
