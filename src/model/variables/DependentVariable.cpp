@@ -629,9 +629,9 @@ namespace siena
 		this->lsimulatedDistance = 0;
 		this->lbasicRateScore = 0;
 		this->lbasicRateDerivative = 0;
+		// the Model's, unless the simulation has its own (multi_siena)
 		this->lbasicRate =
-			this->lpSimulation->pModel()->basicRateParameter(this->pData(),
-															 period);
+			this->lpSimulation->basicRateParameter(this->pData(), period);
 		if (this->networkVariable())
 		{
 			NetworkLongitudinalData *pNetworkData =

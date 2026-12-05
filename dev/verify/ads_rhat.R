@@ -26,7 +26,10 @@
 ## Prints per method: max R-hat, min bulk ESS, time, ESS per minute, and the
 ## acceptance rates of the differential evolution proposals.
 args <- commandArgs(trailingOnly = TRUE)
-lib <- normalizePath(args[1], winslash = "/")
+## <lib> may be several libraries separated by ";": with multiSiena in one
+## of them (the original code: multiSiena 1.2.40 with RSiena 1.6.14),
+## multi_siena is that of multiSiena; it has no adaptive direction sampling.
+lib <- normalizePath(strsplit(args[1], ";")[[1]], winslash = "/")
 toolsLib <- normalizePath(args[2], winslash = "/")
 model <- if (length(args) >= 3) args[3] else "B"
 K <- if (length(args) >= 4) as.integer(args[4]) else 4L
@@ -34,7 +37,10 @@ nMainArg <- if (length(args) >= 5) as.integer(args[5]) else 100L
 nodes <- if (length(args) >= 6) as.integer(args[6]) else 1L
 out <- if (length(args) >= 7 && args[7] != "-") args[7] else NA
 seed0 <- if (length(args) >= 8) as.integer(args[8]) else 0L
-library(RSiena, lib.loc = lib)
+.libPaths(c(lib, .libPaths()))
+useMulti <- nzchar(system.file(package = "multiSiena", lib.loc = lib))
+if (useMulti) library(multiSiena, lib.loc = lib) else
+	library(RSiena, lib.loc = lib)
 library(rstan, lib.loc = c(toolsLib, .libPaths()))
 old <- setwd(tempdir())
 on.exit(setwd(old))
@@ -115,16 +121,41 @@ if (model == "B")
 	nWarmArg <- 10
 }
 
+## Environment variables (Step 27 evaluation):
+##   ADS_NIMPROVE  nImproveMH ("default": that of the library; else 20)
+##   ADS_METHODS   methods to run, e.g. "std,random" (default all three)
+##   ADS_BATCHES   nrunMHBatches (thinning; default as above; "default":
+##                 that of the library)
+##   ADS_MULT      mult of set_algorithm_saom (ML MH steps per batch;
+##                 default that of the library, 5)
+envOr <- function(name, default)
+{
+	v <- Sys.getenv(name)
+	if (v == "") default else v
+}
+nImproveArg <- envOr("ADS_NIMPROVE", "20")
+methods <- strsplit(envOr("ADS_METHODS", "std,fixed,random"), ",")[[1]]
+batchesArg <- envOr("ADS_BATCHES", as.character(nrunMHBatches))
+multArg <- envOr("ADS_MULT", "default")
 run <- function(seed, adsChains = 1, adsGammaRandom = FALSE)
 {
-	mcmc <- set_algorithm_mcmc(nprewarm = 5, nwarm = nWarmArg, nmain = nMainArg,
-		nrunMHBatches = nrunMHBatches, nImproveMH = 20,
-		initgainGroupwise = 0, adsChains = adsChains,
-		adsGammaRandom = adsGammaRandom)
+	extra <- list()
+	if (nImproveArg != "default") extra$nImproveMH <- as.integer(nImproveArg)
+	if (batchesArg != "default") extra$nrunMHBatches <- as.integer(batchesArg)
+	# (the ADS arguments only for ADS: the original code does not have them)
+	if (adsChains > 1)
+	{
+		extra$adsChains <- adsChains
+		extra$adsGammaRandom <- adsGammaRandom
+	}
+	mcmc <- do.call(set_algorithm_mcmc, c(list(nprewarm = 5,
+		nwarm = nWarmArg, nmain = nMainArg,
+		initgainGroupwise = 0), extra))
 	t0 <- proc.time()[["elapsed"]]
 	invisible(capture.output(z <- multi_siena(data = multiData,
-		effects = eff, control_algo = set_algorithm_saom(prML = 2,
-		seed = seed), control_mcmc = mcmc, priorMu = Mu, priorSigma = Sig,
+		effects = eff, control_algo = do.call(set_algorithm_saom,
+		c(list(prML = 2, seed = seed), if (multArg != "default")
+		list(mult = as.numeric(multArg)))), control_mcmc = mcmc, priorMu = Mu, priorSigma = Sig,
 		priorKappa = kappa, reductionFactor = 0.1, saveFreq = 0,
 		nbrNodes = nodes)))
 	z$elapsed <- proc.time()[["elapsed"]] - t0
@@ -187,19 +218,38 @@ summarize <- function(label, draws, elapsed, z = NULL)
 			paste(round(z$adsGammaFactor, 3), collapse = "/")))
 	}
 	list(rhat = rhat, ess = ess, elapsed = elapsed,
-		mean = apply(draws, 3, mean))
+		mean = apply(draws, 3, mean), sd = apply(draws, 3, sd))
 }
 
-cat(sprintf("model %s, K = %d, nmain = %d, nbrNodes = %d, seed0 = %d\n", model,
-	K, nMainArg, nodes, seed0))
-zs <- lapply(seed0 + 1:K, function(s) run(s))
+cat(sprintf("model %s, K = %d, nmain = %d, nbrNodes = %d, seed0 = %d, nImproveMH %s, nrunMHBatches %s, mult %s\n",
+	model, K, nMainArg, nodes, seed0, nImproveArg, batchesArg, multArg))
 res <- list()
-res$std <- summarize("std", drawsStd(zs), sum(sapply(zs, `[[`, "elapsed")))
-zf <- run(seed0 + 1, adsChains = K)
-res$fixed <- summarize("fixed", drawsADS(zf), zf$elapsed, zf)
-zr <- run(seed0 + 1, adsChains = K, adsGammaRandom = TRUE)
-res$random <- summarize("random", drawsADS(zr), zr$elapsed, zr)
-cat("posterior means (std / fixed / random):\n")
-print(round(rbind(std = res$std$mean, fixed = res$fixed$mean,
-	random = res$random$mean), 3))
+if ("std" %in% methods)
+{
+	zs <- lapply(seed0 + 1:K, function(s) run(s))
+	res$std <- summarize("std", drawsStd(zs), sum(sapply(zs, `[[`, "elapsed")))
+	res$stdBayesAcc <- sapply(zs, function(z)
+		colMeans(z$ThinBayesAcceptances[mainRows(z), , drop = FALSE],
+		na.rm = TRUE))
+	res$stdShiftAcc <- sapply(zs, function(z)
+		if (is.null(z$shiftProposals)) NA else
+			z$shiftAccepts / max(1, z$shiftProposals))
+	cat("std: acceptance (main) groups mean", round(mean(res$stdBayesAcc[
+		1:(nrow(res$stdBayesAcc) - 2), ]), 3), " eta",
+		round(mean(res$stdBayesAcc[nrow(res$stdBayesAcc) - 1, ]), 3),
+		" shift", round(mean(res$stdShiftAcc), 3), "\n")
+}
+if ("fixed" %in% methods)
+{
+	zf <- run(seed0 + 1, adsChains = K)
+	res$fixed <- summarize("fixed", drawsADS(zf), zf$elapsed, zf)
+}
+if ("random" %in% methods)
+{
+	zr <- run(seed0 + 1, adsChains = K, adsGammaRandom = TRUE)
+	res$random <- summarize("random", drawsADS(zr), zr$elapsed, zr)
+}
+cat("posterior means:\n")
+print(round(do.call(rbind, lapply(res[intersect(c("std", "fixed", "random"),
+	names(res))], `[[`, "mean")), 3))
 if (!is.na(out)) saveRDS(res, out)

@@ -391,29 +391,51 @@ struct BayesRow
 	int group;
 	int period;
 	int groupPeriod;
+	// the member of the population (adaptive direction sampling, 0-based)
+	// given in the third column of CALLGRID; -1 if CALLGRID has two columns
+	int member;
 	std::unique_ptr<MLSimulation> pSim;
 };
+
+// The number of members of the population: MEMBER = c(member, nMembers).
+int bayesMemberCount(SEXP MEMBER)
+{
+	return Rf_length(MEMBER) >= 2 ? INTEGER(MEMBER)[1] : 1;
+}
 
 // Builds the ML simulations of the rows of CALLGRID (group, period; 1-based),
 // each just after the parameters of its group (row of THETAMAT, groups by
 // parameters, NA for the rates of the other groups) are set: the effects take
 // their parameters when they are created, so later updates do not change
-// them. Afterwards every group's own basic rates are set (the first non-NA
-// value of every column), because the rates are read from the model when a
+// them, and the simulation keeps the basic rates of its group
+// (overrideBasicRate), which are otherwise read from the model when a
 // simulation starts its period. So the rows can run in any order, or at the
-// same time, each with its own group's parameters. setUp(pSim, row) gives a
-// simulation its settings and starting chain.
+// same time, each with its own parameters. Afterwards every group's own basic
+// rates are set on the model (the first non-NA value of every column), as
+// before. setUp(pSim, row) gives a simulation its settings and starting chain.
+// If CALLGRID has a third column (member, 1-based; adaptive direction
+// sampling), THETAMAT has the rows of all nMembers = MEMBER[2] members, member
+// by member, and the parameters of a row are in THETAMAT[(member - 1) *
+// nGroups + group, ].
 template <class SetUp>
 void buildBayesRows(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
-	SEXP THETAMAT, SEXP CALLGRID, vector<BayesRow> * pRows, SetUp setUp)
+	SEXP THETAMAT, SEXP CALLGRID, SEXP MEMBER, vector<BayesRow> * pRows,
+	SetUp setUp)
 {
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
-	int nGroups = Rf_nrows(THETAMAT);
+	int nThetaRows = Rf_nrows(THETAMAT);
 	int nPar = Rf_ncols(THETAMAT);
 	const double * thetaMat = REAL(THETAMAT);
 	int nRows = Rf_nrows(CALLGRID);
 	const int * callGrid = INTEGER(CALLGRID);
+	bool memberColumn = Rf_ncols(CALLGRID) >= 3;
+	int nMembers = memberColumn ? bayesMemberCount(MEMBER) : 1;
+	if (nMembers < 1 || nThetaRows % nMembers != 0)
+	{
+		throw std::invalid_argument("thetaMat does not match the members");
+	}
+	int nGroups = nThetaRows / nMembers;
 	if (nPar != parameterCount(EFFECTSLIST))
 	{
 		throw std::invalid_argument("thetaMat does not match the effects");
@@ -431,13 +453,26 @@ void buildBayesRows(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 			UNPROTECT(1);
 			throw std::invalid_argument("callGrid: invalid group");
 		}
+		row.member = memberColumn ? callGrid[2 * (size_t) nRows + r] - 1 : -1;
+		if (memberColumn && (row.member < 0 || row.member >= nMembers))
+		{
+			UNPROTECT(1);
+			throw std::invalid_argument("callGrid: invalid member");
+		}
 		row.groupPeriod = periodFromStart(*pGroupData, row.group, row.period);
+		int thetaRow = row.group + (memberColumn ? row.member * nGroups : 0);
 		for (int j = 0; j < nPar; j++)
 		{
-			REAL(theta)[j] = thetaMat[row.group + (size_t) nGroups * j];
+			REAL(theta)[j] = thetaMat[thetaRow + (size_t) nThetaRows * j];
 		}
 		updateParameters(EFFECTSLIST, theta, pGroupData, pModel);
 		row.pSim.reset(new MLSimulation((*pGroupData)[row.group], pModel));
+		for (LongitudinalData * pVariableData :
+			(*pGroupData)[row.group]->rDependentVariableData())
+		{
+			row.pSim->overrideBasicRate(pVariableData, row.period,
+				pModel->basicRateParameter(pVariableData, row.period));
+		}
 		setUp(row.pSim.get(), row);
 	}
 	for (int j = 0; j < nPar; j++)
@@ -445,7 +480,7 @@ void buildBayesRows(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		double value = NA_REAL;
 		for (int g = 0; g < nGroups; g++)
 		{
-			double x = thetaMat[g + (size_t) nGroups * j];
+			double x = thetaMat[g + (size_t) nThetaRows * j];
 			if (!ISNAN(x))
 			{
 				value = x;
@@ -463,7 +498,9 @@ void buildBayesRows(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 // multi_siena keeps nMembers chains per group period, the last nMembers of
 // the store): element size - nMembers + member. MEMBER = c(0, 1) is the last
 // stored chain, the one used without adaptive direction sampling.
-size_t bayesChainIndex(const vector<Chain *> & rStore, SEXP MEMBER)
+// A row with a member column (see buildBayesRows) uses that member instead.
+size_t bayesChainIndex(const vector<Chain *> & rStore, SEXP MEMBER,
+	const BayesRow & row)
 {
 	int member = 0;
 	int nMembers = 1;
@@ -471,6 +508,10 @@ size_t bayesChainIndex(const vector<Chain *> & rStore, SEXP MEMBER)
 	{
 		member = INTEGER(MEMBER)[0];
 		nMembers = INTEGER(MEMBER)[1];
+	}
+	if (row.member >= 0)
+	{
+		member = row.member;
 	}
 	if (nMembers < 1 || member < 0 || member >= nMembers ||
 		(int) rStore.size() < nMembers)
@@ -1639,7 +1680,10 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
  * threads.
  *
  * MEMBER = c(member, nMembers) selects the stored chain of each row (see
- * bayesChainIndex); c(0, 1) is the last one.
+ * bayesChainIndex); c(0, 1) is the last one. If CALLGRID has a third column
+ * (member, 1-based), the rows of all members of the population run in one
+ * call, THETAMAT having the rows of all members, member by member (see
+ * buildBayesRows); MEMBER then gives only nMembers.
  *
  * Returns list(accepts, rejects, aborts), each a list with one element per
  * row, as from mlPeriod.
@@ -1661,14 +1705,15 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	const int * nrunMH = INTEGER(NRUNMH);
 
 	vector<BayesRow> rows;
-	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, &rows,
+	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, MEMBER,
+		&rows,
 		[&](MLSimulation * pSim, const BayesRow & row)
 		{
 			const vector<Chain *> & rStore =
 				pModel->rChainStore(row.groupPeriod);
 			setUpMLSimulation(pSim, pModel, row.groupPeriod,
 				pModel->currentPermutationLength(row.period),
-				rStore[bayesChainIndex(rStore, MEMBER)]);
+				rStore[bayesChainIndex(rStore, MEMBER, row)]);
 		});
 	// the flags mlPeriod leaves on the model with onlyLoglik
 	pModel->needScores(false);
@@ -1689,7 +1734,7 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 			runMLSteps(pSim, row.period, nrunMH[r], false, false);
 			finishMLChain(pSim);
 			bayesReplaceChain(pModel, row.groupPeriod,
-				bayesChainIndex(pModel->rChainStore(row.groupPeriod), MEMBER),
+				bayesChainIndex(pModel->rChainStore(row.groupPeriod), MEMBER, row),
 				*pSim->pChain());
 			pModel->currentPermutationLength(row.period,
 				pSim->currentPermutationLength());
@@ -1727,7 +1772,7 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		{
 			BayesRow & row = rows[r];
 			bayesReplaceChain(pModel, row.groupPeriod,
-				bayesChainIndex(pModel->rChainStore(row.groupPeriod), MEMBER),
+				bayesChainIndex(pModel->rChainStore(row.groupPeriod), MEMBER, row),
 				*row.pSim->pChain());
 			pModel->currentPermutationLength(row.period,
 				row.pSim->currentPermutationLength());
@@ -1777,13 +1822,14 @@ SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		nThreads = 1;
 	}
 	vector<BayesRow> rows;
-	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, &rows,
+	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, MEMBER,
+		&rows,
 		[&](MLSimulation * pSim, const BayesRow & row)
 		{
 			const vector<Chain *> & rStore =
 				pModel->rChainStore(row.groupPeriod);
 			pSim->simpleRates(pModel->simpleRates());
-			pSim->pChain(rStore[bayesChainIndex(rStore, MEMBER)]->copyChain());
+			pSim->pChain(rStore[bayesChainIndex(rStore, MEMBER, row)]->copyChain());
 		});
 	// as getChainProbabilities
 	pModel->needScores(false);

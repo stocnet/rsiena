@@ -35,6 +35,7 @@ class Cache;
 class Chain;
 class MiniStep;
 class SdeSimulation;
+class LongitudinalData;
 
 
 // ----------------------------------------------------------------------------
@@ -102,6 +103,15 @@ public:
 	bool needScores() const;
 	bool needDerivatives() const;
 	void overrideModelFlags(bool scores, bool derivatives);
+
+	// The basic rate of a dependent variable in a period: that of the Model,
+	// unless this simulation has its own (overrideBasicRate). Used when
+	// simulations with different parameters run with the same Model
+	// (multi_siena: several chains of one group in one call).
+	double basicRateParameter(LongitudinalData * pVariableData,
+		int period) const;
+	void overrideBasicRate(const LongitudinalData * pVariableData,
+		int period, double value);
 protected:
 	void calculateRates();
 	double grandTotalRate() const;
@@ -192,6 +202,10 @@ private:
 	bool loverrideModelFlags {};
 	bool lneedScores {};
 	bool lneedDerivatives {};
+
+	// see overrideBasicRate
+	std::map<std::pair<const LongitudinalData *, int>, double>
+		lbasicRateOverrides;
 
 };
 

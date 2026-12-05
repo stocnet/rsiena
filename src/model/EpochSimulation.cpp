@@ -990,6 +990,29 @@ double EpochSimulation::grandTotalRate() const {
 /**
  * Stores if simple rates should be used in simulations.
  */
+/**
+ * The basic rate of the dependent variable with the given data in the given
+ * period: the one set by overrideBasicRate, else that of the Model.
+ */
+double EpochSimulation::basicRateParameter(LongitudinalData * pVariableData,
+	int period) const {
+	auto iter = this->lbasicRateOverrides.find(
+		std::make_pair((const LongitudinalData *) pVariableData, period));
+	if (iter != this->lbasicRateOverrides.end()) {
+		return iter->second;
+	}
+	return this->lpModel->basicRateParameter(pVariableData, period);
+}
+
+/**
+ * Gives this simulation its own basic rate for the dependent variable with
+ * the given data in the given period, instead of that of the Model.
+ */
+void EpochSimulation::overrideBasicRate(const LongitudinalData * pVariableData,
+	int period, double value) {
+	this->lbasicRateOverrides[std::make_pair(pVariableData, period)] = value;
+}
+
 void EpochSimulation::simpleRates(bool flag) {
 	this->lsimpleRates = flag;
 }
