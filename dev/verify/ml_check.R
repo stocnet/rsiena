@@ -7,11 +7,6 @@ args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
 library(RSiena, lib.loc = lib)
 n3 <- if (length(args) >= 3) as.integer(args[3]) else 200L
-## RSIENA_THREADS=k: options(RSiena.threads = k) (1: serial, one chain)
-if (nzchar(Sys.getenv("RSIENA_THREADS")))
-{
-	options(RSiena.threads = as.integer(Sys.getenv("RSIENA_THREADS")))
-}
 old <- setwd(tempdir()); on.exit(setwd(old))
 res <- list()
 run <- function(name, alg, data, eff) {

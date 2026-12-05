@@ -240,22 +240,6 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
  are fixed at their values given in \code{x$requestedEffects}.
  The step from the current estimate to the one-step estimate
  is multiplied by \code{r}.
-
- \emph{Threads.} By default the simulations are serial, as in earlier
- versions of RSiena. With \code{nbrNodes} \eqn{\ge 2} (for
- \code{siena07} also \code{useCluster = TRUE}) and no cluster given in
- \code{cl}, the \code{nbrNodes} simulations of each iteration run in
- \code{nbrNodes} threads of the R process instead of separate R processes;
- for maximum likelihood, the periods of every iteration run in threads and
- phase 3 uses \code{nbrNodes} independent Markov chains per period.
- \code{options(RSiena.nodeThreads = FALSE)} gives the separate R processes
- of earlier versions instead.
- \code{options(RSiena.threads = k)} with \eqn{k \ge 2} also runs the periods
- (and groups) of one simulation, and the independent simulations of phases
- 1 and 3, in \code{k} threads.
- Threaded results use other random numbers than the serial simulation, so
- they differ from it within Monte Carlo error; they depend on the seed (and
- \code{nbrNodes}) but not on the number of threads.
 }
 \value{
   \code{siena} returns an object of class \code{\link{sienaFit}}, some parts of which are:

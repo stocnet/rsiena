@@ -79,15 +79,6 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 	#{
 	useStreams <- FALSE
 	#}
-	## Threaded forward simulation (only with RSiena.threads > 1):
-	## the periods (and groups) of this simulation run in parallel threads,
-	## each with its own random stream seeded from R's. Only for plain
-	## simulations.
-	if (sienaThreadedPath() && simstatsThreadable(z, fromFiniteDiff,
-			returnDeps, returnLoglik, randomseed2))
-	{
-		return(simstats0cThreaded(z, x, 1L, sienaThreads(), returnDeps)[[1]])
-	}
     ## z$int2 is the number of processors if iterating by period, so 1 means
     ## we are not. Now have removed option to parallelize by period
 	ans <- .Call(C_forwardModel, PACKAGE=pkgname, z$Deriv, f$pData, seeds,
@@ -175,46 +166,6 @@ simstats0cChunk <- function(z, x, nsims)
 	lapply(seq_len(nsims), function(i) simstats0c(z, x))
 }
 
-##@sienaThreads siena07 Number of threads for forward simulations
-## Parallelization is decided by the user: nbrNodes (see robmon) or
-## options(RSiena.threads = k). Without either, 1: the serial simulation
-## with R's random numbers, as in earlier versions. The threaded results use
-## other random numbers than the serial ones (so they differ within Monte
-## Carlo error), but do not depend on the number of threads.
-sienaThreads <- function()
-{
-	th <- getOption("RSiena.threads")
-	if (is.null(th))
-	{
-		return(1L)
-	}
-	th <- suppressWarnings(as.integer(th))
-	if (length(th) != 1L || is.na(th) || th < 1L)
-	{
-		1L
-	}
-	else
-	{
-		th
-	}
-}
-
-##@sienaThreadedPath siena07 Use the threaded forward simulation?
-## Only for options(RSiena.threads = k) with k > 1 (nbrNodes as threads is
-## decided in robmon).
-sienaThreadedPath <- function()
-{
-	sienaThreads() > 1L
-}
-
-##@sienaSerialRequested siena07 options(RSiena.threads = 1) given?
-## Then maximum likelihood with nbrNodes uses the PSOCK cluster by period, as
-## in earlier versions.
-sienaSerialRequested <- function()
-{
-	!is.null(getOption("RSiena.threads")) && sienaThreads() == 1L
-}
-
 ##@nameSimulatedDeps siena07 Names of the simulated dependent variables
 ## sims[[group]][[variable]][[period]], named by group, variable and period
 ## (periods numbered on through the groups, skipping one between groups).
@@ -235,9 +186,10 @@ nameSimulatedDeps <- function(sims, f)
 	sims
 }
 
-##@simstatsThreadable siena07 Can simstats0c use forwardModelThreaded?
-## Not with finite differences, stored or given seeds, chains, likelihoods,
-## actor statistics, change contributions, or on cluster workers.
+##@simstatsThreadable siena07 Can forwardModelThreaded be used?
+## Only for nbrNodes run as threads (simstatsNodes). Not with finite
+## differences, stored or given seeds, chains, likelihoods, actor statistics,
+## change contributions, or on cluster workers.
 simstatsThreadable <- function(z, fromFiniteDiff=FALSE, returnDeps=FALSE,
 	returnLoglik=FALSE, randomseed2=NULL)
 {
@@ -253,7 +205,7 @@ simstatsThreadable <- function(z, fromFiniteDiff=FALSE, returnDeps=FALSE,
 ## Returns a list of nsims results, each as from simstats0c.
 ## With returnDeps (default z$returnDeps) the simulated dependent variables
 ## are returned as by simstats0c.
-simstats0cThreaded <- function(z, x, nsims, threads=sienaThreads(),
+simstats0cThreaded <- function(z, x, nsims, threads,
 	returnDeps=isTRUE(z$returnDeps))
 {
 	f <- FRANstore()

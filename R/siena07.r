@@ -973,16 +973,9 @@ fromObjectToText <- function(a, type='notex'){
 ## g = min(sqrt(nbrNodes), 2) and the minimum subphase lengths and the 200
 ## extra iterations allowed are divided by g: gain * iterations stays as for
 ## one simulation per step, and the noise per step is not larger
-## (g^2 / nbrNodes <= 1). The old rule: options(RSiena.nodeScaling = "legacy").
+## (g^2 / nbrNodes <= 1).
 nodeScaling <- function(nbrNodes)
 {
-	if (identical(getOption("RSiena.nodeScaling", "default"), "legacy"))
-	{
-		list(gain = sqrt(nbrNodes), iterations = nbrNodes, extra = 1)
-	}
-	else
-	{
-		g <- min(sqrt(nbrNodes), 2)
-		list(gain = g, iterations = g, extra = g)
-	}
+	g <- min(sqrt(nbrNodes), 2)
+	list(gain = g, iterations = g, extra = g)
 }

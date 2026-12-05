@@ -1,6 +1,6 @@
 ## Convergence with many nodes: tconv.max and |dtheta|/se vs a long serial
 ## run, for several seeds. Usage: Rscript nodes_many.R <lib> <nodes,...> [psock]
-## (RSIENA_NODESCALING=legacy for the phase 2 scaling before Step 10)
+## (psock: a PSOCK cluster passed as cl instead of threads)
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
 nodesList <- as.integer(strsplit(args[2], ",")[[1]])
@@ -18,16 +18,14 @@ seff <- includeEffects(seff, transTrip, cycle3, inPop)
 seff <- includeEffects(seff, egoX, altX, simX, interaction1 = "drink")
 seff <- includeEffects(seff, simX, interaction1 = "smoke")
 seff <- includeEffects(seff, avAlt, name = "drink", interaction1 = "fr")
-options(RSiena.nodeThreads = !psock)
-if (nzchar(Sys.getenv("RSIENA_NODESCALING")))
-	options(RSiena.nodeScaling = Sys.getenv("RSIENA_NODESCALING"))
-cat("RSiena.nodeScaling:", getOption("RSiena.nodeScaling", "default"), "\n")
+
 run <- function(nodes, seed, n3 = 1000)
 {
 	alg <- sienaAlgorithmCreate(nsub = 3, n3 = n3, seed = seed, projname = NULL)
+	cl <- if (psock && nodes > 1) parallel::makeCluster(nodes) else NULL
 	t0 <- proc.time()[["elapsed"]]
 	a <- siena07(alg, data = sdata, effects = seff, batch = TRUE, silent = TRUE,
-		nbrNodes = nodes, useCluster = nodes > 1)
+		nbrNodes = nodes, useCluster = nodes > 1, cl = cl)  # siena07 stops cl
 	list(theta = a$theta, se = sqrt(diag(a$covtheta)), tmax = a$tconv.max,
 		el = proc.time()[["elapsed"]] - t0, n2 = a$n - a$phase1Its - a$n3)
 }

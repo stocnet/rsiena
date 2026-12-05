@@ -1,6 +1,7 @@
 ## Larger synthetic data set (n = 300) for profiling and timing; not part of
 ## the equality checks (run_examples.R).
-## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [threads] [nbrNodes] [n2start|none] [cov]
+## Usage: Rscript dev/verify/bench_large.R <lib> [n3] [out.rds] [nbrNodes] [n2start|none] [cov|tri]
+## (Before Step 20 the 4th argument was the number of threads.)
 ## cov: adds the covariate effects inPopX, outActX, egoXaltX, simRecipX for x
 ## tri: adds covariate triad / distance-2 / activity effects (transTripX,
 ##      simXTransTrip, altDist2, totDist2, altXOutAct for x; sameXTransTrip,
@@ -12,12 +13,10 @@ n3 <- if (length(args) >= 2) as.integer(args[2]) else 200
 out <- if (length(args) >= 3) normalizePath(args[3], winslash = "/",
 	mustWork = FALSE) else NULL
 library(RSiena, lib.loc = lib)
-threads <- if (length(args) >= 4) as.integer(args[4]) else 1L
-options(RSiena.threads = threads)
-nodes <- if (length(args) >= 5) as.integer(args[5]) else 1L
-n2start <- if (length(args) >= 6 && args[6] == "none") NULL else 60
-covEffects <- length(args) >= 7 && args[7] == "cov"
-triEffects <- length(args) >= 7 && args[7] == "tri"
+nodes <- if (length(args) >= 4) as.integer(args[4]) else 1L
+n2start <- if (length(args) >= 5 && args[5] == "none") NULL else 60
+covEffects <- length(args) >= 6 && args[6] == "cov"
+triEffects <- length(args) >= 6 && args[6] == "tri"
 old <- setwd(tempdir()); on.exit(setwd(old))
 
 set.seed(20261204)
@@ -71,8 +70,8 @@ t0 <- proc.time()[["elapsed"]]
 ans <- siena07(alg, data = dat, effects = eff, batch = TRUE, silent = TRUE,
 	nbrNodes = nodes, useCluster = nodes > 1)
 el <- proc.time()[["elapsed"]] - t0
-cat(sprintf("bench_large: threads %d nodes %d elapsed %.2f s tconv.max %.3f phase-2 iterations %d (x %d sims)\n",
-	threads, nodes, el, ans$tconv.max, ans$n - ans$phase1Its - ans$n3, nodes))
+cat(sprintf("bench_large: nodes %d elapsed %.2f s tconv.max %.3f phase-2 iterations %d (x %d sims)\n",
+	nodes, el, ans$tconv.max, ans$n - ans$phase1Its - ans$n3, nodes))
 print(round(cbind(theta = ans$theta, se = ans$se), 4))
 if (!is.null(out)) saveRDS(list(theta = ans$theta, se = ans$se,
 	elapsed = el), out)

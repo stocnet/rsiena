@@ -1,7 +1,8 @@
 ## Checks nbrNodes run as threads (Step 10).
 ##
-## 1. Determinism: with nbrNodes = k the results must not depend on the number
-##    of threads (k, or more with options(RSiena.threads)).
+## 1. Determinism: with nbrNodes = k and the same seed, two runs must give
+##    identical results (the threads are always k; each simulated period has
+##    its own random stream, so the scheduling does not matter).
 ## 2. Agreement: estimates with nbrNodes as threads must agree with those of
 ##    the PSOCK cluster (same algorithm, other random numbers) and with the
 ##    serial ones within Monte Carlo error; a second serial seed calibrates.
@@ -30,18 +31,17 @@ seff <- includeEffects(seff, egoX, altX, simX, interaction1 = "drink")
 seff <- includeEffects(seff, simX, interaction1 = "smoke")
 seff <- includeEffects(seff, avAlt, name = "drink", interaction1 = "fr")
 
-fit <- function(nodes, seed, psock = FALSE, threads = 1L, deps = FALSE,
-	n3run = n3)
+fit <- function(nodes, seed, psock = FALSE, deps = FALSE, n3run = n3)
 {
-	options(RSiena.nodeThreads = !psock, RSiena.threads = threads)
+	## psock: a PSOCK cluster passed as cl instead of threads
+	cl <- if (psock && nodes > 1) parallel::makeCluster(nodes) else NULL
 	alg <- sienaAlgorithmCreate(nsub = 3, n3 = n3run, seed = seed,
 		projname = NULL)
 	t0 <- proc.time()[["elapsed"]]
 	ans <- siena07(alg, data = sdata, effects = seff, batch = TRUE,
 		silent = TRUE, nbrNodes = nodes, useCluster = nodes > 1,
-		returnDeps = deps)
-	el <- proc.time()[["elapsed"]] - t0
-	options(RSiena.nodeThreads = TRUE, RSiena.threads = 1L)
+		returnDeps = deps, cl = cl)
+	el <- proc.time()[["elapsed"]] - t0  # siena07 stops cl
 	list(theta = ans$theta, se = sqrt(diag(ans$covtheta)),
 		tmax = ans$tconv.max, elapsed = el, sims = ans$sims,
 		n2 = sum(ans$n2), ans = ans)
@@ -54,9 +54,9 @@ show <- function(nm, m, ref)
 		max(abs(m$theta - ref$theta))))
 }
 
-cat("\n===== determinism: nbrNodes = 4 in 4 vs 12 threads =====\n")
+cat("\n===== determinism: nbrNodes = 4, same seed twice =====\n")
 a <- fit(4, 4321)
-b <- fit(4, 4321, threads = 12L)
+b <- fit(4, 4321)
 det <- identical(a$theta, b$theta) && identical(a$se, b$se)
 cat("identical:", det, "\n")
 
@@ -99,13 +99,12 @@ orig <- RSiena:::sienaNodesAsThreads
 assignInNamespace("sienaNodesAsThreads", function(z, x) TRUE, "RSiena")
 fd <- function(psock)
 {
-	options(RSiena.nodeThreads = !psock)
+	cl <- if (psock) parallel::makeCluster(2) else NULL
 	alg <- sienaAlgorithmCreate(nsub = 2, n3 = 200, seed = 1357, findiff = TRUE,
 		projname = NULL)
 	a <- siena07(alg, data = sdata, effects = getEffects(sdata), batch = TRUE,
-		silent = TRUE, nbrNodes = 2, useCluster = TRUE)
-	options(RSiena.nodeThreads = TRUE)
-	a
+		silent = TRUE, nbrNodes = 2, useCluster = TRUE, cl = cl)
+	a  # siena07 stops cl
 }
 fdT <- fd(FALSE)
 assignInNamespace("sienaNodesAsThreads", orig, "RSiena")

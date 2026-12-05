@@ -650,35 +650,21 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 	chunked <- (phase == 3 || !is.null(nodeThreads)) && (int > 1) &&
 		!z$FinDiff.method && !x$maxlike && !z$thetaFromFile &&
 		!(isTRUE(x$lrt))
-	chunkSize <- if (!is.null(x$parallelChunkSize))
-		max(1L, as.integer(x$parallelChunkSize)) else if (is.null(nodeThreads))
+	chunkSize <- if (is.null(nodeThreads))
 		25L else max(1L, (8L * nodeThreads) %/% int)
 	chunkBuffer <- NULL
 	chunkPos <- 0L
-	## Threaded simulations (only with RSiena.threads > 1, no
-	## cluster): the independent simulations of phase 1 or 3 are run in
-	## batches of threadBatch by forwardModelThreaded and consumed one per
-	## iteration.
-	threads <- sienaThreads()
-	threaded <- (int == 1) && sienaThreadedPath() &&
-		identical(x$FRANname, "simstats0c") && !x$maxlike &&
-		!z$thetaFromFile && !isTRUE(x$lrt) && simstatsThreadable(zsmall)
-	threadBatch <- if (is.null(x$threadBatchSize)) 8L * threads else
-		max(1L, as.integer(x$threadBatchSize))
+	## Maximum likelihood phase 3 with nbrNodes >= 2 run as threads
+	## (z$mlThreads): z$mlChains (= nbrNodes) independent chains per period,
+	## run in threads by mlChainsThreaded in batches of mlBatch iterations
+	## (buffered in threadBuffer); iteration b uses chain b %% chains.
 	threadBuffer <- NULL
 	threadPos <- 0L
-	## Maximum likelihood phase 3 with nbrNodes (z$mlThreads) or
-	## RSiena.threads > 1: z$mlChains (= nbrNodes) independent chains per
-	## period, run in threads by mlChainsThreaded in batches of mlBatch
-	## iterations; iteration b uses chain b %% chains. With one chain
-	## (RSiena.threads only) the iterations are those of one chain, as
-	## before, with the periods in parallel threads.
 	mlThreaded <- (phase == 3) && (int == 1) && isTRUE(x$maxlike) &&
 		identical(x$FRANname, "maxlikec") && !z$thetaFromFile &&
 		!isTRUE(x$lrt) && mlThreadable(zsmall)
 	mlChains <- if (is.null(z$mlChains)) 1L else as.integer(z$mlChains)
-	mlBatch <- if (is.null(x$mlBatchSize)) max(32L, 4L * mlChains) else
-		max(1L, as.integer(x$mlBatchSize))
+	mlBatch <- max(32L, 4L * mlChains)
 	mlStarted <- FALSE
 	for (nit in nits)
 	{
@@ -798,18 +784,7 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 			{
 				x$lrt <- FALSE
 			}
-			if (!x$lrt && threaded)
-			{
-				if (threadPos >= length(threadBuffer))
-				{
-					threadBuffer <- simstats0cThreaded(zsmall, xsmall,
-						min(threadBatch, sum(nits >= nit)), threads)
-					threadPos <- 0L
-				}
-				threadPos <- threadPos + 1L
-				zz <- threadBuffer[[threadPos]]
-			}
-			else if (!x$lrt && mlThreaded)
+			if (!x$lrt && mlThreaded)
 			{
 				if (threadPos >= length(threadBuffer))
 				{

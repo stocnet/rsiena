@@ -5,17 +5,15 @@
 ##           reciprocity) + transitive triplets
 ##   netbeh: + drink behavior: egoX, altX, simX for drink, avAlt (influence)
 ##   ml:     net, maximum likelihood (maxlike = TRUE, otherwise default)
-## Usage: Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [threads|default]
+## Usage: Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [nbrNodes]
+## (nbrNodes >= 2: useCluster = TRUE, nbrNodes simulations in threads)
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
 library(RSiena, lib.loc = lib)
 out <- file.path(normalizePath(dirname(args[2]), winslash = "/"),
 	basename(args[2]))
 reps <- if (length(args) >= 3) as.integer(args[3]) else 3L
-if (length(args) >= 4 && args[4] != "default")
-{
-	options(RSiena.threads = as.integer(args[4]))
-}
+nodes <- if (length(args) >= 4) as.integer(args[4]) else 1L
 setwd(tempdir())
 
 fr <- sienaDependent(array(c(s501, s502, s503), dim = c(50, 50, 3)))
@@ -31,7 +29,8 @@ res <- list()
 one <- function(name, alg, data, eff, rep)
 {
 	t0 <- proc.time()[["elapsed"]]
-	a <- siena07(alg, data = data, effects = eff, batch = TRUE, silent = TRUE)
+	a <- siena07(alg, data = data, effects = eff, batch = TRUE, silent = TRUE,
+		useCluster = nodes > 1, nbrNodes = nodes)
 	el <- proc.time()[["elapsed"]] - t0
 	cat(sprintf("%-7s rep %d: %7.2f s  tconv.max %.3f  theta %s\n", name, rep,
 		el, a$tconv.max, paste(round(a$theta, 3), collapse = " ")))
