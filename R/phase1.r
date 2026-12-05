@@ -709,6 +709,8 @@ makeZsmall <- function(z)
 	zsmall$byWave <- z$byWave
 	zsmall$mlThreads <- z$mlThreads
 	zsmall$bayesThreads <- z$bayesThreads
+	zsmall$adsMember <- z$adsMember
+	zsmall$adsChains <- z$adsChains
 	zsmall
 }
 
