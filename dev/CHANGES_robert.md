@@ -2325,3 +2325,83 @@ Kept:
 - A PSOCK cluster given in `cl`: OK.
 - `tests/newparallel.R`: output equals `.Rout.save` apart from the R version
   and timing lines.
+
+---
+
+## Step 22 — less duplicated code; profiler removed (all bit-identical)
+
+In total 557 lines removed and 277 added in `src` and `R`.
+
+### 22.1 One helper for the two-step path loops (`src/network/TwoStepPaths.h`, new)
+Twelve batched functions of Steps 11/12 each had their own copy of the same
+double loop: for every tie of the ego to an actor h that meets a condition,
+add a weight of h to every j tied to h. The copies differed only in the
+direction of each step, the condition and the weight. They now call
+`addTwoStepPaths(egoTies, pSecond, secondOut, take, weight, acc)`, a
+header-only template (`UnitWeight` for counts). The terms are added in the
+same order as before, as `acc[j] = acc[j] + w`, so the results are
+identical, including floating-point sums. Callers:
+- generic functions: `SameCovariateInStar`, `SameCovariateOutStar`,
+  `SameCovariateTwoPath`, `SameCovariateMixedTwoPath`,
+  `DifferentCovariateInStar`, `DifferentCovariateOutStar`,
+  `WeightedMixedTwoPath` (`values()`);
+- effects: `CovariateTransitiveTriplets`, `SimilarityTransitiveTriplets`,
+  `SameCovariateTransitiveTriplets`, `HomCovariateTransitiveTriplets`,
+  `JumpCovariateTransitiveTriplets` (`calculateContributions()`).
+
+The tests are unchanged, including their exact form: `> EPSILON` in
+`DifferentCovariate*`, and `>= EPSILON` for "different" in
+`SameCovariateTwoPath` / `MixedTwoPath`. Hom and Jump made one pass that
+filled two count arrays; they now make two passes, one per array. These are
+integer counts, so the result is the same.
+`SameCovariateTransitiveReciprocatedTriplets` iterates over reciprocated
+ties (`CommonNeighborIterator`) and is not changed.
+
+### 22.2 Threaded entry points (`src/siena07models.cpp`)
+- `WorkerPool::runTasks(nThreads, nTasks, makeBody)` (line 330) holds the
+  task queue that `forwardModelThreaded` and `mlChainsThreaded` each had:
+  the atomic counter, the stop after a failure, and the cap of the thread
+  count at the number of tasks. Each thread calls `makeBody()` once, on its
+  own thread, for a body that holds its state (simulation objects, the
+  `ThreadRandomStream`, buffers). Used at lines 902 and 1355.
+- `drawTaskSeed()` (276): the 64-bit task seed from two `unif_rand()`
+  draws, in the same order as before (lines 864, 1340).
+- `parameterCount(EFFECTSLIST)` (242): replaces three copies of the loop
+  (lines 442, 1134, 1592).
+- `allocateSims()` (254): the empty `sims[[group]][[variable]][[period]]`
+  list of `forwardModel` (471) and `forwardModelThreaded` (953).
+
+### 22.3 R: one node scaling factor (`R/siena07.r`)
+`nodeScaling()` (line 972) returned the same value g three times (gain,
+iterations, extra), stored in `z$nodeIterDivisor` and `z$nodeExtraDivisor`.
+It now returns g. `siena()` and `siena07()` store it once as
+`z$nodeScale` (lines 155, 393), and `AnnouncePhase` uses it (631, 641).
+
+### 22.4 Profiler removed
+Removed `src/utils/Profiler.h` (Step 4), its 46 `SIENA_PROFILE_SCOPE` /
+`SIENA_PROFILE_DYNAMIC_SCOPE` lines and its 8 includes, in `MLSimulation`,
+`Cache`, `BehaviorVariable`, `DependentVariable`, `NetworkVariable`,
+`EpochSimulation`, `StatisticCalculator` and `siena07models`. They did
+nothing in a normal build. The block in
+`NetworkVariable::calculateTieFlipContributions` that existed only for the
+per-effect scope is gone too. The profiles in Steps 4–8 and the benchmark
+were made with it; to profile again, use an external profiler (for example
+`perf`, or Very Sleepy on Windows).
+
+### 22.5 Verification
+Build with `--preclean`, no compiler warnings.
+- run_examples (10 runs): every component IDENTICAL to
+  `dev_step14_v2.rds`.
+- `ml_check.R`, `missing_check.R`: IDENTICAL.
+- `effects_identity.R`: IDENTICAL. It includes all 25 effects that use the
+  changed functions (`homCovNetNet(In)`, `contrastCovNetNet(In)`,
+  `allDifCovNetNet(In)`, `jumpFrom`, `jumpSharedIn`, the `*WWClosure` /
+  `*WXClosure` / `*XWClosure` family, `toU`, `transTripX`, `simXTransTrip`,
+  `sameXTransTrip`, `diffXTransTrip`, `homXTransTrip`, `homXTransRecTrip`,
+  `jumpXTransTrip`).
+- ML `nbrNodes = 4`: IDENTICAL.
+- `bench_s50.R` with `nbrNodes = 4`: theta, se, tconv.max IDENTICAL; times
+  unchanged (net 0.94 s, netbeh 3.00 s, ML 78.8 s).
+- PSOCK via `cl`: OK.
+- `tests/newparallel.R`: as `.Rout.save` apart from the version and timing
+  lines.
