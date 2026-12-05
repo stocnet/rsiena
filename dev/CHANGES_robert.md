@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 27)
+## Current state (after Step 28)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -55,6 +55,13 @@ theta_j, the chains simulated with the current parameters (bug 12), and the
 ADS chains in one threaded call. ESS per minute ×2.5 (median) and ×3.3 (mu
 of the rate) for the usual algorithm against Step 26 (27.10). Fallback:
 branch `robert-checkpoint-ads`, library `dev/verify/lib_checkpoint`.
+Final benchmark against multiSiena 1.2.40 (27.11): ×2.25 faster serially,
+×5.6 with 4 threads; minimum ESS per minute ×5.3 serially, ×18 (usual) and
+×25 (ADS) with 4 threads; posterior means within Monte Carlo error.
+Step 28: groups may have different numbers of periods (latent rates for the
+periods a group does not have), and potential bug 18 is fixed (mu and Sigma
+from the right rates when groups have 2 or more periods; this changes
+results for such data; one period per group is unchanged).
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -90,7 +97,8 @@ in chunks (Step 2), and phase 2 uses the Step 10 scaling.
 
 **Not changed:**
 - The "Potential bugs" below. They are left for the maintainers, except the
-  two fixed in Step 13.
+  two fixed in Step 13 and, at the user's request, 12 (Step 27.6) and 18
+  (Step 28); 17 went with the rewrite of Step 27.5.
 - The commented-out settings code in
   `NetworkVariable::calculateTieFlipProbabilities`.
 
@@ -376,7 +384,26 @@ on the `robert` branch.
     these values. One period per group is not affected. Possible fix:
     `Thetas <- sapply(1:z$nGroup, function(i) {x <- z$thetaMat[i, ];
     x[!is.na(x)]})[z$randomParametersInGroup, ]` (the order the prior in
-    `sampleVaryingParameters` uses). *Not changed:* it changes results.
+    `sampleVaryingParameters` uses). *Fixed in Step 28.2* (user's request;
+    changes results for groups with 2 or more periods).
+19. **Rates paired in the wrong order with 2 or more dependent variables and
+    2 or more periods** (`averageTheta`, `R/multi_siena.r:1545`;
+    `averageTheta.last`, `sdTheta.last`, `credValues`, `R/sienaprint.r:913,
+    973, 1059`; the truncation of the starting rates, `R/multi_siena.r:3380-
+    3385`). The rate columns of `thetaMat` are variable-major (for each
+    dependent variable the rates of all groups and periods, then its
+    effects), but `ratePositions[[g]]` lists the group's rates period-major
+    (period 1 variable 1, period 1 variable 2, period 2 variable 1, ...).
+    The code pairs the k-th element of `ratePositions[[g]]` with the k-th
+    rate slot of the groupwise vector, so e.g. "rate of variable 1, period 2"
+    receives the value of variable 2, period 1. Effects: the printed
+    averages of the groupwise rates (print / summary) are swapped between
+    variables and periods, and the starting rates are truncated at the bound
+    of another rate. The estimation itself (the MCMC steps, mu, Sigma) uses
+    the right columns. Found in Step 28. *Not changed* for data where all
+    groups have the same number of periods (it changes printed results);
+    with different numbers of periods the new code pairs by name and period
+    (`bayesRateMap`, 28.1), which is correct.
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
 XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
@@ -3194,3 +3221,139 @@ the 9 parameters mu, eta, variances of Sigma):
 (*different load on the machine for that round.) Acceptance in the main
 phase on target: groups 0.24, eta 0.25–0.28, shift 0.23–0.25 (checkpoint:
 eta about 0.5). Posterior means agree within MC error.
+
+### 27.11 Final benchmark against the original (`dev/verify/final_benchmark.R`, `final_benchmark.rds`)
+Model S, nmain 150 per chain, seeds 0, 10, 20, 4 threads, all configurations
+run at once on 24 cores (so they shared the same load; 32.8 min in total).
+"std" = 4 independent runs of the usual algorithm together, "ads" = one run
+with K = 4 chains. Means over the seeds:
+
+| configuration | threads | time (min) | max R-hat | # R-hat > 1.01 | min ESS | median ESS | min ESS/min | median ESS/min |
+|---|---|---|---|---|---|---|---|---|
+| original (multiSiena 1.2.40), std | 1 | 32.3 | 1.12 | 5.0 | 32 | 254 | 1.0 | 7.9 |
+| this branch, std | 1 | 14.4 | 1.05 | 3.3 | 76 | 309 | 5.3 | 21.6 |
+| checkpoint (Step 26), std | 4 | 7.3 | 1.07 | 5.7 | 60 | 212 | 8.1 | 29.4 |
+| checkpoint (Step 26), ads | 4 | 6.8 | 1.04 | 3.3 | 101 | 392 | 15.3 | 59.5 |
+| this branch, std | 4 | 5.8 | 1.04 | 2.3 | 104 | 330 | 18.2 | 57.8 |
+| this branch, ads | 4 | 6.0 | 1.02 | 3.3 | 142 | 405 | 25.0 | 68.0 |
+
+Gains (time = factor faster; ESS per minute = factor more):
+
+| comparison | time | min ESS/min | median ESS/min | max R-hat |
+|---|---|---|---|---|
+| this branch serial vs original | ×2.25 | ×5.3 | ×2.7 | 1.121 → 1.054 |
+| this branch std, 4 threads vs original | ×5.6 | ×18.2 | ×7.4 | 1.121 → 1.041 |
+| this branch ads, 4 threads vs original | ×5.4 | ×25.0 | ×8.7 | 1.121 → 1.024 |
+| this branch std vs checkpoint std | ×1.26 | ×2.2 | ×2.0 | 1.069 → 1.041 |
+| this branch ads vs checkpoint ads | ×1.14 | ×1.6 | ×1.1 | 1.037 → 1.024 |
+| this branch ads vs this branch std | ×0.97 | ×1.4 | ×1.2 | 1.041 → 1.024 |
+
+Posterior means (mu, eta, variances of Sigma), pooled over seeds and
+methods, against the original in units of the Monte Carlo standard error:
+max |difference| 2.19 (this branch serial), 1.70 (checkpoint), 1.84 (this
+branch with threads), over 9 parameters each; at most 0.18 posterior sd.
+All within Monte Carlo error.
+
+## Step 28 — multi_siena: groups with different numbers of periods (latent rates); potential bug 18 fixed (user's request)
+
+Before, `multi_siena` stopped with "Not all groups have the same number of
+periods." Now the groupwise parameter vector (with expected value mu and
+covariance Sigma) has the rates of the largest number of periods; period k
+of a group is matched to period k of the others. For a group with fewer
+periods, the rates of its missing periods are latent: drawn by Gibbs from
+their conditional normal given the group's other parameters, mu and Sigma.
+They have no likelihood, so integrating them out gives exactly the model in
+which these periods do not exist: the posterior of all other parameters is
+unchanged, the latent values only add Monte Carlo noise. Data in which all
+groups have one period give identical results (test 1 below); data in which
+all groups have the same number P >= 2 of periods change through the bug 18
+fix only.
+
+### 28.1 Design (`R/multi_siena.r`)
+- Reference group (`z$refGroup`): the first group with the most rates
+  (`initializeBayes`, 2788-2797). Its effect names are used for the output
+  (`effects0Ref`, 3142-3150). `z$p1`, `TruNumPars`, `vec1` use it instead of
+  group 1.
+- `z$groupSlots[[g]]` (3207): for each element of the reference vector, the
+  `thetaMat` column of group g, or NA for a missing period; rates matched by
+  dependent variable and period (`paste(name, period)`), others shared.
+  `z$anyLatent` (3215).
+- `z$latent` (3431-3435): nGroup × length of the reference vector, NA except
+  at the missing slots; started at the mean over the groups that have the
+  slot.
+- New helpers (3683-3740): `bayesRefGroup`, `bayesGroupSlots` (the group's
+  columns: `groupSlots` or, if absent, the non-NA columns as before),
+  `bayesGroupParameters` (the full groupwise vectors: observed slots from
+  `thetaMat`, missing slots from `latent`), `bayesRateMap` (the group's rate
+  columns paired with the rate slots: by name and period when `anyLatent`,
+  otherwise the old pairing, see potential bug 19).
+- `sampleLatent` (1508; called after `sampleMuSigma`, 424): conditional
+  normal draw with `cholSafe` / `rmvnormChol`, for the varying parameters
+  (`varyingSelection`, 1496: `varyingGeneralParametersInGroup` if
+  `priorRatesFromData < 0`, else `randomParametersInGroup`).
+- The prior terms use the full vectors: `sampleVaryingParameters` (938,
+  944), `adsStepMember` (781). With `onlyRates`, the restricted proposal is
+  mapped to the group's own coordinates (913-917).
+- `sampleShift` (1106-1166): the shift moves observed slots in `thetaMat`
+  and missing slots in `latent` (`latentNew`), accepted together.
+- Storage: `ThinParameters` and the ADS copies take `thetaMat[group,
+  bayesGroupSlots(z, group)]` (105, 141), so a missing period is NA;
+  `latent` is part of the ADS chain state (`adsFields`, 474).
+- prevBayes: the group covariances (2040) and `newProposalFromPrev` (2075)
+  use the slots.
+- `initializeBayes`: the stop for unequal periods is removed;
+  `rateParameters` (2818) has one row per reference rate, NA where a group
+  lacks the period; the incidental-rates check uses `groupObservations`
+  (2811, 2853); the distance check (2445-2456) and the
+  uponly / downonly / allowOnly check (2608-2613) work with different
+  numbers of periods (long format; `unlist` instead of `sapply`, which gave
+  a list and failed). For equal periods both checks decide as before (the
+  listing of variables with few changes is ordered by variable, then group,
+  as before).
+- `priorRatesFromData = 2` with NA rates: falls back to 1 with a warning
+  (3294); the robust estimator needs complete rows. `= 1` with NA: means
+  over the groups that have the period, pairwise covariances (NA diagonal →
+  mean of the others, NA off-diagonal → 0) (3341). Without NA the
+  computation is unchanged (3351).
+- Starting values: the truncation of the rates (3365-3385) pairs by
+  `bayesRateMap` when `anyLatent`, else as before; the starting mu is the
+  mean of the full vectors (3446).
+- `averageTheta` (1545) uses `bayesRateMap`.
+
+### 28.2 Potential bug 18 fixed
+`sampleMuSigma` (1431) now takes `Thetas <- t(bayesGroupParameters(z))
+[varyingSelection(), ]`: one column per group, its parameters in the order
+of the groupwise vector. Before, the non-NA values of `thetaMat` were read
+column by column into blocks of nGroup, which mixed groups and periods of
+the rates when the groups had 2 or more periods. Same for the starting mu
+(3446). With one period per group both give the same matrix, so those
+results are identical.
+
+### 28.3 Other files
+- `R/sienaprint.r` (913, 973, 1059): `averageTheta.last`, `sdTheta.last`,
+  `credValues` pair the rates with `bayesRateMap`.
+- `R/bayesTest.r` (71, 276-278, 318, 498): rate positions of the reference
+  group; `extract_posteriorMeans` reads the group's slots, so a missing
+  period is NA.
+- `R/multiGOF.r` (59): keeps the non-NA slots of a group with fewer periods.
+- `man/multi_siena.Rd`: Details paragraph on different numbers of periods
+  and latent rates; `priorRatesFromData = 2` falls back to 1.
+
+### 28.4 Verification
+- Test 1, one period per group (`multi_baseline.R`, runs A-E including
+  prevBayes): all results identical to Step 27; only the estimation date in
+  the LaTeX table differs.
+- `dev/verify/multi_periods.R` (new): 6 groups of 25 actors, 3 with 2
+  periods and 3 with 1; network only, and network + behaviour (2 dependent
+  variables). Checks: reference group and `p1`; `ThinParameters` NA exactly
+  at the missing periods; latent rates finite and only there; mu of the
+  period-2 rate in the range of the groups' rates; print, summary
+  (`allGroups`), `extract_posteriorMeans`, `shortBayesResults`,
+  `test_parameter`, `simulate` for groups with 2 and 1 periods; ADS (K = 4)
+  and prevBayes; every group's rate slot points to its own rate of the same
+  variable and period; all groups with 2 periods (bug 18 path): mu of each
+  rate close to the mean of the groups' rates of that period. ALL OK with 1
+  and 2 threads.
+- `ads_prevbayes.R` ALL OK, `ads_stacked_check.R` OK (144 comparisons,
+  difference 0), both with 2 threads; `tests/multiSiena.R` output identical
+  to `tests/multiSiena.Rout.save` except the timing.
