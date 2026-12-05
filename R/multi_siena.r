@@ -114,6 +114,31 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 #				t(zm$ans.last$fra)[z$set2,,drop=FALSE]
 #		z$ThinEtaHessian[z$iimain, ,] <<-
 #				as.double(zm$ans.last$dff[z$set2,z$set2,drop=FALSE])
+		if (z$adsChains > 1)
+		{
+			nNew <- z$adsProposals - adsProposalsStored
+			if (nNew > 0)
+			{
+				acc <- (z$adsAccepts - adsAcceptsStored) / nNew
+				z$adsThinAcceptance[z$iimain, ] <<-
+					c(mean(acc[, 1:z$nGroup]), mean(acc[, z$nGroup + 1]))
+			}
+			adsAcceptsStored <<- z$adsAccepts
+			adsProposalsStored <<- z$adsProposals
+			for (k in 1:z$adsChains)
+			{
+				s <- adsState[[k]]
+				z$adsThinPosteriorMu[z$iimain, , k] <<- s$zm$posteriorMu[nrun, ]
+				z$adsThinPosteriorEta[z$iimain, , k] <<- s$zm$posteriorEta[nrun, ]
+				z$adsThinPosteriorSigma[z$iimain, , , k] <<-
+					s$zm$PosteriorSigma[nrun, , ]
+				for (group in 1:z$nGroup)
+				{
+					z$adsThinParameters[z$iimain, group, , k] <<-
+						s$z$thetaMat[group, !is.na(s$z$thetaMat[group, ])]
+				}
+			}
+		}
 		z$sub <<- z$sub + nrun
 	} # end storeData
 
@@ -257,11 +282,40 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 	# is for the storage in the object produced
 	# and for its by-effects on the MCMC state:
 	# thetaMat, muTemp, sigmaTemp
+		if (change && !is.null(adsState))
+		{
+			# adaptive direction sampling: the population of chains
+			# (from adsStart, after the first improveMH)
+			return(MCMCcycleADS(nrunMH, nSampVar, nSampCons, nSampRate, bgain))
+		}
+		startCycle(nrunMH)
+		for (i in 1:nrunMH)
+		{
+		# This is the hot loop.
+			if (i%%10 == 0)
+			{
+				cat(".") # show something is happening
+				flush.console()
+			}
+			cycleIteration(i, nSampVar, nSampCons, nSampRate, change, bgain)
+		}
+		endCycle(nrunMH)
+	#if(change)
+	#{
+	#cat('\n mcmcc \n', print(z$thetaMat), '\n')
+	#browser()
+	#}
+	#zm
+	} # end MCMCcycle
+
+	##@startCycle internal multi_siena; the stores of one MCMCcycle
+	startCycle <- function(nrunMH)
+	{
 		zm <<- list()
 		zm$accepts <<- matrix(NA, nrow=z$nGroup, nrunMH)
-		# local (it was assigned with <<-, which put a copy in the user's
+		# (acceptsEta was assigned with <<-, which put a copy in the user's
 		# global environment; only the local copy was used)
-		acceptsEta <- rep(NA, nrunMH)
+		zm$acceptsEta <<- rep(NA, nrunMH)
 		zm$MHaccepts <<- array(NA, dim=c(nrunMH, z$nGroup,
 							  z$nDependentVariables, 10))
 		zm$MHrejects <<- array(NA, dim=c(nrunMH, z$nGroup,
@@ -273,108 +327,411 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		zm$PosteriorSigma <<- array( NA, dim=c(nrunMH, z$p1, z$p1))
 		zm$BayesAcceptances <<- rep(NA, z$nGroup+2)
 		zsmall <<- makeZsmall(z)
+	}
 
+	##@cycleIteration internal multi_siena; one iteration of MCMCcycle
+	cycleIteration <- function(i, nSampVar, nSampCons, nSampRate, change,
+								bgain)
+	{
+#	# sample MH steps in the network chain:
+		# Only the acceptance counts of these steps are used; earlier they
+		# were done by z$FRAN (maxlikec), which also computed scores, and
+		# in the last run derivatives and log likelihoods, all unused.
+		ans <- bayesChainSteps(zsmall)
+		# The chains have changed: no stored log likelihoods.
+		logpCache <<- NULL
+		if (z$p1 > 0)
+		{
+#		# sample the group-level parameters:
+			# First prepare eigenvalues and inverse of SigmaTemp
+			# for use in dmvnorm2 in sampleVaryingParameters
+			z$SigmaTemp <<- correctMatrix(z$SigmaTemp, z$delta)
+			z$SigmaTemp.evs <<-
+				eigen(z$SigmaTemp, symmetric=TRUE, only.values=TRUE)$values
+			if (inherits(try(z$SigmaTemp.inv <<- chol2inv(chol(z$SigmaTemp)),
+				silent=TRUE), "try-error"))
+			{ # practically impossible given correctMatrix
+				message('Covariance matrix z$SigmaTemp is non-invertible;')
+				if (nmain <= z$p1 + 2)
+				{
+					message('this may be because nmain is too small;')
+				}
+				message('or perhaps the model is not identified; please check.')
+				stop('Inversion error in Cholesky decomposition.')
+			}
+
+			for (i2 in 1:nSampVar)
+			{
+				mcmcc.accept <- sampleVaryingParameters(change, bgain)
+			}
+		# extra sampling of basic rate parameters:
+			if (nSampRate >= 1)
+			{
+				for (i2 in 1:nSampRate)
+				{
+					sampleVaryingParameters(change, bgain, onlyRates=TRUE)
+				}
+			}
+		}
+		if (any(z$set2))
+		{
+			for (i2 in 1:nSampCons)
+			{
+				sampleConstantParameters(change)
+			}
+		}
+		else
+		{
+			z$acceptEta <<- 2*targetMHProb
+	# 0.5 is twice the target probability of acceptance in improveMH,
+	# and signifies in improveMH that nothing is to be done
+	# with respect to z$scaleFactor0 and z$scaleFactorEta.
+	# The "twice" is because
+	# the two methods for proposing eta are used in alternation,
+	# so only half the number of runs is used.
+		}
+	# update grand means muTemp and covariance SigmaTemp
+	# do we need to check that there are more than one group?
+		if ( z$nGroup > 1)
+		{
+			# sample the global parameters:
+			sampleMuSigma()
+			zm$posteriorMu[i, ] <<- z$muTemp
+			zm$posteriorEta[i,] <<- z$thetaMat[1,z$set2]
+			zm$PosteriorSigma[i, ,] <<- z$SigmaTemp
+		}
+		zm$accepts[, i] <<- mcmcc.accept
+		zm$acceptsEta[i] <<- z$acceptEta
+		zm$MHaccepts[i, , , ] <<-
+			t(do.call(cbind,
+				  tapply(ans$accepts, factor(z$callGrid[, 1]),
+						 function(x)Reduce("+", x))))
+		zm$MHrejects[i, , , ] <<-
+			t(do.call(cbind, tapply(ans$rejects, factor(z$callGrid[, 1]),
+								function(x)Reduce("+", x))))
+		zm$MHaborts[i, , , ] <<- t(do.call(cbind,
+								tapply(ans$aborts,
+										factor(z$callGrid[, 1]),
+										function(x)Reduce("+", x))))
+		zm$ans.last <<- ans
+	}
+
+	##@endCycle internal multi_siena; acceptances of one MCMCcycle
+	endCycle <- function(nrunMH)
+	{
+		etaAcceptances0 <- sum(zm$acceptsEta[2*(1:(nrunMH %/% 2))])
+		etaAcceptances1 <- sum(zm$acceptsEta[2*(1:(nrunMH %/% 2))-1])
+		zm$BayesAcceptances <<- c(rowSums(zm$accepts),
+				etaAcceptances0, etaAcceptances1)
+	}
+
+	## Adaptive direction sampling (control_mcmc$adsChains = K >= 4).
+	## A population of K chains, each with its own parameters (thetaMat,
+	## muTemp, SigmaTemp), scale factors and ML chains (augmented data, the
+	## chain store slot z$adsMember). Every iteration each member makes the
+	## usual steps (MH steps of its ML chains, random walk proposals for the
+	## varying and constant parameters, Gibbs step for mu and Sigma), with the
+	## parameters it has at that moment; then each member makes a differential
+	## evolution proposal (ter Braak 2006; Bergm's adaptive direction
+	## sampling) for the varying parameters of every group and for eta:
+	##   theta' = theta + gamma * (theta_a - theta_b) + e,
+	## with a and b two different members of the other half of the population
+	## (the halves are updated in turn, as in Bergm, so that the members used
+	## for the direction are not changed while it is used) and e a small
+	## normal perturbation (variance adsNoise times the random walk proposal).
+	## Each member's step leaves its own posterior invariant, so every member
+	## is a chain for the posterior, and the members can be compared to judge
+	## convergence (R-hat). Member 1 gives the usual results of multi_siena;
+	## z$adsThinPosteriorMu, ... hold those of all members.
+	adsFields <- c("thetaMat", "muTemp", "SigmaTemp", "scaleFactors",
+		"scaleFactor0", "scaleFactorEta", "acceptEta")
+	adsNoise <- 0.01
+
+	##@adsSave internal multi_siena; store the state of member k
+	adsSave <- function(k)
+	{
+		adsState[[k]] <<- list(z=z[adsFields], zm=zm, logpCache=logpCache)
+	}
+
+	##@adsLoad internal multi_siena; make member k the current state
+	adsLoad <- function(k)
+	{
+		s <- adsState[[k]]
+		for (nm in adsFields)
+		{
+			z[[nm]] <<- s$z[[nm]]
+		}
+		zm <<- s$zm
+		logpCache <<- s$logpCache
+		z$adsMember <<- k - 1L
+	}
+
+	##@adsStart internal multi_siena; create the population: copies of the
+	## ML chains for every member, and somewhat overdispersed starting
+	## parameters: normal perturbations with the covariance matrices of the
+	## random walk proposals as tuned by the first improveMH
+	## (scaleFactors * proposalCov, scaleFactorEta * proposalC0eta), about
+	## one posterior standard deviation; mu and Sigma then drawn given the
+	## perturbed parameters. (The covariance matrices of the initial
+	## groupwise estimates themselves, proposalCov, gave 1-2 posterior sd for
+	## groups of 25 actors and up to 4.6 for groups of 5 actors, too far:
+	## those members started far off, and Sigma was inflated.)
+	adsStart <- function()
+	{
+		K <- z$adsChains
+		f <- FRANstore()
+		callGrid <- z$callGrid
+		storage.mode(callGrid) <- "integer"
+		.Call(C_bayesCopyChains, PACKAGE=pkgname, f$pData, f$pModel,
+			callGrid, K - 1L)
+		adsState <<- vector("list", K)
+		# the starting parameters of the members
+		z$adsStartThetaMat <<- list(z$thetaMat)
+		z$adsMember <<- 0L
+		adsSave(1)
+		for (k in 2:K)
+		{
+			adsLoad(1)
+			z$adsMember <<- k - 1L
+			logpCache <<- NULL
+			thetaNew <- z$thetaMat
+			for (i in 1:z$nGroup)
+			{
+				tmp <- thetaNew[i, z$set1]
+				use <- !is.na(tmp)
+				tmp[use] <- tmp[use] + mvrnorm(1, mu=rep(0, sum(use)),
+					Sigma=z$scaleFactors[i] * z$proposalCov[[i]])
+				thetaNew[i, z$set1] <- tmp
+			}
+			if (any(z$set2))
+			{
+				thetaNew[, z$set2] <- thetaNew[, z$set2] + matrix(
+					mvrnorm(1, mu=rep(0, z$p2),
+						Sigma=z$scaleFactorEta * z$proposalC0eta),
+					z$nGroup, z$p2, byrow=TRUE)
+			}
+			# rates stay at least 0.01
+			small <- matrix(z$basicRate, z$nGroup, ncol(thetaNew), byrow=TRUE) &
+				(thetaNew < 0.01)
+			small[is.na(small)] <- FALSE
+			thetaNew[small] <- z$thetaMat[small]
+			z$thetaMat <<- thetaNew
+			if (z$nGroup > 1)
+			{
+				sampleMuSigma()
+			}
+			adsSave(k)
+			z$adsStartThetaMat[[k]] <<- thetaNew
+		}
+		adsLoad(1)
+		nIter <- nwarm + nmain
+		z$adsThinPosteriorMu <<- array(NA, dim=c(nIter, z$p1, K))
+		z$adsThinPosteriorEta <<- array(NA, dim=c(nIter, z$p2, K))
+		z$adsThinPosteriorSigma <<- array(NA, dim=c(nIter, z$p1, z$p1, K))
+		z$adsThinParameters <<- array(NA,
+			dim=c(nIter, z$nGroup, z$TruNumParsPlus, K),
+			dimnames=list(NULL, NULL, getNames(z), NULL))
+		# numbers of accepted differential evolution proposals:
+		# per member, for the varying parameters of each group, and for eta
+		z$adsAccepts <<- matrix(0, K, z$nGroup + 1)
+		z$adsProposals <<- 0
+		# acceptance proportions of the differential evolution proposals in
+		# each stored iteration (varying parameters, eta), averaged over the
+		# members: low while the members are far apart (far from the
+		# stationary region, long steps), so they show convergence
+		z$adsThinAcceptance <<- matrix(NA, nIter, 2,
+			dimnames=list(NULL, c("varying", "eta")))
+		adsAcceptsStored <<- z$adsAccepts
+		adsProposalsStored <<- 0
+		# gamma = factor * 2.38/sqrt(2d); with adsGamma = NULL the factors
+		# (varying parameters, eta) are adapted during the warming phase
+		# (as Bergm: log factor += (acceptance - target)/(n+1)^0.6), towards
+		# targetMHProb, and fixed afterwards, so that the main phase is a
+		# Markov chain with fixed proposals
+		z$adsGammaFactor <<- c(1, 1)
+		adsAdapting <<- is.null(z$adsGammaValue)
+		adsAdaptSteps <<- 0
+	}
+
+	##@adsTuned internal multi_siena; after improveMH: all members get the
+	## scale factors of member 1
+	adsTuned <- function()
+	{
+		adsSave(1)
+		# end of the adaptation of gamma (after the warming phase)
+		adsAdapting <<- FALSE
+		for (k in 2:z$adsChains)
+		{
+			for (nm in c("scaleFactors", "scaleFactor0", "scaleFactorEta"))
+			{
+				adsState[[k]]$z[[nm]] <<- z[[nm]]
+			}
+		}
+	}
+
+	##@adsGammaDraw internal multi_siena; gamma for a proposal in d dimensions
+	adsGammaDraw <- function(d, which)
+	{
+		g <- if (is.null(z$adsGammaValue))
+			z$adsGammaFactor[which] * 2.38/sqrt(2*d) else z$adsGammaValue
+		if (z$adsRandomGamma)
+		{
+			g <- g * runif(1, 0.5, 1.5)
+		}
+		g
+	}
+
+	##@MCMCcycleADS internal multi_siena; MCMCcycle for the population
+	MCMCcycleADS <- function(nrunMH, nSampVar, nSampCons, nSampRate, bgain)
+	{
+		K <- z$adsChains
+		for (k in 1:K)
+		{
+			adsLoad(k)
+			startCycle(nrunMH)
+			adsSave(k)
+		}
 		for (i in 1:nrunMH)
 		{
-		# This is the hot loop.
-#	# sample MH steps in the network chain:
 			if (i%%10 == 0)
 			{
 				cat(".") # show something is happening
 				flush.console()
 			}
-			# Only the acceptance counts of these steps are used; earlier they
-			# were done by z$FRAN (maxlikec), which also computed scores, and
-			# in the last run derivatives and log likelihoods, all unused.
-			ans <- bayesChainSteps(zsmall)
-			# The chains have changed: no stored log likelihoods.
-			logpCache <<- NULL
-			if (z$p1 > 0)
+			for (k in 1:K)
 			{
-#		# sample the group-level parameters:
-			# First prepare eigenvalues and inverse of SigmaTemp
-			# for use in dmvnorm2 in sampleVaryingParameters
-				z$SigmaTemp <<- correctMatrix(z$SigmaTemp, z$delta)
-				z$SigmaTemp.evs <<-
-					eigen(z$SigmaTemp, symmetric=TRUE, only.values=TRUE)$values
-				if (inherits(try(z$SigmaTemp.inv <<- chol2inv(chol(z$SigmaTemp)),
-					silent=TRUE), "try-error"))
-				{ # practically impossible given correctMatrix
-					message('Covariance matrix z$SigmaTemp is non-invertible;')
-					if (nmain <= z$p1 + 2)
-					{
-						message('this may be because nmain is too small;')
-					}
-					message('or perhaps the model is not identified; please check.')
-					stop('Inversion error in Cholesky decomposition.')
-				}
-
-				for (i2 in 1:nSampVar)
-				{
-					mcmcc.accept <- sampleVaryingParameters(change, bgain)
-				}
-			# extra sampling of basic rate parameters:
-				if (nSampRate >= 1)
-				{
-					for (i2 in 1:nSampRate)
-					{
-						sampleVaryingParameters(change, bgain, onlyRates=TRUE)
-					}
-				}
+				adsLoad(k)
+				# the ML chains take the current parameters of the member
+				zsmall <<- makeZsmall(z)
+				cycleIteration(i, nSampVar, nSampCons, nSampRate, TRUE, bgain)
+				adsSave(k)
 			}
-			if (any(z$set2))
-			{
-				for (i2 in 1:nSampCons)
-				{
-					sampleConstantParameters(change)
-				}
-			}
-			else
-			{
-				z$acceptEta <<- 2*targetMHProb
-		# 0.5 is twice the target probability of acceptance in improveMH,
-		# and signifies in improveMH that nothing is to be done
-		# with respect to z$scaleFactor0 and z$scaleFactorEta.
-		# The "twice" is because
-		# the two methods for proposing eta are used in alternation,
-		# so only half the number of runs is used.
-			}
-		# update grand means muTemp and covariance SigmaTemp
-		# do we need to check that there are more than one group?
-			if ( z$nGroup > 1)
-			{
-				# sample the global parameters:
-				sampleMuSigma()
-				zm$posteriorMu[i, ] <<- z$muTemp
-				zm$posteriorEta[i,] <<- z$thetaMat[1,z$set2]
-				zm$PosteriorSigma[i, ,] <<- z$SigmaTemp
-			}
-			zm$accepts[, i] <<- mcmcc.accept
-			acceptsEta[i] <- z$acceptEta
-			zm$MHaccepts[i, , , ] <<-
-				t(do.call(cbind,
-					  tapply(ans$accepts, factor(z$callGrid[, 1]),
-							 function(x)Reduce("+", x))))
-			zm$MHrejects[i, , , ] <<-
-				t(do.call(cbind, tapply(ans$rejects, factor(z$callGrid[, 1]),
-									function(x)Reduce("+", x))))
-			zm$MHaborts[i, , , ] <<- t(do.call(cbind,
-									tapply(ans$aborts,
-											factor(z$callGrid[, 1]),
-											function(x)Reduce("+", x))))
+			adsMove()
 		}
-		etaAcceptances0 <- sum(acceptsEta[2*(1:(nrunMH %/% 2))])
-		etaAcceptances1 <- sum(acceptsEta[2*(1:(nrunMH %/% 2))-1])
-		zm$BayesAcceptances <<- c(rowSums(zm$accepts),
-				etaAcceptances0, etaAcceptances1)
-		zm$ans.last <<- ans
-#if(change)
-#{
-#cat('\n mcmcc \n', print(z$thetaMat), '\n')
-#browser()
-#}
-	#zm
-	} # end MCMCcycle
+		for (k in 1:K)
+		{
+			adsLoad(k)
+			endCycle(nrunMH)
+			adsSave(k)
+		}
+		adsLoad(1)
+	}
+
+	##@adsMove internal multi_siena; differential evolution proposals for
+	## all members, the two halves of the population in turn
+	adsMove <- function()
+	{
+		K <- z$adsChains
+		acceptsBefore <- z$adsAccepts
+		half <- K %/% 2
+		blocks <- list(1:half, (half + 1):K)
+		for (b in 1:2)
+		{
+			others <- blocks[[3 - b]]
+			for (k in blocks[[b]])
+			{
+				pair <- others[sample.int(length(others), 2)]
+				adsLoad(k)
+				adsStepMember(k, adsState[[pair[1]]]$z$thetaMat,
+					adsState[[pair[2]]]$z$thetaMat)
+				adsSave(k)
+			}
+		}
+		z$adsProposals <<- z$adsProposals + 1
+		if (adsAdapting)
+		{
+			acc <- z$adsAccepts - acceptsBefore
+			rate <- c(mean(acc[, 1:z$nGroup]), mean(acc[, z$nGroup + 1]))
+			target <- rep_len(targetMHProb, 2)
+			use <- c(z$p1 > 0, any(z$set2))
+			adsAdaptSteps <<- adsAdaptSteps + 1
+			lf <- log(z$adsGammaFactor) +
+				use * (rate - target) / (adsAdaptSteps + 1)^0.6
+			# gamma between 0.001 and 10, as in Bergm (d = 1 is the widest)
+			z$adsGammaFactor <<- pmin(pmax(exp(lf), 0.001/2.38*sqrt(2)),
+				10/2.38*sqrt(2))
+		}
+		adsLoad(1)
+	}
+
+	##@adsStepMember internal multi_siena; differential evolution proposals
+	## for member k (loaded) with direction thetaA - thetaB
+	adsStepMember <- function(k, thetaA, thetaB)
+	{
+		if (z$p1 > 0)
+		{
+			# the prior of the varying parameters given mu and Sigma
+			evs <- eigen(z$SigmaTemp, symmetric=TRUE, only.values=TRUE)$values
+			sigInv <- chol2inv(chol(z$SigmaTemp))
+			thetaOld <- z$thetaMat
+			thetaNew <- thetaOld
+			g <- adsGammaDraw(sum(!is.na(thetaOld[1, z$set1])), 1)
+			for (i in 1:z$nGroup)
+			{
+				tmp <- thetaOld[i, z$set1]
+				use <- !is.na(tmp)
+				tmp[use] <- tmp[use] + g * (thetaA[i, z$set1][use] -
+					thetaB[i, z$set1][use]) + mvrnorm(1, mu=rep(0, sum(use)),
+					Sigma=adsNoise * z$scaleFactors[i] * z$proposalCov[[i]])
+				thetaNew[i, z$set1] <- tmp
+			}
+			# rates below 0.01 (as in sampleVaryingParameters): rejected
+			small <- matrix(z$basicRate, z$nGroup, ncol(thetaNew), byrow=TRUE) &
+				(thetaNew < 0.01)
+			small[is.na(small)] <- FALSE
+			outside <- rowSums(small) > 0
+			priorDif <- sapply(1:z$nGroup, function(i)
+				{
+					tmpNew <- thetaNew[i, z$set1]
+					tmpOld <- thetaOld[i, z$set1]
+					dmvnorm2(tmpNew[!is.na(tmpNew)], mean=z$muTemp, evs=evs,
+						sigma.inv=sigInv) -
+					dmvnorm2(tmpOld[!is.na(tmpOld)], mean=z$muTemp, evs=evs,
+						sigma.inv=sigInv)
+				})
+			logpOld <- currentLoglik()
+			z$thetaMat <<- thetaNew
+			logpNew <- bayesLoglik(z)
+			proposalProbability <- priorDif + logpNew - logpOld
+			proposalProbability[outside] <- -Inf
+			accept <- (log(runif(z$nGroup)) < proposalProbability)
+			accept[is.na(accept)] <- FALSE
+			z$thetaMat[!accept, ] <<- thetaOld[!accept, ]
+			keepLoglik(thetaNew, logpNew, thetaOld, logpOld)
+			z$adsAccepts[k, 1:z$nGroup] <<- z$adsAccepts[k, 1:z$nGroup] + accept
+		}
+		if (any(z$set2))
+		{
+			g <- adsGammaDraw(z$p2, 2)
+			thetaOld <- z$thetaMat
+			thetaNew <- thetaOld
+			etaChange <- g * (thetaA[1, z$set2] - thetaB[1, z$set2]) +
+				mvrnorm(1, mu=rep(0, z$p2),
+					Sigma=adsNoise * z$scaleFactorEta * z$proposalC0eta)
+			thetaNew[, z$set2] <- thetaOld[, z$set2] +
+				matrix(etaChange, z$nGroup, z$p2, byrow=TRUE)
+			logpOld <- currentLoglik()
+			z$thetaMat <<- thetaNew
+			logpNew <- bayesLoglik(z)
+			proposalProbability <- sum(logpNew - logpOld)
+			if (z$anyPriorEta)
+			{
+				partEtaOld <- thetaOld[1, z$set2][z$set2prior] - z$priorMuEta
+				partEtaNew <- thetaNew[1, z$set2][z$set2prior] - z$priorMuEta
+				proposalProbability <- proposalProbability +
+					sum(z$priorInfoEta * (partEtaOld^2 - partEtaNew^2))
+			}
+			accept <- (log(runif(1)) < proposalProbability)
+			if (is.na(accept)) {accept <- FALSE}
+			if (!accept)
+			{
+				z$thetaMat <<- thetaOld
+			}
+			keepLoglik(thetaNew, logpNew, thetaOld, logpOld)
+			z$adsAccepts[k, z$nGroup + 1] <<-
+				z$adsAccepts[k, z$nGroup + 1] + accept
+		}
+	}
 
 	##@thetaMati internal multi_siena; coordinate for group i
 	thetaMati <- function(i)
@@ -801,6 +1158,12 @@ covtrob <- function(x){
 	}
 	# log likelihoods per group for the current chains (see currentLoglik)
 	logpCache <- NULL
+	# states of the members of adaptive direction sampling (adsSave)
+	adsState <- NULL
+	adsAdapting <- FALSE
+	adsAdaptSteps <- 0
+	adsAcceptsStored <- NULL
+	adsProposalsStored <- 0
 	cat('\n')
 	if (is.null(control_model))
 	{
@@ -830,6 +1193,18 @@ covtrob <- function(x){
 	targetMHProb <- control_mcmc$targetMHProb
 	delta  <- control_mcmc$delta 				
 	gamma  <- control_mcmc$gamma
+	adsChains <- if (is.null(control_mcmc$adsChains)) 1L else
+		control_mcmc$adsChains
+	if (adsChains > 1)
+	{
+		if (!is.null(prevBayes) || incidentalBasicRates ||
+			(priorRatesFromData < 0) || storeScores)
+		{
+			stop("Adaptive direction sampling (adsChains > 1) is not ",
+				"available with prevBayes, incidentalBasicRates, ",
+				"priorRatesFromData < 0, or storeScores.")
+		}
+	}
 
 	ctime1 <- proc.time()
 	ctime <- proc.time()
@@ -874,6 +1249,10 @@ covtrob <- function(x){
 		f$chain <- NULL
 		FRANstore(f)
 		createStores()
+		z$adsChains <- adsChains
+		# (exact: control_mcmc$adsGamma would match adsGammaRandom if NULL)
+		z$adsGammaValue <- control_mcmc[["adsGamma", exact=TRUE]]
+		z$adsRandomGamma <- isTRUE(control_mcmc[["adsGammaRandom", exact=TRUE]])
 		if (storeAll)
 		{
 			dimnames(z$MHacceptances) <- list(NULL,
@@ -962,6 +1341,11 @@ covtrob <- function(x){
 
 		# Determine multiplicative constants for proposal distribution
 		improveMH(totruns=nImproveMH, target=targetMHProb)
+		if (z$adsChains > 1)
+		{
+			# the population of adaptive direction sampling
+			adsStart()
+		}
 		ctime2<- proc.time()
 		if ((ctime2-ctime1)[3] > 10)
 		{
@@ -989,6 +1373,7 @@ covtrob <- function(x){
 		zm <- list()
 		zsmall <- list()
 		z <- prevBayes
+		z$adsChains <- 1L
 		z$newProposalFromPrev <- newProposalFromPrev
 
 		if ((nrunMHBatches != z$nrunMHBatches) & (nrunMHBatches >= 2))
@@ -1076,6 +1461,10 @@ covtrob <- function(x){
 		ctime1 <- proc.time()
 		cat('Second ')
 		improveMH(totruns=nImproveMH, target=targetMHProb)
+		if (z$adsChains > 1)
+		{
+			adsTuned()
+		}
 		ctime4<- proc.time()
 		if ((ctime4-ctime1)[3] > 10)
 		{
@@ -2509,6 +2898,15 @@ bayesThreads <- function(z)
 	if (is.null(z$bayesThreads)) 1L else as.integer(z$bayesThreads)
 }
 
+##@bayesMember internal multi_siena: c(member (0-based), number of members)
+## of the population of adaptive direction sampling whose stored chains are
+## used; c(0, 1), the last stored chains, without it.
+bayesMember <- function(z)
+{
+	if (is.null(z$adsMember)) c(0L, 1L) else
+		as.integer(c(z$adsMember, z$adsChains))
+}
+
 ##@bayesChainSteps internal multi_siena: MH steps for the chains of all
 ## groups and periods in one call, with the parameters z$thetaMat;
 ## in threads if nbrNodes >= 2.
@@ -2521,7 +2919,8 @@ bayesChainSteps <- function(z)
 	storage.mode(callGrid) <- "integer"
 	ans <- .Call(C_bayesChainSteps, PACKAGE=pkgname, f$pData, f$pModel,
 		f$myeffects, z$thetaMat, callGrid,
-		as.integer(rep_len(z$nrunMH, nrow(callGrid))), bayesThreads(z))
+		as.integer(rep_len(z$nrunMH, nrow(callGrid))), bayesThreads(z),
+		bayesMember(z))
 	names(ans) <- c("accepts", "rejects", "aborts")
 	ans
 }
@@ -2535,7 +2934,7 @@ bayesLoglik <- function(z)
 	callGrid <- z$callGrid
 	storage.mode(callGrid) <- "integer"
 	logprob <- .Call(C_bayesLoglik, PACKAGE=pkgname, f$pData, f$pModel,
-		f$myeffects, z$thetaMat, callGrid, bayesThreads(z))
+		f$myeffects, z$thetaMat, callGrid, bayesThreads(z), bayesMember(z))
 	# Sum the log probabilities for the periods corresponding to each group
 	sapply(1:z$nGroup, function(i){sum(logprob[callGrid[,1]==i])})
 }

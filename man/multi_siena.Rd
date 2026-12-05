@@ -37,7 +37,8 @@ set_algorithm_mcmc(nprewarm=50, nwarm=50, nmain=250,
     initgainGlobal=0.1, initgainGroupwise = 0.001, delta=1e-10, 
     initML=FALSE, 
     incidentalBasicRates=FALSE,
-    initfgain=0.2, gamma=0.05)
+    initfgain=0.2, gamma=0.05,
+    adsChains=1, adsGamma=NULL, adsGammaRandom=TRUE)
 multi_glue(z1, z2, nwarm2=0)
 }
 \arguments{
@@ -217,6 +218,27 @@ multi_glue(z1, z2, nwarm2=0)
     \code{initfgain * ((iteration number after Phase 1)^(-gamma))} after that.}
   \item{gamma}{Positive number, used only for incidentalBasicRates:
     see \code{initfgain}.}
+  \item{adsChains}{Integer: 1 (the default) for the usual algorithm, or the
+    number (at least 4) of chains of the population for adaptive direction
+    sampling, see Details. Not available with \code{prevBayes},
+    \code{incidentalBasicRates}, \code{priorRatesFromData < 0} or
+    \code{storeScores}.}
+  \item{adsGamma}{\code{NULL} or a positive number: the factor \code{gamma}
+    of the differential evolution proposals of adaptive direction sampling.
+    \code{NULL} gives \code{2.38/sqrt(2*d)}, with \code{d} the number of
+    parameters proposed together (the varying parameters of a group, or the
+    fixed parameters), the value of ter Braak (2006), as the start value:
+    during the warming phase this is multiplied by a factor that is adapted
+    (as in Bergm) so that the proportion of accepted proposals approaches
+    \code{targetMHProb}; the factor is fixed in the main phase.
+    The acceptance depends not only on \code{gamma} but also on how far the
+    chains are from the stationary region (far apart chains give long steps).
+    A number gives a fixed \code{gamma}, not adapted.}
+  \item{adsGammaRandom}{Boolean: if \code{TRUE}, \code{gamma} is drawn for
+    every proposal from the uniform distribution between 0.5 and 1.5 times
+    the value given by \code{adsGamma}; if \code{FALSE}, it is fixed.
+    In a comparison (6 groups of 25 actors, 4 chains, 3 seeds) the two gave
+    similar results; the random \code{gamma} varied less between seeds.}
    \item{z1}{\code{sienaBayes} object.}
    \item{z2}{\code{sienaBayes} object with the same data and model specification
       as \code{z1}.}
@@ -307,6 +329,37 @@ multi_glue(z1, z2, nwarm2=0)
   as being random), then if the name of this object is \code{zz}
   it will be possible to use \code{prevAns=zz$initialResults}.
 
+  Adaptive direction sampling (\code{adsChains = K >= 4}, as in package
+  Bergm): after the first \code{improveMH} the estimation continues with a
+  population of \code{K} chains, each with its own parameters and its own
+  chains of the SAOM likelihood (augmented data), started from
+  somewhat overdispersed values: normal perturbations with the covariance
+  matrices of the random walk proposals as tuned by \code{improveMH}, about one
+  posterior standard deviation (\code{adsStartThetaMat} has them).
+  In every iteration each chain makes the usual steps, and then a
+  differential evolution proposal (ter Braak, 2006) for the varying
+  parameters of every group and one for the fixed parameters:
+  \code{theta + gamma*(theta_a - theta_b) + e}, where \code{theta_a} and
+  \code{theta_b} are the current values of two other chains, taken from the
+  other half of the population (the halves are updated in turn), and
+  \code{e} is a small normal perturbation.
+  Thus the proposals follow the shape of the posterior as the population
+  shows it. Every chain is a Markov chain for the posterior distribution,
+  so that the chains can be compared to judge convergence, e.g. by R-hat.
+  The computing time is about \code{K} times that of the usual algorithm,
+  apart from the initialization, which is done only once.
+  The chains are computed one after the other; with \code{nbrNodes >= 2}
+  each chain uses the threads for its groups and periods.
+  The usual results (\code{ThinParameters}, \code{ThinPosteriorMu}, ...)
+  are those of the first chain; the components \code{adsThinParameters},
+  \code{adsThinPosteriorMu}, \code{adsThinPosteriorEta},
+  \code{adsThinPosteriorSigma} have those of all chains (last dimension),
+  and \code{adsAccepts} (chains by groups and the fixed parameters) the
+  numbers of accepted differential evolution proposals out of
+  \code{adsProposals}; \code{adsThinAcceptance} has the proportions accepted
+  in each iteration (varying and fixed parameters), and
+  \code{adsGammaFactor} the adapted factors of \code{gamma}.
+
   When the procedure seems to diverge, and for very small groups, it is
   advisable to use smaller values of the parameters \code{initgainGlobal}
   and \code{initgainGroupwise}.
@@ -377,6 +430,16 @@ multi_glue(z1, z2, nwarm2=0)
    array of rejections of the MH steps}
   \item{MHproportions}{if \code{storeAll=TRUE}:
    array of proportions of the MH steps accepted}
+  \item{adsThinParameters, adsThinPosteriorMu, adsThinPosteriorEta,
+   adsThinPosteriorSigma}{if \code{adsChains > 1}: as \code{ThinParameters},
+   ..., with one more dimension, the chains of the population}
+  \item{adsAccepts, adsProposals}{if \code{adsChains > 1}: numbers of
+   accepted differential evolution proposals by chain, for each group and
+   for the fixed parameters (last column), and the number of proposals}
+  \item{adsThinAcceptance, adsGammaFactor}{if \code{adsChains > 1}:
+   proportions of accepted differential evolution proposals per iteration
+   (varying parameters, fixed parameters), and the factors of \code{gamma}
+   after the warming phase}
 }
 \references{See \url{http://www.stats.ox.ac.uk/~snijders/siena/}
 
@@ -389,6 +452,15 @@ multi_glue(z1, z2, nwarm2=0)
   Journal of the Royal Statistical Society, Series A, 186, 376-400,
   DOI: \url{https://doi.org/10.1093/jrsssa/qnac009}
 
+  ter Braak, C.J.F. (2006).
+  A Markov chain Monte Carlo version of the genetic algorithm Differential
+  Evolution: easy Bayesian computing for real parameter spaces.
+  \emph{Statistics and Computing}, 16, 239-249.
+
+  Vehtari, A., A. Gelman, D. Simpson, B. Carpenter, and P.-C. Buerkner
+  (2021). Rank-normalization, folding, and localization: an improved
+  R-hat for assessing convergence of MCMC.
+  \emph{Bayesian Analysis}, 16, 667-718.
 }
 \author{Ruth Ripley, Johan Koskinen, Tom Snijders }
 \seealso{\code{\link{extract_sienaBayesFit}},

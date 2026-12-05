@@ -457,6 +457,39 @@ void buildBayesRows(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	updateParameters(EFFECTSLIST, theta, pGroupData, pModel);
 	UNPROTECT(1);
 }
+
+// The stored chain of a group period that belongs to chain set MEMBER =
+// c(member, nMembers) (member 0-based; adaptive direction sampling in
+// multi_siena keeps nMembers chains per group period, the last nMembers of
+// the store): element size - nMembers + member. MEMBER = c(0, 1) is the last
+// stored chain, the one used without adaptive direction sampling.
+size_t bayesChainIndex(const vector<Chain *> & rStore, SEXP MEMBER)
+{
+	int member = 0;
+	int nMembers = 1;
+	if (Rf_length(MEMBER) >= 2)
+	{
+		member = INTEGER(MEMBER)[0];
+		nMembers = INTEGER(MEMBER)[1];
+	}
+	if (nMembers < 1 || member < 0 || member >= nMembers ||
+		(int) rStore.size() < nMembers)
+	{
+		throw std::logic_error("bayes chains: no stored chain for this member");
+	}
+	return rStore.size() - nMembers + member;
+}
+
+// Replaces the stored chain number INDEX of the group period by a copy of
+// the chain (for the last one as deleteLastChainStore and chainStore).
+void bayesReplaceChain(Model * pModel, int groupPeriod, size_t index,
+	const Chain & rChain)
+{
+	vector<Chain *> & rStore = pModel->rChainStore(groupPeriod);
+	Chain * pCopy = rChain.copyChain();
+	delete rStore[index];
+	rStore[index] = pCopy;
+}
 }
 
 extern "C"
@@ -1605,11 +1638,14 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
  * in row order, so the results depend on the seed but not on the number of
  * threads.
  *
+ * MEMBER = c(member, nMembers) selects the stored chain of each row (see
+ * bayesChainIndex); c(0, 1) is the last one.
+ *
  * Returns list(accepts, rejects, aborts), each a list with one element per
  * row, as from mlPeriod.
  */
 SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
-	SEXP THETAMAT, SEXP CALLGRID, SEXP NRUNMH, SEXP THREADS)
+	SEXP THETAMAT, SEXP CALLGRID, SEXP NRUNMH, SEXP THREADS, SEXP MEMBER)
 {
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 	int nRows = Rf_nrows(CALLGRID);
@@ -1628,9 +1664,11 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, &rows,
 		[&](MLSimulation * pSim, const BayesRow & row)
 		{
+			const vector<Chain *> & rStore =
+				pModel->rChainStore(row.groupPeriod);
 			setUpMLSimulation(pSim, pModel, row.groupPeriod,
 				pModel->currentPermutationLength(row.period),
-				pModel->rChainStore(row.groupPeriod).back());
+				rStore[bayesChainIndex(rStore, MEMBER)]);
 		});
 	// the flags mlPeriod leaves on the model with onlyLoglik
 	pModel->needScores(false);
@@ -1650,8 +1688,9 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 			pModel->numberMLSteps(nrunMH[r]);
 			runMLSteps(pSim, row.period, nrunMH[r], false, false);
 			finishMLChain(pSim);
-			pModel->deleteLastChainStore(row.groupPeriod);
-			pModel->chainStore(*pSim->pChain(), row.groupPeriod);
+			bayesReplaceChain(pModel, row.groupPeriod,
+				bayesChainIndex(pModel->rChainStore(row.groupPeriod), MEMBER),
+				*pSim->pChain());
 			pModel->currentPermutationLength(row.period,
 				pSim->currentPermutationLength());
 		}
@@ -1687,8 +1726,9 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		for (int r = 0; r < nRows; r++)
 		{
 			BayesRow & row = rows[r];
-			pModel->deleteLastChainStore(row.groupPeriod);
-			pModel->chainStore(*row.pSim->pChain(), row.groupPeriod);
+			bayesReplaceChain(pModel, row.groupPeriod,
+				bayesChainIndex(pModel->rChainStore(row.groupPeriod), MEMBER),
+				*row.pSim->pChain());
 			pModel->currentPermutationLength(row.period,
 				row.pSim->currentPermutationLength());
 		}
@@ -1723,10 +1763,11 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
  * with the parameters THETAMAT[group, ], as getChainProbabilities (index 1,
  * no scores) gives it. No random numbers are used, so the result does not
  * depend on THREADS (the rows run in THREADS threads if > 1).
+ * MEMBER selects the stored chain as in bayesChainSteps.
  * Returns a vector with one value per row.
  */
 SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
-	SEXP THETAMAT, SEXP CALLGRID, SEXP THREADS)
+	SEXP THETAMAT, SEXP CALLGRID, SEXP THREADS, SEXP MEMBER)
 {
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 	int nRows = Rf_nrows(CALLGRID);
@@ -1739,13 +1780,10 @@ SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, &rows,
 		[&](MLSimulation * pSim, const BayesRow & row)
 		{
-			const vector<Chain *> & store = pModel->rChainStore(row.groupPeriod);
-			if (store.empty())
-			{
-				throw std::logic_error("bayesLoglik: no stored chain");
-			}
+			const vector<Chain *> & rStore =
+				pModel->rChainStore(row.groupPeriod);
 			pSim->simpleRates(pModel->simpleRates());
-			pSim->pChain(store.back()->copyChain());
+			pSim->pChain(rStore[bayesChainIndex(rStore, MEMBER)]->copyChain());
 		});
 	// as getChainProbabilities
 	pModel->needScores(false);
@@ -1782,6 +1820,41 @@ SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	}
 	UNPROTECT(1);
 	return ans;
+}
+
+/**
+ * Adaptive direction sampling (multi_siena): appends NCOPIES copies of the
+ * last stored chain of every row (group, period) of CALLGRID to its store,
+ * so that there is one chain for every member of the population (see
+ * bayesChainIndex).
+ */
+SEXP bayesCopyChains(SEXP DATAPTR, SEXP MODELPTR, SEXP CALLGRID, SEXP NCOPIES)
+{
+	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int nRows = Rf_nrows(CALLGRID);
+	const int * callGrid = INTEGER(CALLGRID);
+	int nCopies = Rf_asInteger(NCOPIES);
+	for (int r = 0; r < nRows; r++)
+	{
+		int group = callGrid[r] - 1;
+		int period = callGrid[nRows + r] - 1;
+		if (group < 0 || group >= (int) pGroupData->size())
+		{
+			throw std::invalid_argument("callGrid: invalid group");
+		}
+		int groupPeriod = periodFromStart(*pGroupData, group, period);
+		vector<Chain *> & rStore = pModel->rChainStore(groupPeriod);
+		if (rStore.empty())
+		{
+			throw std::logic_error("bayesCopyChains: no stored chain");
+		}
+		for (int k = 0; k < nCopies; k++)
+		{
+			rStore.push_back(rStore.back()->copyChain());
+		}
+	}
+	return R_NilValue;
 }
 
 /**

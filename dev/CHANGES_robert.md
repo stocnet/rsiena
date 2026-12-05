@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 25)
+## Current state (after Step 26)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -44,6 +44,9 @@ chain steps of all groups and periods and reuses log likelihoods: 3
 instead of 4 per step. `nbrNodes >= 2` runs the groups and periods in
 threads; before, it stopped with an error. `prevBayes` works; before, it
 stopped with an error.
+Optional adaptive direction sampling (`set_algorithm_mcmc(adsChains = K)`,
+K >= 4; Step 26): a population of K chains with differential evolution
+proposals; the default (`adsChains = 1`) is unchanged.
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -2820,3 +2823,127 @@ Elapsed time, 300 main iterations (3–4 runs in parallel on the machine):
 multiSiena 27.6 s, dev 19.1 s serially (×1.45). With `nbrNodes = 4` it is
 also 19 s: with 8 groups of 5 actors a period takes microseconds, so the
 threads gain nothing here. They pay off for larger groups.
+
+## Step 26 — multi_siena: profile of the chain steps; optional adaptive direction sampling
+
+### 26.1 Optimizations of the ML chain steps: none left that keep the results
+Profile of the medium model (6 groups of 50 actors, `dev/verify/
+multi_profile.R`, instrumented build not committed): 92–98% of the time is
+in the MH steps of the chains (`bayesChainSteps`); per ministep probability
+1.05 µs, of which tie flip probabilities 0.95 µs; `setStateBefore` 16%,
+already incremental (Step 15). The number of evaluations is set by the
+algorithm (a move scans the interval between ministeps of the same option).
+`improveMH` (57% of the MCMC) cannot be shortened without changing results.
+So no further bit-identical gains; the lever is the threads (Step 25):
+
+| nbrNodes | total (nmain 10) | chain steps |
+|---|---|---|
+| 1 | 126–140 s | 128 s |
+| 3 | 47 s | – |
+| 6 | 40–46 s | 33 s |
+
+From 3 to 6 threads gains little: the 6 rows (group × period) differ in
+length (waves 1→2 against 2→3), so the longest row bounds a call, and the
+R-side steps (startup, sampling) are serial.
+
+### 26.2 Adaptive direction sampling (ADS), optional (`adsChains = 1` is the default: unchanged)
+**What.** `set_algorithm_mcmc(adsChains = 1, adsGamma = NULL,
+adsGammaRandom = TRUE)` (`R/set_mcmc.r:22, 43-54`). With `adsChains = K >=
+4`, after the first `improveMH` the estimation continues with a population
+of K chains (as Bergm's ADS; differential evolution MCMC, ter Braak 2006).
+Each chain has its own parameters (thetaMat, mu, Sigma), scale factors and
+SAOM chains (augmented data). Every iteration each chain makes the usual
+steps (chain MH steps, random walk proposals, Gibbs for mu and Sigma), then
+a proposal `theta + gamma*(theta_a - theta_b) + e` for the varying
+parameters of each group (accepted per group) and one for eta; a and b are
+two chains of the other half of the population, the halves are updated in
+turn (Bergm's blocked scheme), so a and b do not change while used; `e` is
+normal with variance 0.01 × the tuned random walk proposal. Each chain's
+step keeps its own posterior invariant. Chain 1 gives the usual results;
+`adsThinParameters`, `adsThinPosteriorMu/Eta/Sigma` hold all chains
+(last dimension), `adsAccepts`/`adsProposals`, `adsThinAcceptance`
+(per iteration), `adsGammaFactor`, `adsStartThetaMat`.
+Not available with `prevBayes`, `incidentalBasicRates`,
+`priorRatesFromData < 0`, `storeScores` (stop with a message).
+
+**gamma.** `adsGamma = NULL`: 2.38/sqrt(2d) (d = parameters proposed
+together) times a factor adapted during the warming phase as in Bergm
+(`log factor += (acceptance - targetMHProb)/(n+1)^0.6`, gamma kept in
+[0.001, 10]), fixed from the second `improveMH` on, so the main phase is a
+Markov chain with fixed proposals. A number for `adsGamma` is used as is.
+`adsGammaRandom = TRUE` draws gamma per proposal uniformly in [0.5, 1.5] ×
+gamma. The acceptance depends also on the distance to the stationary region
+and on the step length (members far apart give long steps), so it is
+recorded per iteration (`adsThinAcceptance`) and judged in the main phase.
+
+**Starting values.** Chains 2..K: chain 1's parameters plus normal
+perturbations with the tuned random walk covariance (`scaleFactors *
+proposalCov`, `scaleFactorEta * proposalC0eta`); then mu and Sigma drawn
+given them. First the covariance of the initial groupwise estimates
+(`proposalCov`) was used: that is 0.8–1.9 posterior sd (25 actors) and up
+to 4.6 (5 actors) per coordinate, independent per group, which also inflated
+Sigma; those chains started far off. Now: median distance from chain 1
+0.4–0.7 posterior sd, largest coordinate over all groups about 2–2.5 sd.
+
+**How.**
+- C++ (`src/siena07models.cpp`): `bayesChainIndex` (466) selects the stored
+  chain of member m of K: element `size - K + m` of the chain store, so
+  `c(0, 1)` is `back()` as before; `bayesReplaceChain` (485) replaces it in
+  place (for the last one the same as `deleteLastChainStore` +
+  `chainStore`). `bayesChainSteps` (1647) and `bayesLoglik` (1769) take
+  `MEMBER = c(member, K)`; `bayesCopyChains` (1831, new) appends K−1 copies
+  of each last chain. `src/init.cpp` (8, 7, 4 arguments),
+  `src/siena07models.h`.
+- R (`R/multi_siena.r`): `MCMCcycle` (279) split into `startCycle` (312),
+  `cycleIteration` (333), `endCycle` (420), same order of random numbers
+  (`acceptsEta` now in `zm`); ADS: member state swap (`adsFields` 446,
+  `adsSave`, `adsLoad`), `adsStart` (479), `adsTuned` (558), `adsGammaDraw`
+  (573), `MCMCcycleADS` (585), `adsMove` (622, gamma adaptation),
+  `adsStepMember` (659); storage in `storeData` (119); set-up 1162, 1196,
+  1254, 1347, 1466; `bayesMember` (2904). `R/phase1.r:712-713`:
+  `makeZsmall` copies `adsMember`, `adsChains`.
+- In ADS mode the chain steps use the member's current parameters
+  (`makeZsmall` before every step), not those of the start of the cycle
+  (potential bug 12 stays in the default path).
+- The chains of the population are computed one after the other, each with
+  the threads for its rows. Running members at the same time would need a
+  per-simulation basic rate (the rate is read from the shared `Model` by
+  data object, `DependentVariable::initialize`), not done.
+- Pitfall found: `control_mcmc$adsGamma` with `adsGamma = NULL` (no list
+  element) partially matched `adsGammaRandom`, so gamma was FALSE = 0;
+  now `[["adsGamma", exact=TRUE]]` and internal names `adsGammaValue`,
+  `adsRandomGamma`.
+
+### 26.3 Test (`dev/verify/ads_rhat.R`, new)
+rstan's R-hat (rank-normalized split R-hat) and `ess_bulk` on mu, eta and
+diag(Sigma) of the main phase. rstan 2.32.7 in `dev/verify/lib_tools`
+(not committed). Compares K independent runs of the usual algorithm (seeds
+s+1..s+K) with one ADS run of K chains, fixed and random gamma. Model S: 6
+groups of 25 actors (halves of s50, waves 1→2, 2→3, 1→3), random density,
+reciprocity, transitive triplets, fixed egoX; K = 4, nwarm 10, nmain 150,
+nrunMHBatches 10, nbrNodes 4; seeds 0, 100, 200:
+
+| | max R-hat | ESS/min (min over params) | time |
+|---|---|---|---|
+| std (4 runs) | 1.128 / 1.098 / 1.127 | 13.1 / 19.2 / 12.3 | 115–118 s |
+| ADS fixed gamma | 1.101 / 1.022 / 1.048 | 16.1 / 52.4 / 41.6 | 110–113 s |
+| ADS random gamma | 1.067 / 1.056 / 1.048 | 27.8 / 27.1 / 30.7 | 113–116 s |
+
+Main phase DE acceptance 0.22–0.29 (varying) and 0.20–0.26 (eta), gamma
+factors 0.62–0.73 and 1.08–1.41. Posterior means agree between the three
+within Monte Carlo error. One ADS run of K chains costs about as much as K
+usual runs (the initialization is done once).
+Conclusion: ADS gives lower R-hat and about 2–3× the effective sample size
+per minute. Fixed against random gamma: mean ESS/min 36.7 against 28.5, but
+fixed varied from 16 to 52, random from 27 to 31 and had the lower worst
+R-hat; with 3 seeds this is not decisive. Default `adsGammaRandom = TRUE`
+for robustness. nmain 150 is short: no method has all R-hat < 1.01.
+Model B (5 actors) is too weakly identified for this (R-hat > 2 for all).
+The test must use nmain >= nwarm + 5: otherwise `initializeBayes` assigns
+`nmain` in the global environment (potential bug 13), which changed the
+test script's own `nmain` between runs.
+
+### 26.4 Verification
+- `adsChains = 1`: `multi_baseline.R` IDENTICAL to `multi_dev_plain.rds`
+  (C, D, E2 as before); `tests/multiSiena.R` matches its `.Rout.save`.
+- `tools::checkRd` on `man/multi_siena.Rd`: clean.
