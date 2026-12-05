@@ -335,6 +335,12 @@ print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
 	    ", nImproveMH =", x$nImproveMH,
 		",\n nSampVarying =", x$nSampVarying, ", nSampConst =", x$nSampConst,
 		", mult =", x$mult, ".\n")
+	if (!is.null(x$adsChains) && (x$adsChains > 1))
+	{
+		cat("Adaptive direction sampling with", x$adsChains, "chains; the main",
+			"phase consists of the", x$adsNmainPerChain, "main iterations of",
+			"each chain,\n one chain after the other.\n")
+	}
 	if (!is.null(nfirst))
 	{
 		cat("For these results, nwarm is superseded by nfirst = ", nfirst, ".")

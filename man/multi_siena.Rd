@@ -220,7 +220,7 @@ multi_glue(z1, z2, nwarm2=0)
     see \code{initfgain}.}
   \item{adsChains}{Integer: 1 (the default) for the usual algorithm, or the
     number (at least 4) of chains of the population for adaptive direction
-    sampling, see Details. Not available with \code{prevBayes},
+    sampling, see Details. Not available with
     \code{incidentalBasicRates}, \code{priorRatesFromData < 0} or
     \code{storeScores}.}
   \item{adsGamma}{\code{NULL} or a positive number: the factor \code{gamma}
@@ -350,8 +350,24 @@ multi_glue(z1, z2, nwarm2=0)
   apart from the initialization, which is done only once.
   The chains are computed one after the other; with \code{nbrNodes >= 2}
   each chain uses the threads for its groups and periods.
-  The usual results (\code{ThinParameters}, \code{ThinPosteriorMu}, ...)
-  are those of the first chain; the components \code{adsThinParameters},
+  The results \code{ThinParameters}, \code{ThinPosteriorMu},
+  \code{ThinPosteriorEta}, \code{ThinPosteriorSigma} and
+  \code{ThinBayesAcceptances} are those of all chains together: the
+  warming iterations of the first chain, followed by the main phase of the
+  first chain, then of the second chain, and so on; \code{nmain} is then
+  \code{K} times the \code{nmain} of each chain (\code{adsNmainPerChain}).
+  So posterior means, standard deviations and quantiles are over all
+  iterations of all chains. (Plots of these components against the
+  iteration number show the chains one after the other.)
+  With \code{prevBayes}, the chains of an earlier population continue from
+  their final states (\code{adsFinalStates}) with its factors of
+  \code{gamma}; further chains start from the final state of
+  \code{prevBayes} plus a normal perturbation with the covariance matrix of
+  its posterior draws of the main phase, and if there are no factors of
+  \code{gamma} to take over, these are adapted during 5 iterations that are
+  not stored.
+  \code{storeAll} stores the results of the first chain only.
+  The components \code{adsThinParameters},
   \code{adsThinPosteriorMu}, \code{adsThinPosteriorEta},
   \code{adsThinPosteriorSigma} have those of all chains (last dimension),
   and \code{adsAccepts} (chains by groups and the fixed parameters) the
@@ -387,7 +403,8 @@ multi_glue(z1, z2, nwarm2=0)
                 and covariance matrix of prior distribution for the mean}
   \item{priorDf}{prior degrees of freedom for covariance matrix}
   \item{nmain}{Number of iterations used in the main phase, as given
-     in the call of \code{multi_siena}}
+     in the call of \code{multi_siena}; with \code{adsChains = K > 1} this
+     times \code{K} (the chains are stacked)}
   \item{nwarm}{Number of iterations used in the warm-up phase, as given
      in the call of \code{multi_siena}; 0 if \code{prevBayes} was used.
      The value of \code{nwarm} is used in other
@@ -431,8 +448,12 @@ multi_glue(z1, z2, nwarm2=0)
   \item{MHproportions}{if \code{storeAll=TRUE}:
    array of proportions of the MH steps accepted}
   \item{adsThinParameters, adsThinPosteriorMu, adsThinPosteriorEta,
-   adsThinPosteriorSigma}{if \code{adsChains > 1}: as \code{ThinParameters},
-   ..., with one more dimension, the chains of the population}
+   adsThinPosteriorSigma, adsThinBayesAcceptances}{if \code{adsChains > 1}:
+   as \code{ThinParameters}, ..., for each chain separately (one more
+   dimension, the chains; \code{adsNmainPerChain} main iterations)}
+  \item{adsFinalStates}{if \code{adsChains > 1}: list of the final
+   \code{thetaMat}, \code{muTemp} and \code{SigmaTemp} of every chain, used
+   when the object is used as \code{prevBayes}}
   \item{adsAccepts, adsProposals}{if \code{adsChains > 1}: numbers of
    accepted differential evolution proposals by chain, for each group and
    for the fixed parameters (last column), and the number of proposals}

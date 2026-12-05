@@ -130,6 +130,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 				s <- adsState[[k]]
 				z$adsThinPosteriorMu[z$iimain, , k] <<- s$zm$posteriorMu[nrun, ]
 				z$adsThinPosteriorEta[z$iimain, , k] <<- s$zm$posteriorEta[nrun, ]
+				z$adsThinBayesAcceptances[z$iimain, , k] <<- s$zm$BayesAcceptances
 				z$adsThinPosteriorSigma[z$iimain, , , k] <<-
 					s$zm$PosteriorSigma[nrun, , ]
 				for (group in 1:z$nGroup)
@@ -441,8 +442,8 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 	## normal perturbation (variance adsNoise times the random walk proposal).
 	## Each member's step leaves its own posterior invariant, so every member
 	## is a chain for the posterior, and the members can be compared to judge
-	## convergence (R-hat). Member 1 gives the usual results of multi_siena;
-	## z$adsThinPosteriorMu, ... hold those of all members.
+	## convergence (R-hat). The results (ThinParameters, ...) are those of all
+	## members together (adsStack); z$adsThinPosteriorMu, ... by member.
 	adsFields <- c("thetaMat", "muTemp", "SigmaTemp", "scaleFactors",
 		"scaleFactor0", "scaleFactorEta", "acceptEta")
 	adsNoise <- 0.01
@@ -476,7 +477,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 	## groupwise estimates themselves, proposalCov, gave 1-2 posterior sd for
 	## groups of 25 actors and up to 4.6 for groups of 5 actors, too far:
 	## those members started far off, and Sigma was inflated.)
-	adsStart <- function()
+	adsStart <- function(groupCov=NULL, etaCov=NULL, prevStates=NULL)
 	{
 		K <- z$adsChains
 		f <- FRANstore()
@@ -494,20 +495,33 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 			adsLoad(1)
 			z$adsMember <<- k - 1L
 			logpCache <<- NULL
+			if (k <= length(prevStates))
+			{
+				# continue chain k of an earlier population (prevBayes)
+				for (nm in names(prevStates[[k]]))
+				{
+					z[[nm]] <<- prevStates[[k]][[nm]]
+				}
+				adsSave(k)
+				z$adsStartThetaMat[[k]] <<- z$thetaMat
+				next
+			}
 			thetaNew <- z$thetaMat
 			for (i in 1:z$nGroup)
 			{
 				tmp <- thetaNew[i, z$set1]
 				use <- !is.na(tmp)
 				tmp[use] <- tmp[use] + mvrnorm(1, mu=rep(0, sum(use)),
-					Sigma=z$scaleFactors[i] * z$proposalCov[[i]])
+					Sigma=if (is.null(groupCov))
+						z$scaleFactors[i] * z$proposalCov[[i]] else groupCov[[i]])
 				thetaNew[i, z$set1] <- tmp
 			}
 			if (any(z$set2))
 			{
 				thetaNew[, z$set2] <- thetaNew[, z$set2] + matrix(
 					mvrnorm(1, mu=rep(0, z$p2),
-						Sigma=z$scaleFactorEta * z$proposalC0eta),
+						Sigma=if (is.null(etaCov))
+							z$scaleFactorEta * z$proposalC0eta else etaCov),
 					z$nGroup, z$p2, byrow=TRUE)
 			}
 			# rates stay at least 0.01
@@ -528,6 +542,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		z$adsThinPosteriorMu <<- array(NA, dim=c(nIter, z$p1, K))
 		z$adsThinPosteriorEta <<- array(NA, dim=c(nIter, z$p2, K))
 		z$adsThinPosteriorSigma <<- array(NA, dim=c(nIter, z$p1, z$p1, K))
+		z$adsThinBayesAcceptances <<- array(NA, dim=c(nIter, z$nGroup + 2, K))
 		z$adsThinParameters <<- array(NA,
 			dim=c(nIter, z$nGroup, z$TruNumParsPlus, K),
 			dimnames=list(NULL, NULL, getNames(z), NULL))
@@ -551,6 +566,49 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		z$adsGammaFactor <<- c(1, 1)
 		adsAdapting <<- is.null(z$adsGammaValue)
 		adsAdaptSteps <<- 0
+	}
+
+	##@adsStack internal multi_siena; the results of all chains together:
+	## ThinParameters, ThinPosteriorMu, ThinPosteriorEta, ThinPosteriorSigma,
+	## ThinBayesAcceptances get the warming iterations of the first chain,
+	## followed by the main phase of chain 1, of chain 2, ..., of chain K
+	## (nmain becomes K * nmain), so that posterior means, standard deviations
+	## and quantiles are over all iterations of all chains.
+	adsStack <- function()
+	{
+		K <- z$adsChains
+		nw <- nwarm
+		nm <- nmain
+		stackRows <- function(a)
+		{
+			d <- dim(a)
+			nd <- length(d)
+			dn <- if (is.null(dimnames(a))) NULL else
+				c(list(NULL), dimnames(a)[-c(1, nd)])
+			out <- array(NA_real_, dim=c(nw + K*nm, d[-c(1, nd)]), dimnames=dn)
+			blank <- rep(list(TRUE), nd - 2)
+			put <- function(out, rowsOut, rowsIn, k)
+			{
+				v <- do.call("[", c(list(a, rowsIn), blank, list(k, drop=FALSE)))
+				do.call("[<-", c(list(out, rowsOut), blank, list(value=v)))
+			}
+			if (nw > 0)
+			{
+				out <- put(out, seq_len(nw), seq_len(nw), 1)
+			}
+			for (k in 1:K)
+			{
+				out <- put(out, nw + (k-1)*nm + seq_len(nm), nw + seq_len(nm), k)
+			}
+			out
+		}
+		z$ThinParameters <<- stackRows(z$adsThinParameters)
+		z$ThinPosteriorMu <<- stackRows(z$adsThinPosteriorMu)
+		z$ThinPosteriorEta <<- stackRows(z$adsThinPosteriorEta)
+		z$ThinPosteriorSigma <<- stackRows(z$adsThinPosteriorSigma)
+		z$ThinBayesAcceptances <<- stackRows(z$adsThinBayesAcceptances)
+		z$adsNmainPerChain <<- nm
+		z$nmain <<- K * nm
 	}
 
 	##@adsTuned internal multi_siena; after improveMH: all members get the
@@ -1197,11 +1255,21 @@ covtrob <- function(x){
 		control_mcmc$adsChains
 	if (adsChains > 1)
 	{
-		if (!is.null(prevBayes) || incidentalBasicRates ||
-			(priorRatesFromData < 0) || storeScores)
+		# (with prevBayes these are those of prevBayes)
+		if (!is.null(prevBayes))
+		{
+			incidentalADS <- isTRUE(prevBayes$incidentalBasicRates)
+			ratesADS <- prevBayes$priorRatesFromData
+		}
+		else
+		{
+			incidentalADS <- incidentalBasicRates
+			ratesADS <- priorRatesFromData
+		}
+		if (incidentalADS || (ratesADS < 0) || storeScores)
 		{
 			stop("Adaptive direction sampling (adsChains > 1) is not ",
-				"available with prevBayes, incidentalBasicRates, ",
+				"available with incidentalBasicRates, ",
 				"priorRatesFromData < 0, or storeScores.")
 		}
 	}
@@ -1373,7 +1441,17 @@ covtrob <- function(x){
 		zm <- list()
 		zsmall <- list()
 		z <- prevBayes
-		z$adsChains <- 1L
+		# an earlier population of adaptive direction sampling: the final
+		# states of its chains and its gamma factors; then its ads fields go
+		prevAds <- list(states=prevBayes$adsFinalStates,
+			gammaFactor=prevBayes$adsGammaFactor)
+		for (nm in grep("^ads", names(z), value=TRUE))
+		{
+			z[[nm]] <- NULL
+		}
+		z$adsChains <- adsChains
+		z$adsGammaValue <- control_mcmc[["adsGamma", exact=TRUE]]
+		z$adsRandomGamma <- isTRUE(control_mcmc[["adsGammaRandom", exact=TRUE]])
 		z$newProposalFromPrev <- newProposalFromPrev
 
 		if ((nrunMHBatches != z$nrunMHBatches) & (nrunMHBatches >= 2))
@@ -1517,12 +1595,42 @@ covtrob <- function(x){
 		# Therefore some burn-in is offered to make the lowest level correspond
 		# to current parameter values.
 		# The number 3 seems a reasonable choice.
+		if (z$adsChains > 1)
+		{
+			# The population: the chains of an earlier population continue
+			# where they ended; further chains start from the last state plus
+			# a normal perturbation with the posterior covariance matrix of
+			# prevBayes (main phase; all chains if it was a population).
+			nfirstPrev <- if (is.null(prevBayes$nwarm)) 1 else
+				prevBayes$nwarm + 1
+			ntotPrev <- max(which(!is.na(prevBayes$ThinParameters[,1,1])))
+			rowsPrev <- nfirstPrev:ntotPrev
+			ridge <- function(S) S + diag(1e-10, nrow(S))
+			groupCov <- lapply(1:z$nGroup, function(i)
+				{
+					# columns of ThinParameters: the non-NA ones of thetaMat
+					idx <- which(z$set1[!is.na(z$thetaMat[i, ])])
+					ridge(cov(matrix(prevBayes$ThinParameters[rowsPrev, i, idx],
+						length(rowsPrev))))
+				})
+			etaCov <- if (any(z$set2)) ridge(cov(matrix(
+				prevBayes$ThinPosteriorEta[rowsPrev, ], length(rowsPrev)))) else
+				NULL
+			adsStart(groupCov, etaCov, prevAds$states)
+		}
 		cat('warm up lowest level')
 		for (ii in 1:3)
 		{
-			MCMCcycle(nrunMH=nrunMHBatches, nSampVar=nSampVarying,
+			# (change = FALSE: the usual cycle, for each chain)
+			for (k in seq_len(max(1, length(adsState))))
+			{
+				if (!is.null(adsState)) {adsLoad(k)}
+				MCMCcycle(nrunMH=nrunMHBatches, nSampVar=nSampVarying,
 						nSampCons=nSampConst, nSampRate=nSampRates,
 						bgain=0.0, change=FALSE)
+				if (!is.null(adsState)) {adsSave(k)}
+			}
+			if (!is.null(adsState)) {adsLoad(1)}
 		}
 		cat('\nend of warming up lowest level\n')
 
@@ -1589,6 +1697,40 @@ covtrob <- function(x){
 				cat('From prevBayes improveMH', round((ctime04-ctime01)[3]),'seconds elapsed.\n')
 			}
 			flush.console()
+		}
+		if (z$adsChains > 1)
+		{
+			# all chains get the scale factors of the first
+			adsTuned()
+			if (!is.null(z$adsGammaValue))
+			{
+				# fixed gamma
+			}
+			else if (!is.null(prevAds$gammaFactor))
+			{
+				# the gamma factors adapted in the earlier population
+				z$adsGammaFactor <- prevAds$gammaFactor
+			}
+			else
+			{
+				# no warming phase here: adapt gamma during 5 cycles that
+				# are not stored, then fix it
+				cat('adapting gamma')
+				adsAdapting <- TRUE
+				for (ii in 1:5)
+				{
+					MCMCcycle(nrunMH=nrunMHBatches, nSampVar=nSampVarying,
+						nSampCons=nSampConst, nSampRate=nSampRates, bgain=0.0)
+				}
+				adsAdapting <- FALSE
+				cat('\n')
+			}
+			adsAcceptsStored <- z$adsAccepts
+			adsProposalsStored <- z$adsProposals
+		}
+		else
+		{
+			z$adsChains <- 1L
 		}
 	}
 
@@ -1750,6 +1892,14 @@ covtrob <- function(x){
 	if ((ctime7-ctime)[3] > 10)
 	{
 		cat('Total time elapsed ',round((ctime7-ctime)[3]),'seconds.\n')
+	}
+	if (z$adsChains > 1)
+	{
+		# the final states of the chains (for prevBayes), and the results
+		# of all chains together
+		z$adsFinalStates <- lapply(1:z$adsChains, function(k)
+			adsState[[k]]$z[c("thetaMat", "muTemp", "SigmaTemp")])
+		adsStack()
 	}
 	z$theta <- averageTheta(z)
 	
