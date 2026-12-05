@@ -55,6 +55,7 @@ baseline library: identical.
 | 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
 | 18 (ML: chains = `nbrNodes`, all ML iterations threaded by period; single-alter ML probability; fewer network copies in the statistics) | with `RSiena.threads = 1`: all 10 runs, `ml_check.R`, `effects_identity.R` and the new `missing_check.R` IDENTICAL to step 17; default ML: theta and se within Monte Carlo error (see 18.4) |
 | Benchmark (s50, default `siena07()`; no code change) | serial theta identical to the original; default within Monte Carlo error; speed-up × 4.4–5.5 (see "Benchmark" at the end) |
+| 20 (**no thread options**: threads exactly when nbrNodes >= 2; options `RSiena.threads`, `RSiena.nodeThreads`, `RSiena.nodeScaling`, the hidden `x$parallelChunkSize`/`x$mlBatchSize`, the Report lines and the Rd paragraph removed) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL; ML `nbrNodes = 4` IDENTICAL to Step 18/19; s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 19 (see 20.3) |
 | 19 (**no threads unless the user asks**: default serial again; `reformatDerivs` in base matrices; `getScores` through the parsed specs) | default: run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL to the serial references; ML with `nbrNodes = 4` IDENTICAL to Step 18 (see 19.4) |
 
 ---
@@ -2034,6 +2035,9 @@ The numbers below come from the logs.)
 
 ## Step 19 — no threads unless the user asks; `reformatDerivs`; `getScores`
 
+(Step 20 removed `options(RSiena.threads)` and the other thread options:
+threads exactly when `nbrNodes >= 2`.)
+
 ### 19.1 Threads only with `nbrNodes` (or `RSiena.threads`)
 Parallelization is the user's decision. Step 16 had made the threaded
 simulation the default (threads = physical cores, at most 8) and Step 18 ran
@@ -2108,3 +2112,64 @@ calling `Rf_error`. Comments of the two functions updated.
   package again. Its speed is that of the "serial" column of the benchmark
   (B.2: s50 net × 2.2, netbeh × 2.7, ML × 2.6 against the original); the
   "default" column there now needs `nbrNodes` or `RSiena.threads`.
+
+---
+
+## Step 20 — no options for threads: threads exactly when nbrNodes >= 2
+
+### 20.1 The decision
+The user sets `nbrNodes` to use that many cores; how RSiena uses them is not
+the user's concern. So there are no options about threads, no new arguments
+and no messages in `siena07()`: with `nbrNodes >= 2` (and `useCluster = TRUE`
+for `siena07`) and no cluster given in `cl`, the work runs in `nbrNodes`
+threads; otherwise it is serial, as in the original package. A cluster given
+in `cl` is used as before (PSOCK); so is the PSOCK cluster for the cases the
+threads do not cover (finite differences, chains, change contributions,
+phase2imp, the chain store, as since Step 10/18).
+
+### 20.2 Changes
+- `options(RSiena.threads)` removed (Steps 9/16/19): `sienaThreads()`,
+  `sienaThreadedPath()`, `sienaSerialRequested()` deleted from
+  `R/simstatsc.r`. With them the code paths that only this option reached
+  are gone: the threaded single simulation in `simstats0c`
+  (`simstatsc.r`, before `C_forwardModel`) and the threaded phase 1/3
+  batches for one simulation per iteration in `doPhase1or3Iterations`
+  (`R/phase3.r:658-669, 801-811` of Step 19). `simstats0cThreaded`
+  (`simstatsc.r:208`) has no default for `threads`; its only callers pass
+  `z$nodeThreads` (`simstatsNodes`).
+- `options(RSiena.nodeThreads)` removed (Step 10/18): `sienaNodesAsThreads`
+  and `sienaMLNodesAsThreads` (`R/robmon.r:460, 471`) no longer read it.
+- `options(RSiena.nodeScaling = "legacy")` removed (Step 10):
+  `nodeScaling()` (`R/siena07.r:977`) is the Step 10 rule only.
+- Hidden algorithm-object fields `x$parallelChunkSize` (Step 2) and
+  `x$mlBatchSize` (Step 17) removed (`R/phase3.r:653, 667`).
+- `R/robmon.r:69-95`: `z$nodeThreads` and `z$mlThreads` are `nbrNodes`
+  (before `max(nbrNodes, sienaThreads())`); the two Report lines ("... run
+  in k threads", "Maximum likelihood: phase 3 uses ...") removed.
+- `R/maxlikec.r:173-192`: `mlThreadable` needs `z$mlThreads`;
+  `maxlikecThreaded` uses `z$mlThreads`. Comments in `maxlikec` updated.
+- `man/siena.Rd`: the "Threads" paragraph removed; the file is as in the
+  original package.
+- dev scripts: `threads_check.R` deleted (it tested `RSiena.threads`);
+  `RSIENA_THREADS`, `RSIENA_NODETHREADS`, `RSIENA_NODESCALING` handling removed
+  from `run_examples.R`, `ml_check.R`, `effects_identity.R`,
+  `missing_check.R`, `nodes_many.R`; `nodes_check.R` and `nodes_many.R` run
+  the PSOCK comparison with a cluster given in `cl`, and the determinism test
+  of `nodes_check.R` is now "same seed twice"; `bench_large.R` and
+  `bench_s50.R` take `nbrNodes` instead of a thread count.
+
+### 20.3 Verification
+- run_examples, all 10 runs (x8/x9 with `nbrNodes = 2`): every stored
+  component IDENTICAL to `dev_step14_v2.rds`.
+- `ml_check.R`, `effects_identity.R`, `missing_check.R`: IDENTICAL to the
+  serial references (as in 19.4).
+- ML, s50, `nbrNodes = 4`: theta, se, sf IDENTICAL to Step 18
+  (`RSiena.threads = 4`) and Step 19.
+- `bench_s50.R` with `nbrNodes = 4`, 1 rep: theta and se of all three models
+  IDENTICAL to the Step 19 build. Times (s), against the original package
+  serial (B.2): net 4.41 → 0.97, netbeh 12.98 → 2.95, ML 400 → 78.
+- `tests/newparallel.R`: output equals `.Rout.save` apart from the R version
+  and timing lines.
+- A PSOCK cluster given in `cl` (`nbrNodes = 2`) still works. (`siena07`
+  stops a cluster given in `cl` itself, as in the original package; the dev
+  scripts therefore do not stop it again.)

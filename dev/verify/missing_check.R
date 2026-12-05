@@ -1,14 +1,9 @@
 ## Identity check with missing tie values and structural values (method of
 ## moments, 3 waves), for changes to the statistics of a simulated period.
 ## Usage: Rscript dev/verify/missing_check.R <lib> <out.rds>
-## (RSIENA_THREADS=k sets options(RSiena.threads = k))
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
 library(RSiena, lib.loc = lib)
-if (nzchar(Sys.getenv("RSIENA_THREADS")))
-{
-	options(RSiena.threads = as.integer(Sys.getenv("RSIENA_THREADS")))
-}
 old <- setwd(tempdir()); on.exit(setwd(old))
 set.seed(42)
 w1 <- s501; w2 <- s502; w3 <- s503
