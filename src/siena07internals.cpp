@@ -1668,6 +1668,24 @@ void getChangeContributionStatistics(SEXP EFFECTSLIST,
 void getActorStatistics(SEXP EFFECTSLIST,
 		const StatisticCalculator * pCalculator, vector<double *> *rActorStatistics)
 {
+	vector<EffectInfo *> effects;
+	parseActorStatisticEffects(EFFECTSLIST, &effects);
+	if (rActorStatistics != 0)
+	{
+		for (EffectInfo * pEffectInfo : effects)
+		{
+			rActorStatistics->push_back(pCalculator->actorStatistics(pEffectInfo));
+		}
+	}
+}
+
+/**
+ *  The effects whose actor statistics getActorStatistics returns, in its
+ *  order; read on R's thread (see forwardModelThreaded).
+ */
+void parseActorStatisticEffects(SEXP EFFECTSLIST,
+	vector<EffectInfo *> * rEffects)
+{
 
 	// get the column names from the names attribute
 	SEXP cols = PROTECT(Rf_install("names"));
@@ -1710,10 +1728,7 @@ void getActorStatistics(SEXP EFFECTSLIST,
 				if (strcmp(effectType, "eval") == 0 || strcmp(effectType, "endow") == 0 || strcmp(effectType, "creation") == 0)
 				{
 					EffectInfo * pEffectInfo = (EffectInfo *) R_ExternalPtrAddr(VECTOR_ELT(VECTOR_ELT(EFFECTS,pointerCol), i));
-					if(rActorStatistics != 0)
-					{
-						rActorStatistics->push_back(pCalculator->actorStatistics(pEffectInfo));
-					}
+					rEffects->push_back(pEffectInfo);
 				}
 			}
 		}

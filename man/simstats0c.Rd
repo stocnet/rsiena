@@ -15,14 +15,14 @@ simstats0c(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
            returnChangeContributions=FALSE,
            byWave=FALSE, returnDataFrame=FALSE, returnLoglik=FALSE)
 maxlikec(z, x, data=NULL, effects=NULL,
-           returnChains=FALSE, byGroup = FALSE,
+           returnChains=FALSE,
            byWave=FALSE, returnDataFrame=FALSE,
-           returnLoglik=FALSE, onlyLoglik=FALSE)
+           returnLoglik=FALSE)
 initializeFRAN(z, x, data, effects, prevAns=NULL, initC,
            profileData=FALSE, returnDeps=FALSE, returnChains=FALSE,
            returnChangeContributions=FALSE,
-           byGroup=FALSE, returnDataFrame=FALSE,
-           byWave=FALSE, returnLoglik=FALSE, onlyLoglik=FALSE)
+           returnDataFrame=FALSE,
+           byWave=FALSE, returnLoglik=FALSE)
 terminateFRAN(z, x)
 }
 \arguments{
@@ -43,14 +43,10 @@ terminateFRAN(z, x)
     maximum likelihood
     derivatives by wave (uses a great deal of memory). Only necessary
     for \code{\link{test_time}}}
-  \item{byGroup}{Boolean. For internal use: allows different thetas for each
-    group to be used in \code{sienaBayes}.}
   \item{returnDataFrame}{Boolean. Whether to return the chains as
     lists or data frames.}
   \item{returnLoglik}{Boolean. Whether to return the log likelihood of
     the simulated chain.}
-   \item{onlyLoglik}{Boolean: whether to return just the likelihood for
-    the simulated chain, plus details of steps accepted and rejected. }
   \item{prevAns}{An object of class "sienaFit" as returned by
    \code{\link{siena}}, from which scaling
     information (derivative matrix and standard deviation of the
@@ -118,9 +114,7 @@ terminateFRAN(z, x)
   \item{aborts}{Number of aborted MH steps counted under first dependent
     variable.}
   \item{loglik}{Loglikelihood of the simulations. Only if
-    \code{returnLoglik} is TRUE. \cr
-    If \code{onlyLoglik} is TRUE, only \code{loglik}, \code{accepts},
-    \code{rejects} and \code{aborts} are returned.}
+    \code{returnLoglik} is TRUE.}
   \code{initializeFRAN} and \code{terminateFRAN} return the control
     object \code{z}.
 }

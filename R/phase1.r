@@ -524,10 +524,17 @@ FiniteDifferences <- function(z, x, fra, fra2)
 			zz <- clusterCall(z$cl, simstats0c, zdummy, xsmall,
 				fromFiniteDiff=TRUE)
 		}
+		else if (inherits(z$nodeSeeds[[1]], "sienaThreadSeeds"))
+		{
+			## nbrNodes as threads: repeat the int simulations, run in threads,
+			## with their own seeds
+			zz <- simstats0cThreaded(zdummy, xsmall, int, z$nodeThreads,
+				seeds=z$nodeSeeds, fromFiniteDiff=TRUE)
+		}
 		else
 		{
-			## nbrNodes as threads: the int simulations were run here one
-			## after another; repeat each with its own seeds
+			## nbrNodes as threads, the int simulations run one after another
+			## (parallel testing seed): repeat each with its own seeds
 			zz <- lapply(seq_len(int), function(j)
 			{
 				f <- FRANstore()

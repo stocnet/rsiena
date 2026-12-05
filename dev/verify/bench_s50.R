@@ -5,8 +5,10 @@
 ##           reciprocity) + transitive triplets
 ##   netbeh: + drink behavior: egoX, altX, simX for drink, avAlt (influence)
 ##   ml:     net, maximum likelihood (maxlike = TRUE, otherwise default)
-## Usage: Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [nbrNodes]
-## (nbrNodes >= 2: useCluster = TRUE, nbrNodes simulations in threads)
+## Usage: Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [nbrNodes] [models]
+## (nbrNodes >= 2: useCluster = TRUE; threads in this branch, a PSOCK
+## cluster in the original package. models: comma-separated subset of
+## net,netbeh,ml; default all three)
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
 library(RSiena, lib.loc = lib)
@@ -14,6 +16,8 @@ out <- file.path(normalizePath(dirname(args[2]), winslash = "/"),
 	basename(args[2]))
 reps <- if (length(args) >= 3) as.integer(args[3]) else 3L
 nodes <- if (length(args) >= 4) as.integer(args[4]) else 1L
+models <- if (length(args) >= 5) strsplit(args[5], ",")[[1]] else
+	c("net", "netbeh", "ml")
 setwd(tempdir())
 
 fr <- sienaDependent(array(c(s501, s502, s503), dim = c(50, 50, 3)))
@@ -40,10 +44,14 @@ one <- function(name, alg, data, eff, rep)
 for (r in seq_len(reps))
 {
 	seed <- 1000 + r
-	one("net", sienaAlgorithmCreate(seed = seed, projname = NULL), dNet, eNet, r)
-	one("netbeh", sienaAlgorithmCreate(seed = seed, projname = NULL), dBeh, eBeh,
-		r)
-	one("ml", sienaAlgorithmCreate(maxlike = TRUE, seed = seed,
-		projname = NULL), dNet, eNet, r)
+	if ("net" %in% models)
+		one("net", sienaAlgorithmCreate(seed = seed, projname = NULL), dNet,
+			eNet, r)
+	if ("netbeh" %in% models)
+		one("netbeh", sienaAlgorithmCreate(seed = seed, projname = NULL), dBeh,
+			eBeh, r)
+	if ("ml" %in% models)
+		one("ml", sienaAlgorithmCreate(maxlike = TRUE, seed = seed,
+			projname = NULL), dNet, eNet, r)
 }
 saveRDS(res, out)

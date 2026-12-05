@@ -475,8 +475,10 @@ phase3.2 <- function(z, x, ...)
 		
 		z$nbrNodes <- 1
 		f <- FRANstore()
-		.Call("clearStoredChains", PACKAGE=pkgname,
-		f$pModel, keep = 0,1)
+		## C_ symbol: R_forceSymbols is on, so the name as a string is not
+		## found (with lrt this stopped every ML estimation here)
+		.Call(C_clearStoredChains, PACKAGE=pkgname,
+		f$pModel, 0L, 1L)
 	}
 	
 	z
@@ -679,7 +681,7 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 	threadPos <- 0L
 	mlThreaded <- (phase == 3) && (int == 1) && isTRUE(x$maxlike) &&
 		identical(x$FRANname, "maxlikec") && !z$thetaFromFile &&
-		!isTRUE(x$lrt) && mlThreadable(zsmall)
+		mlThreadable(zsmall)
 	mlChains <- if (is.null(z$mlChains)) 1L else as.integer(z$mlChains)
 	mlBatch <- max(32L, 4L * mlChains)
 	mlStarted <- FALSE
@@ -804,18 +806,24 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 			{
 				x$lrt <- FALSE
 			}
-			if (!x$lrt && mlThreaded)
+			if (mlThreaded)
 			{
 				if (threadPos >= length(threadBuffer))
 				{
 					threadBuffer <- maxlikecThreaded(zsmall,
 						min(mlBatch, sum(nits >= nit)), mlChains,
-						init = !mlStarted)
+						init = !mlStarted, returnLoglik = x$lrt)
 					mlStarted <- TRUE
 					threadPos <- 0L
 				}
 				threadPos <- threadPos + 1L
 				zz <- threadBuffer[[threadPos]]
+				if (x$lrt)
+				{
+					z$myloglik <- c(z$myloglik, sum(zz$loglik))
+					fra <- colSums(zz$fra) - z$targets
+					z$myfra <- rbind(z$myfra, fra)
+				}
 			}
 			else if (!x$lrt)
 			{
@@ -934,9 +942,9 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 				{
 					z$sims[[z$nit + (i - 1)]] <- zz[[i]]$sims
 				}
-				## To allow returning chains and changeContributions in parallel?
-				# z$chain[[z$nit + (i - 1)]] <- zz[[i]]$chain
-				# z$changeContributions[[z$nit + (i - 1)]] <- zz[[i]]$changeContributions
+				z$chain[[z$nit + (i - 1)]] <- zz[[i]]$chain
+				z$changeContributions[[z$nit + (i - 1)]] <-
+					zz[[i]]$changeContributions
 				if (z$thetaFromFile)
 				{
 					z$thetaUsed[z$nit + (i - 1), ] <- zsmall$theta

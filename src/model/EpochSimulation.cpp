@@ -715,6 +715,17 @@ void EpochSimulation::clearChain() {
 }
 
 /**
+ * Hands the chain of this simulation, with the probabilities and change
+ * contributions of its ministeps, to the caller (who must delete it), and
+ * gives this simulation a new empty chain.
+ */
+Chain * EpochSimulation::releaseChain() {
+	Chain * pChain = this->lpChain;
+	this->lpChain = new Chain(this->lpData);
+	return pChain;
+}
+
+/**
  * Returns the dependent variable with the given name if it exists;
  * otherwise 0 is returned.
  */

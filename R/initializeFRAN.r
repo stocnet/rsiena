@@ -13,9 +13,8 @@
 initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	profileData=FALSE, returnDeps=FALSE,
 	returnChains=FALSE, returnChangeContributions=FALSE,
-	byGroup=FALSE, 
 	returnDataFrame=FALSE, byWave=FALSE,
-	returnLoglik=FALSE, onlyLoglik=FALSE)
+	returnLoglik=FALSE)
 {
 	## returnDeps: TRUE (keep the simulated dependent variables of all phase 3
 	## iterations), FALSE (none) or a number k (k of them, evenly spaced over
@@ -1004,7 +1003,6 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	z$observations <- f$observations
 	z$returnChains <- returnChains
 	z$returnChangeContributions <- returnChangeContributions
-	z$byGroup <- byGroup
 	z$byWave <- byWave
 	z$returnDataFrame <- returnDataFrame
 	z$nDependentVariables <- length(z$f$depNames)

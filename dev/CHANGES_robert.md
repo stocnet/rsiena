@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 29)
+## Current state (after Step 31)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -56,7 +56,7 @@ ADS chains in one threaded call. ESS per minute ×2.5 (median) and ×3.3 (mu
 of the rate) for the usual algorithm against Step 26 (27.10). Fallback:
 branch `robert-checkpoint-ads`, library `dev/verify/lib_checkpoint`.
 Final benchmark against multiSiena 1.2.40 (27.11): ×2.25 faster serially,
-×5.6 with 4 threads; minimum ESS per minute ×5.3 serially, ×18 (usual) and
+×5.6 with 4 threads (the original could only run serially); minimum ESS per minute ×5.3 serially, ×18 (usual) and
 ×25 (ADS) with 4 threads; posterior means within Monte Carlo error.
 Step 28: groups may have different numbers of periods (latent rates for the
 periods a group does not have), and potential bug 18 is fixed (mu and Sigma
@@ -78,11 +78,17 @@ arguments and no messages about threads (Step 20).
 - The results are reproducible for a given seed and k. Compared with the
   original package's PSOCK run, the random numbers differ, so the results
   agree within Monte Carlo error.
-- s50 with k = 4: ×4.5 (network), ×4.4 (network + behaviour), ×5.1 (ML)
-  against the original serial run (20.3).
-- Cases the threads do not cover still use a PSOCK cluster, as before (Steps
-  10, 18): finite differences, chains, change contributions, `phase2imp`, the
-  chain store.
+- s50, against the original with the same nbrNodes (its PSOCK cluster;
+  Step 30): k = 4 ×3.4 (network), ×2.5 (network + behaviour, with twice the
+  phase 2 simulations of the original rule); ML k = 2 ×2.7 (the original
+  allows at most k = 2 here). Against the original serial run, k = 4 is
+  ×4.9, ×4.1 and ×5.4 (ML), which mixes code speed and cores.
+- Every option runs in the threads (Step 31): finite differences (the
+  simulations repeated with their own seeds), chains, change contributions,
+  actor statistics, the chain store, `lrt`, `phase2imp`, the likelihoods of
+  stored chains (`getLikelihoods`), and `storeScores` in `multi_siena`. Only
+  the parallel-testing seed and a FRAN other than `simstats0c` / `maxlikec`
+  still use a PSOCK cluster.
 
 **With a cluster in `cl`.** PSOCK as in the original package. Phase 3 is sent
 in chunks (Step 2), and phase 2 uses the Step 10 scaling.
@@ -97,6 +103,9 @@ in chunks (Step 2), and phase 2 uses the Step 10 scaling.
 - `tests/newparallel.*` are as in the original package; `man/siena.Rd`
   differs only in the `returnDeps` documentation (Step 23).
 - Step 4's built-in profiler (`Profiler.h`): removed in Step 22.
+- The `byGroup` / `onlyLoglik` arguments of `maxlikec`, `mlPeriod` and
+  `initializeFRAN` (used by no code since multiSiena's MCMC got its own
+  entry points): removed in Step 31.
 
 **Not changed:**
 - The "Potential bugs" below. They are left for the maintainers, except the
@@ -165,7 +174,7 @@ baseline library: identical.
 | 16 (**threads on by default**: other random numbers) | with `options(RSiena.threads = 1)`: all 10 runs IDENTICAL to step 14; default: within Monte Carlo error (see 16.4) |
 | 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
 | 18 (ML: chains = `nbrNodes`, all ML iterations threaded by period; single-alter ML probability; fewer network copies in the statistics) | with `RSiena.threads = 1`: all 10 runs, `ml_check.R`, `effects_identity.R` and the new `missing_check.R` IDENTICAL to step 17; default ML: theta and se within Monte Carlo error (see 18.4) |
-| Benchmark (s50, default `siena07()`; no code change) | serial theta identical to the original; default within Monte Carlo error; speed-up × 4.4–5.5 (see "Benchmark" at the end) |
+| Benchmark (s50, default `siena07()`; no code change) | serial theta identical to the original; default within Monte Carlo error; speed-up × 2.2–2.7 serially; with nbrNodes see Step 30 (equal cores) |
 | 19 (**no threads unless the user asks**: default serial again; `reformatDerivs` in base matrices; `getScores` through the parsed specs) | default: run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL to the serial references; ML with `nbrNodes = 4` IDENTICAL to Step 18 (see 19.4) |
 | 20 (**no thread options**: threads exactly when nbrNodes >= 2; options `RSiena.threads`, `RSiena.nodeThreads`, `RSiena.nodeScaling`, the hidden `x$parallelChunkSize`/`x$mlBatchSize`, the Report lines and the Rd paragraph removed) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL; ML `nbrNodes = 4` IDENTICAL to Step 18/19; s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 19 (see 20.3) |
 | 21 (no `Rprintf` off R's thread; one per-period core for the serial and threaded entry points; dev/verify cleaned) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R`, ML `nbrNodes = 4`, s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 20; PSOCK via `cl` and `tests/newparallel.R` OK (see 21.4) |
@@ -173,6 +182,7 @@ baseline library: identical.
 | 23 (`returnDeps = k`: keep k evenly spaced phase 3 simulations) | `TRUE`/`FALSE` paths: run_examples, `ml_check.R`, `missing_check.R` IDENTICAL; `returndeps_check.R`: estimates with k IDENTICAL to `TRUE`, kept sims IDENTICAL to the corresponding ones of `TRUE`, in all five ways of running (see 23.3) |
 | 24 (multiSiena 1.2.40 integrated unchanged) | on the original RSiena: every entry of `multi_baseline.R` IDENTICAL to multiSiena 1.2.40 (see 24.4) |
 | 25 (multi_siena: chain steps and log likelihoods in one `.Call`, cached log likelihoods, threads for `nbrNodes`, `prevBayes` crash fixed) | serial: IDENTICAL to the unchanged integration (Step 24); threads: independent of `nbrNodes` and reproducible; against multiSiena the same chain (paths identical to 1e-14 with rounded proposal covariances; see 25.5); run_examples (10 runs) IDENTICAL to Step 14 |
+| 31 (every option in threads with `nbrNodes`: finite differences, chains, change contributions, chain store, `lrt`, `phase2imp`, `storeScores`; `byGroup`/`onlyLoglik` removed; `lrt` crash fixed) | against Step 30: run_examples 9 IDENTICAL, x9 (finite differences, 2 nodes, now threads) within Monte Carlo error; `ml_check.R`, `missing_check.R`, `effects_identity.R`, `multi_baseline.R` IDENTICAL; new `threads_options.R`: all checks OK (see 31.4) |
 
 ---
 
@@ -260,10 +270,11 @@ on 1.6.14: bugs 1, 2 (totSimPopAlt, avSimPopAlt), 3 (avAltPop, totAltPop),
 
 5. **settingSizeActInv computes log(size); its inverse branch divides in
    integers.** `src/model/effects/SettingSizeEffect.cpp:36` sets
-   `levalLog` when the effect parameter is 0, and lines 62, 86 and 109 test
-   `levalLog` before `linv`. `settingSizeActInv` has parm 0 in
-   `allEffects.csv`, so its statistic and contributions are those of
-   `settingSizeActLog`. (Reproduced: sizes 8, 13, 2 give 2.079, 2.565,
+   `levalLog` when the effect parameter is 0, and `egoStatistic` (line 109)
+   tests `levalLog` before `linv`. `settingSizeActInv` has parm 0 in
+   `allEffects.csv`, so its statistic is that of `settingSizeActLog`,
+   while its contribution (lines 62, 86, which use the `linv` flag) is
+   1/(c+1): statistic and contribution are of different functions. (Reproduced: sizes 8, 13, 2 give 2.079, 2.565,
    0.693.) If the branch were reached, line 119 computes
    `statistic = 1/(size+1);` with `int size`, which is 0 for every size ≥ 1.
    *Suggested fix:* test `linv` first, and use `1.0/(size+1)`.
@@ -288,12 +299,12 @@ on 1.6.14: bugs 1, 2 (totSimPopAlt, avSimPopAlt), 3 (avAltPop, totAltPop),
 
 5a. **Maximum likelihood with `returnDeps = TRUE`: the rate scores are 0.**
    (Found in Step 23; also in the original package.) `mlPeriod`
-   (`src/siena07models.cpp:1100`) calls `pMLSimulation->gotoLastState()` for
-   the returned dependent variables *before* `getScores` (line 1153). Going
+   (`src/siena07models.cpp:1422`) calls `pMLSimulation->gotoLastState()` for
+   the returned dependent variables *before* `getScores` (line 1474). Going
    to the last state resets the variables, and with them the rate scores,
    so the scores of the basic rate parameters in `sf` are exactly 0 in every
    iteration, phases 1 and 3. The scores of the other effects are not
-   changed. `mlChainsThreaded` (line 1394, before `computeMLScores` at 1399)
+   changed. `mlChainsThreaded` (line 1738, before `computeMLScores` at 1743)
    has the same order.
    *Consequence:* with `maxlike = TRUE`, `returnDeps = TRUE` gives other rate
    estimates and standard errors than `returnDeps = FALSE`. On s50 (3 waves,
@@ -433,6 +444,17 @@ on the `robert` branch.
     (`multi_siena`, the `savePartial()` after phase 2, line 2323): a file in
     the working directory that the user did not ask for. *Not changed*
     (behaviour of the original; found in Step 29).
+26. **The startup estimate may exceed the bound that is checked right
+    after it.** `initializeBayes` estimates the start values with
+    `siena(..., thetaBound = Inf)` (lines 2703, 2722), but the following
+    `initializeFRAN` (line 2018; `R/initializeFRAN.r:372-380`) sets
+    `z$thetaBound <- 50`, as `z` has none, and stops with "thetaBound in the
+    call of siena07 should be set higher" when a start value is larger; the
+    user cannot pass a bound to `multi_siena`. Seen with ten 5-actor groups
+    (`dev/verify/threads_options.R`, section 6): serially with seeds 1 and
+    7, with `nbrNodes = 2` with seeds 2, 3, 42 and 123; also on HEAD before
+    Step 31, and the same code is in multiSiena 1.2.40. *Not changed* (found
+    in Step 31).
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
 XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
@@ -442,6 +464,9 @@ consistent estimates, so these only matter for interpretation.
 
 Fixed on this branch (Step 13): avDeg (integer division `2/n`) and the
 sameXTransTrip family (`int` argument truncating covariate differences).
+Also fixed (Step 31, a crash only): ML with `lrt = TRUE` always stopped at
+the end of phase 3 (`R/phase3.r:480`, `.Call("clearStoredChains", ...)` by
+name while `R_forceSymbols` is on).
 ---
 
 ## Step 1 — exception-safe C++ entry points and small bug fixes
@@ -3451,3 +3476,194 @@ same call, which saves 1 of 4 log likelihood calls per iteration (about
   difference 0), 2 threads; `tests/multiSiena.R` identical to the saved output
   except the timing. The final benchmark (27.11) therefore holds for this
   build (results for one period per group are unchanged).
+
+## Step 30 — benchmark: the original package with `nbrNodes` (no change to the package)
+
+### 30.1 Why
+The benchmark of B.2 / 20.3 compared the new code with `nbrNodes = 4`
+against the original **serial** run, which mixes the faster code with the
+extra cores. Here the original runs with the same `nbrNodes` (its PSOCK
+cluster).
+
+### 30.2 Script (`dev/verify/bench_s50.R`)
+New optional fifth argument `models` (comma-separated subset of
+`net,netbeh,ml`; default all three), so the MoM and ML models can be run
+with different `nbrNodes`. Without it the script runs as before.
+
+### 30.3 Results (3 reps, seeds 1001-1003, run one after the other, machine otherwise without R jobs; mean elapsed s)
+
+| model | nbrNodes | original 1.6.14 (PSOCK) | current (threads) | factor |
+|---|---|---|---|---|
+| net | 4 | 3.02 (3.05, 3.01, 3.00) | 0.89 (0.95, 0.90, 0.83) | x3.4 |
+| netbeh | 4 | 8.03 (8.36, 7.28, 8.44) | 3.16 (2.85, 2.94, 3.70) | x2.5 |
+| ml | 2 | 235.7 (233.7, 228.1, 245.3) | 86.6 (88.3, 86.0, 85.4) | x2.7 |
+| ml | 4 | stops ("Not enough observations to use the nodes", 1.6.14 `robmon.r:94`) | 74.2 (75.8, 74.9, 71.9) | |
+
+- Gain of `nbrNodes` over the same version's serial time (B.2): original
+  net x1.5, netbeh x1.6, ML (2 nodes) x1.7; current net x2.2, netbeh x1.5,
+  ML (2 nodes) x1.8.
+- With 4 nodes the current phase 2 runs about twice as many simulations as
+  the original's (Step 10.3: lengths / g = 2 instead of / 4), so the
+  factors at equal cores are for more phase 2 work.
+- theta agree within Monte Carlo error: differences of the 3-rep means at
+  most 0.03 (MoM) and 0.14 (ML rates, se about 0.7; other ML parameters
+  at most 0.03). Current ML with 2 and 4 nodes gives identical theta (the
+  periods run in threads in phases 1-2; nodes add phase 3 chains only).
+- tconv.max: original 0.07-0.14 (MoM), 0.12-0.34 (ML); current 0.06-0.21
+  (MoM), 0.25-0.51 (ML). ML tconv.max is high in both versions.
+- `dev/STATE_robert.md` section 1.1 shows these as equal-core
+  comparisons.
+
+## Step 31 — all options in threads with `nbrNodes`; dead `byGroup` / `onlyLoglik` code removed
+
+### 31.1 Why
+Until now some options sent `nbrNodes` back to a PSOCK cluster (method of
+moments: finite differences, `returnChains`, change contributions, the chain
+store) or ran serially through `mlPeriod` (ML: `returnChains`, `lrt`,
+`phase2imp` and the chain store; importance sampling: `getLikelihoods`;
+multi_siena: `storeScores`). There was no reason for that: the threaded entry
+points only lacked the outputs. The `byGroup` / `onlyLoglik` branches of
+`maxlikec` were used by no code (multiSiena's MCMC now has its own entry
+points, Step 25).
+
+### 31.2 C++
+- `EpochSimulation::releaseChain()` (`src/model/EpochSimulation.cpp:722`,
+  declared in the header): hands the simulation's chain, with the
+  probabilities and change contributions of its ministeps, to the caller
+  and gives the simulation a new empty chain. A copy (`Chain::copyChain`)
+  does not keep those, so the threads take the chain itself and the R
+  objects are made from it on R's thread afterwards.
+- `parseActorStatisticEffects` (`src/siena07internals.cpp:1686`): the
+  effects whose actor statistics `getActorStatistics` returns, read once on
+  R's thread; `getActorStatistics` (1668) now uses it (same effects, same
+  order).
+- `forwardModelThreaded` (`src/siena07models.cpp:974`; 16 arguments, was 8):
+  - `SEEDS` / `RETURNSEEDS`: the seed of every task (simulation, group,
+    period) is returned as two 32-bit halves; given back in `SEEDS`, the
+    simulations repeat with the same random numbers and nothing is drawn
+    from R's generator. This is what finite differences need.
+  - `RETURNCHAINS` (+ `RETURNDATAFRAME`), `RETURNLOGLIK`,
+    `RETURNACTORSTATISTICS`, `RETURNCHANGECONTRIBUTIONS`, `ADDCHAINTOSTORE`,
+    as in `forwardModel`, with the same model flags (`needChain`,
+    `needChangeContributions`).
+  - In the threads: the log likelihood (`simpleRates`, then
+    `calculateLikelihood`, as `forwardModel`), the actor statistics
+    (`State` + `StatisticCalculator` with the parsed effects, copied into
+    vectors), and the chain is released when it is needed.
+  - On R's thread afterwards, in the order of the simulations, groups and
+    periods: `getChainList` / `getChainDFPlus`, `getChangeContributionsList`,
+    the actor statistics lists (`createRObjectAttributes`) and
+    `Model::chainStore`; so the store gets the chains in the order of
+    `forwardModel` called once per simulation.
+  - Returns per simulation `list(fra, scores, ntim, sims, seeds, chains,
+    logliks, changeContributions, actorStats)`.
+- `mlPeriod` (1305): the argument `ONLYLOGLIK` and its branch (no scores,
+  a 5-element result) are removed (13 arguments).
+- `mlChainsThreaded` (1561; 16 arguments, was 12): `RETURNLOGLIK` (computed
+  in the thread after the MH steps and before `finishMLChain`, as
+  `mlPeriod`), `RETURNCHAINS` (+ `RETURNDATAFRAME`; the released chain of
+  every iteration and row) and `ADDCHAINTOSTORE` (as `mlPeriod`: nothing is
+  removed from the store; the K chains start from copies, and at the end the
+  chain of every iteration is appended in the order of the iterations, so
+  the last stored chains belong to the last iterations, as serially; with
+  nsims >= K the last K are the current states of the K chains, from which
+  the next call continues). Results 7 and 8: log likelihoods and chains.
+- `bayesLoglik` (2059; 8 arguments, was 7): `GETSCORES`. With it the result
+  is `list(logliks, scores)`, the scores (parameters x rows) computed as
+  `getChainProbabilities` computes them (`computeMLScores`, needScores).
+- `chainLoglikThreaded` (2292, new, 8 arguments): `getChainProbabilities`
+  for all rows of the call grid and all stored-chain indices in one call,
+  in threads. No random numbers are used, so the result is that of the
+  serial calls.
+- `src/init.cpp`: the counts 16, 13, 16, 8 and the new entry point;
+  `src/siena07models.h`: the prototypes.
+
+### 31.3 R
+- `simstatsThreadable` (`R/simstatsc.r:193`): only the parallel testing
+  seed (`randomseed2`) and a cluster exclude the threads now.
+- `simstats0cThreaded` (203): passes all options of `simstats0c` from z, and
+  `returnLoglik`, `seeds`, `fromFiniteDiff`; returns the `simstats0c` list,
+  with the seeds as element 7 (class `"sienaThreadSeeds"`) when
+  `z$FinDiff.method` (not in phase 2, as before).
+- `simstatsNodes` (243): `returnLoglik` passed on.
+- `FiniteDifferences` (`R/phase1.r:527`): with seeds of class
+  `"sienaThreadSeeds"` the int simulations of each parameter are one
+  threaded call with those seeds (before: one serial `simstats0c` per
+  simulation).
+- `sienaNodesAsThreads` / `sienaMLNodesAsThreads` (`R/robmon.r:459, 468`):
+  only the FRAN (simstats0c / maxlikec) decides now.
+- `doPhase1or3Iterations` (`R/phase3.r`): ML phase 3 in threads also with
+  `lrt` (680, 813: the log likelihoods per iteration and `myfra` are
+  recorded as in the serial branch); with several simulations per
+  iteration the chains and change contributions are stored (943; this was
+  commented out).
+- `phase3.2` (`R/phase3.r:480`): **crash fixed** (in the original 1.6.14
+  too): with `lrt = TRUE` every ML estimation stopped at the end of phase 3
+  with `"clearStoredChains" not available for .Call()`, because the routine
+  was called by its name as a string while `src/init.cpp` sets
+  `R_forceSymbols`. It is now `.Call(C_clearStoredChains, ..., f$pModel, 0L,
+  1L)` (the same arguments). Found by the check below. No results change: the
+  call only empties the chain store after everything else is done.
+- `maxlikec` (`R/maxlikec.r:13`): the arguments `byGroup` and `onlyLoglik`
+  and their branches removed; `mlThreadable` (130) asks only for threads, no
+  cluster and `int2 == 1`; `maxlikecThreaded` (140) returns the chains (as
+  `maxlikec`: `list(list(chain))` for one row, else split by group) and log
+  likelihoods, and stores the chains with `z$addChainToStore`; `doMLModel`
+  (199) without `byGroup`, `thetaMat`, `onlyLoglik`.
+- `getProbabilitiesFromC`: the aggregation is now
+  `chainProbabilitiesByGroup` (328), also used by `getLikelihoods` (370),
+  which with threads (`z$mlThreads` or `z$nodeThreads`, no cluster, one
+  group) makes one `chainLoglikThreaded` call for all indices (392).
+- `initializeFRAN`: arguments `byGroup` and `onlyLoglik`, and `z$byGroup`,
+  removed; `multi_siena` no longer passes `onlyLoglik = TRUE` (2019, 3167).
+- `multi_siena`: `bayesScores(z)` (3672) replaces the five
+  `getProbabilitiesFromC(z, getScores = TRUE)[[2]]` (863, 1940, 2229, 2274,
+  2335); it uses the last stored chain of every row, as
+  `getProbabilitiesFromC` did, in threads with `nbrNodes`.
+- `man/simstats0c.Rd`: `byGroup` and `onlyLoglik` removed.
+
+### 31.4 Verification
+**Serial paths unchanged** (HEAD = Step 30 against this step, both built
+from source; scripts in `dev/verify/`):
+- `run_examples.R`: 9 of 10 runs IDENTICAL. `x9_parallel_findiff`
+  (finite differences with `nbrNodes = 2`) differs, as intended: its
+  finite differences now run in threads instead of the PSOCK cluster;
+  max |Δθ| 0.063, max |Δse| 0.2 (within Monte Carlo error).
+- `ml_check.R`, `missing_check.R`, `effects_identity.R`: IDENTICAL (in
+  `ml_check.R` only the recorded elapsed times differ).
+- `multi_baseline.R`: every entry IDENTICAL (E2 stops with the same error
+  in both, as in Step 24).
+
+**The new threaded paths** (`dev/verify/threads_options.R`, new; s50 data;
+all checks OK):
+1. Finite differences (MoM, network + behaviour): 2855 threaded calls,
+   deterministic for a given seed and `nbrNodes`. max |Δθ|/se against
+   serial: serial with another seed 0.155, threads 2 0.093, threads 4
+   0.204, PSOCK 2 0.191. Time: serial 36.1 s, threads 2 15.1 s, PSOCK 2
+   25.9 s.
+2. `returnChains` / `returnChangeContributions` (MoM): the same structure
+   as serial (groups, periods, the kinds of ministeps and of
+   change-contribution matrices, the attributes); 52 instead of 50 stored
+   iterations, because the threads round phase 3 up to a multiple of their
+   number (as since Step 10); mean ministeps of period 1: 364 serial, 340
+   threads. `interpret_size_dynamics` works on the threaded change
+   contributions.
+3. ML `returnChains`, with and without `returnDataFrame`: 60 iterations and
+   the same structure as serial.
+4. ML `lrt` (n3 = 100): 100 log likelihoods with 1 and with 2 nodes; each
+   equals the log likelihood recomputed from the stored chain
+   (`getLikelihoods`), max difference 0; the threaded `getLikelihoods` is
+   identical to the serial one. 21.2 s serial, 12.6 s with 2 nodes. This
+   check found the crash of `lrt` (31.3): before the fix, ML with
+   `lrt = TRUE` stopped at the end of phase 3, also serially and in the
+   original package.
+5. `phase2imp` (n3 = 50): runs with 2 nodes; the threaded `getLikelihoods`
+   is identical to the serial one. θ (serial / 2 nodes): 5.91 / 6.59,
+   4.86 / 5.15, -2.66 / -2.61, 2.22 / 2.24, 0.71 / 0.65; the differences
+   are at most 0.86 se of the threaded run (the serial se are partly NA in
+   this short run).
+6. `multi_siena` with `storeScores = TRUE`, 1 and 2 nodes: the 30
+   `bayesScores` results are identical to
+   `getProbabilitiesFromC(z, getScores = TRUE)[[2]]`. The 5-actor groups of
+   this check hit potential bug 26 for many seeds (also before this step);
+   the check uses seeds that do not.

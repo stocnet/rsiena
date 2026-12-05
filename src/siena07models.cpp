@@ -944,25 +944,38 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
  * Runs NSIMS independent forward simulations of all periods of all groups,
  * spread over THREADS threads (the calling thread included).
  *
- * This is forwardModel without its options for finite differences, stored
- * seeds, chains, likelihoods, actor statistics and change contributions,
- * which R must not ask for here. With RETURNDEPS the simulated dependent
- * variables are returned as by forwardModel: the worker threads copy them into
- * plain C++ vectors and the R objects are made on this thread afterwards.
+ * This is forwardModel for nbrNodes run as threads, with the same options
+ * except the parallel testing seed (RANDOMSEED2) and L'Ecuyer streams. The
+ * worker threads use no R objects: they keep their results in C++ (simulated
+ * variables as plain vectors, the chains taken over from the simulations,
+ * actor statistics as vectors) and the R objects are made on this thread
+ * afterwards, as forwardModel makes them. The chains are stored on the model
+ * (ADDCHAINTOSTORE) in the order of forwardModel called NSIMS times.
  *
  * Every (simulation, group, period) is one task with its own random stream
  * (ThreadRandomStream), seeded by a 64-bit number drawn from R's generator
- * before any thread starts. So the results depend on the R seed only, not on
- * the number of threads or on which thread runs which task; they differ from
- * those of forwardModel (other random numbers), within Monte Carlo error.
+ * before any thread starts, or taken from SEEDS. So the results depend on the
+ * R seed (or SEEDS) only, not on the number of threads or on which thread
+ * runs which task; they differ from those of forwardModel (other random
+ * numbers), within Monte Carlo error.
  *
- * Returns a list of NSIMS elements, each list(fra, scores, ntim, sims) with
- * fra and scores (NULL if !DERIV) dim x totalPeriods matrices as in
- * forwardModel, and sims (NULL if !RETURNDEPS) as element 6 of its result.
+ * SEEDS: NULL, or a list of NSIMS seed vectors as returned with RETURNSEEDS;
+ * simulation i then uses the random numbers of the simulation that returned
+ * SEEDS[[i]] (finite differences: the same simulations with other
+ * parameters). No random numbers are drawn from R's generator then.
+ *
+ * Returns a list of NSIMS elements, each list(fra, scores, ntim, sims, seeds,
+ * chains, logliks, changeContributions, actorStats): fra and scores (NULL if
+ * !DERIV) dim x totalPeriods matrices and ntim as in forwardModel; sims,
+ * chains, logliks, changeContributions and actorStats (NULL if not asked for)
+ * as elements 6, 7, 8, 9 and 10 of its result; seeds (NULL if !RETURNSEEDS) a
+ * numeric vector with the high and low 32 bits of the seed of every period.
  */
 SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA,
-	SEXP RETURNDEPS)
+	SEXP RETURNDEPS, SEXP SEEDS, SEXP RETURNSEEDS, SEXP RETURNCHAINS,
+	SEXP RETURNDATAFRAME, SEXP RETURNLOGLIK, SEXP RETURNACTORSTATISTICS,
+	SEXP RETURNCHANGECONTRIBUTIONS, SEXP ADDCHAINTOSTORE)
 {
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
@@ -972,6 +985,15 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	int nThreads = Rf_asInteger(THREADS);
 	int deriv = Rf_asInteger(DERIV);
 	bool returnDeps = Rf_asLogical(RETURNDEPS) == TRUE;
+	bool returnSeeds = sexp_to_int(RETURNSEEDS, 0) == 1;
+	bool returnChains = sexp_to_int(RETURNCHAINS, 0) == 1;
+	bool returnDataFrame = sexp_to_int(RETURNDATAFRAME, 0) == 1;
+	bool returnLoglik = sexp_to_int(RETURNLOGLIK, 0) == 1;
+	bool returnActorStatistics = sexp_to_int(RETURNACTORSTATISTICS, 0) == 1;
+	bool returnChangeContributions =
+		sexp_to_int(RETURNCHANGECONTRIBUTIONS, 0) == 1;
+	bool addChainToStore = sexp_to_int(ADDCHAINTOSTORE, 0) == 1;
+	bool givenSeeds = !Rf_isNull(SEEDS);
 	if (nsims < 1 || nsims == NA_INTEGER)
 	{
 		throw std::invalid_argument("forwardModelThreaded: nsims < 1");
@@ -980,20 +1002,46 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	{
 		nThreads = 1;
 	}
+	if (givenSeeds)
+	{
+		if (TYPEOF(SEEDS) != VECSXP || Rf_length(SEEDS) != nsims)
+		{
+			throw std::invalid_argument(
+				"forwardModelThreaded: seeds do not match nsims");
+		}
+		for (int sim = 0; sim < nsims; sim++)
+		{
+			SEXP s = VECTOR_ELT(SEEDS, sim);
+			if (TYPEOF(s) != REALSXP || Rf_length(s) != 2 * totObservations)
+			{
+				throw std::invalid_argument(
+					"forwardModelThreaded: seeds do not match the periods");
+			}
+		}
+	}
 
-	/* model flags as in forwardModel without chains */
+	/* model flags as in forwardModel */
+	bool needChain = returnChains || addChainToStore || returnLoglik ||
+		returnChangeContributions;
+	bool keepChain = returnChains || returnChangeContributions ||
+		addChainToStore;
 	pModel->needScores(deriv);
 	pModel->needDerivatives(false);
-	pModel->needChain(false);
-	pModel->needChangeContributions(false);
+	pModel->needChain(needChain);
+	pModel->needChangeContributions(returnChangeContributions);
 	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
 	bool conditional = pModel->conditional();
 
 	vector<StatisticSpec> specs;
 	parseStatisticSpecs(EFFECTSLIST, &specs);
 	int dim = specs.size();
+	vector<EffectInfo *> actorEffects;
+	if (returnActorStatistics)
+	{
+		parseActorStatisticEffects(EFFECTSLIST, &actorEffects);
+	}
 
-	/* the tasks, with seeds from R's generator (on this thread) */
+	/* the tasks, with seeds from R's generator (on this thread) or SEEDS */
 	struct Task
 	{
 		int sim;
@@ -1006,13 +1054,18 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	GetRNGstate();
 	for (int sim = 0; sim < nsims; sim++)
 	{
+		const double * given = givenSeeds ? REAL(VECTOR_ELT(SEEDS, sim)) : 0;
 		int column = 0;
 		for (int group = 0; group < nGroups; group++)
 		{
 			int observations = (*pGroupData)[group]->observationCount();
 			for (int period = 0; period < observations - 1; period++)
 			{
-				Task task = {sim, group, period, column++, drawTaskSeed()};
+				std::uint64_t seed = given ?
+					((std::uint64_t) given[2 * column] << 32) ^
+						(std::uint64_t) given[2 * column + 1] :
+					drawTaskSeed();
+				Task task = {sim, group, period, column++, seed};
 				tasks.push_back(task);
 			}
 		}
@@ -1024,9 +1077,10 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	vector<double *> rfra(nsims);
 	vector<double *> rscores(nsims, (double *) 0);
 	vector<double *> rntim(nsims);
+	vector<double *> rlogliks(nsims, (double *) 0);
 	for (int sim = 0; sim < nsims; sim++)
 	{
-		SEXP one = Rf_allocVector(VECSXP, 4);
+		SEXP one = Rf_allocVector(VECSXP, 9);
 		SET_VECTOR_ELT(ans, sim, one);
 		SEXP fra = Rf_allocMatrix(REALSXP, dim, totObservations);
 		SET_VECTOR_ELT(one, 0, fra);
@@ -1044,10 +1098,23 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 		SET_VECTOR_ELT(one, 2, ntim);
 		rntim[sim] = REAL(ntim);
 		std::fill(rntim[sim], rntim[sim] + totObservations, 0.0);
+		if (returnLoglik)
+		{
+			SEXP logliks = Rf_allocVector(REALSXP, totObservations);
+			SET_VECTOR_ELT(one, 6, logliks);
+			rlogliks[sim] = REAL(logliks);
+			std::fill(rlogliks[sim], rlogliks[sim] + totObservations, 0.0);
+		}
 	}
 
-	/* simulated dependent variables per task, if asked for */
-	vector<vector<SimulatedValues> > taskValues(returnDeps ? tasks.size() : 0);
+	/* what a task leaves for this thread */
+	struct TaskOutput
+	{
+		vector<SimulatedValues> values;
+		std::unique_ptr<Chain> pChain;
+		vector<vector<double> > actorStatistics;
+	};
+	vector<TaskOutput> outputs(tasks.size());
 
 	WorkerPool workers;
 	workers.runTasks(nThreads, tasks.size(), [&]()
@@ -1063,11 +1130,16 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 			score = vector<double>(dim)](size_t k) mutable
 		{
 			const Task & task = tasks[k];
+			TaskOutput & out = outputs[k];
 			Data * pData = (*pGroupData)[task.group];
 			std::unique_ptr<EpochSimulation> & pSim = simulations[task.group];
 			if (!pSim)
 			{
 				pSim.reset(new EpochSimulation(pData, pModel));
+			}
+			if (needChain)
+			{
+				pSim->clearChain();
 			}
 			stream->reseed(task.seed);
 			simulatePeriod(pSim.get(), pData, pModel, specs, task.group,
@@ -1080,13 +1152,36 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 				std::copy(score.begin(), score.end(),
 					rscores[task.sim] + offset);
 			}
+			if (returnActorStatistics)
+			{
+				State state(pSim.get());
+				StatisticCalculator calculator(pData, pModel, &state,
+					task.period, true);
+				int actors = pData->rDependentVariableData()[0]->n();
+				out.actorStatistics.resize(actorEffects.size());
+				for (unsigned e = 0; e < actorEffects.size(); e++)
+				{
+					const double * values =
+						calculator.actorStatistics(actorEffects[e]);
+					out.actorStatistics[e].assign(values, values + actors);
+				}
+			}
 			if (conditional)
 			{
 				rntim[task.sim][task.column] = pSim->time();
 			}
 			if (returnDeps)
 			{
-				copySimulatedValues(pSim.get(), &taskValues[k]);
+				copySimulatedValues(pSim.get(), &out.values);
+			}
+			if (returnLoglik)
+			{
+				pSim->simpleRates(pModel->simpleRates());
+				rlogliks[task.sim][task.column] = pSim->calculateLikelihood();
+			}
+			if (keepChain)
+			{
+				out.pChain.reset(pSim->releaseChain());
 			}
 		};
 	});
@@ -1095,27 +1190,108 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 		UNPROTECT(1);
 		workers.rethrowFirst();
 	}
-	if (returnDeps)
+
+	/* the R objects, per simulation as in forwardModel */
+	int nVariables = (*pGroupData)[0]->rDependentVariableData().size();
+	int objEffects = 0;
+	for (int sim = 0; sim < nsims; sim++)
 	{
-		/* sims[[group]][[variable]][[period]] as in forwardModel */
-		int nVariables = (*pGroupData)[0]->rDependentVariableData().size();
-		for (int sim = 0; sim < nsims; sim++)
+		SEXP one = VECTOR_ELT(ans, sim);
+		if (returnDeps)
 		{
-			SET_VECTOR_ELT(VECTOR_ELT(ans, sim), 3, allocateSims(*pGroupData));
+			/* sims[[group]][[variable]][[period]] */
+			SET_VECTOR_ELT(one, 3, allocateSims(*pGroupData));
 		}
-		for (size_t k = 0; k < tasks.size(); k++)
+		if (returnSeeds)
 		{
-			const Task & task = tasks[k];
-			SEXP groupSims = VECTOR_ELT(VECTOR_ELT(VECTOR_ELT(ans, task.sim), 3),
-				task.group);
-			for (unsigned i = 0; i < taskValues[k].size() &&
+			SET_VECTOR_ELT(one, 4,
+				Rf_allocVector(REALSXP, 2 * (size_t) totObservations));
+		}
+		for (int e = 0; e < 3; e++)
+		{
+			bool wanted = (e == 0 && returnChains) ||
+				(e == 1 && returnChangeContributions) ||
+				(e == 2 && returnActorStatistics);
+			if (!wanted)
+			{
+				continue;
+			}
+			/* chains, changeContributions, actorStats [[group]][[period]] */
+			SEXP lists = PROTECT(Rf_allocVector(VECSXP, nGroups));
+			if (e == 2)
+			{
+				objEffects = Rf_length(createRObjectAttributes(EFFECTSLIST,
+					lists));
+			}
+			for (int group = 0; group < nGroups; group++)
+			{
+				int periods = (*pGroupData)[group]->observationCount() - 1;
+				SEXP groupList = Rf_allocVector(VECSXP, periods);
+				SET_VECTOR_ELT(lists, group, groupList);
+				if (e == 2)
+				{
+					for (int p = 0; p < periods; p++)
+					{
+						SET_VECTOR_ELT(groupList, p,
+							Rf_allocVector(VECSXP, objEffects));
+					}
+				}
+			}
+			SET_VECTOR_ELT(one, e == 0 ? 5 : (e == 1 ? 7 : 8), lists);
+			UNPROTECT(1);
+		}
+	}
+	for (size_t k = 0; k < tasks.size(); k++)
+	{
+		const Task & task = tasks[k];
+		TaskOutput & out = outputs[k];
+		SEXP one = VECTOR_ELT(ans, task.sim);
+		if (returnDeps)
+		{
+			SEXP groupSims = VECTOR_ELT(VECTOR_ELT(one, 3), task.group);
+			for (unsigned i = 0; i < out.values.size() &&
 				(int) i < nVariables; i++)
 			{
 				SET_VECTOR_ELT(VECTOR_ELT(groupSims, i), task.period,
-					simulatedValuesToSexp(taskValues[k][i]));
+					simulatedValuesToSexp(out.values[i]));
 			}
-			vector<SimulatedValues>().swap(taskValues[k]);
 		}
+		if (returnSeeds)
+		{
+			double * seeds = REAL(VECTOR_ELT(one, 4));
+			seeds[2 * task.column] = (double) (task.seed >> 32);
+			seeds[2 * task.column + 1] = (double) (task.seed & 0xffffffffu);
+		}
+		if (returnChains)
+		{
+			SEXP chain = returnDataFrame ?
+				getChainDFPlus(*out.pChain, false) : getChainList(*out.pChain);
+			SET_VECTOR_ELT(VECTOR_ELT(VECTOR_ELT(one, 5), task.group),
+				task.period, chain);
+		}
+		if (returnChangeContributions)
+		{
+			SET_VECTOR_ELT(VECTOR_ELT(VECTOR_ELT(one, 7), task.group),
+				task.period,
+				getChangeContributionsList(*out.pChain, EFFECTSLIST));
+		}
+		if (returnActorStatistics)
+		{
+			SEXP periodStats = VECTOR_ELT(VECTOR_ELT(VECTOR_ELT(one, 8),
+				task.group), task.period);
+			for (unsigned e = 0; e < out.actorStatistics.size(); e++)
+			{
+				const vector<double> & values = out.actorStatistics[e];
+				SEXP actorStatsValues = Rf_allocVector(REALSXP, values.size());
+				SET_VECTOR_ELT(periodStats, e, actorStatsValues);
+				std::copy(values.begin(), values.end(), REAL(actorStatsValues));
+			}
+		}
+		if (addChainToStore)
+		{
+			pModel->chainStore(*out.pChain, task.column);
+		}
+		out = TaskOutput();
 	}
 	UNPROTECT(1);
 	return ans;
@@ -1130,10 +1306,10 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	SEXP THETA, SEXP GROUP, SEXP PERIOD,
 	SEXP NRUNMH, SEXP ADDCHAINTOSTORE,
 	SEXP RETURNDATAFRAME, SEXP RETURNDEPS, SEXP RETURNCHAINS,
-	SEXP RETURNLOGLIK, SEXP ONLYLOGLIK)
+	SEXP RETURNLOGLIK)
 {
-	/* do some MH steps and return some or all of the scores and derivs
-	   of the chain at the end or the calculated log likelihood*/
+	/* do some MH steps and return the scores and derivs of the chain at the
+	   end, and the calculated log likelihood if asked for */
 
 	/* get hold of the data vector */
 	vector<Data *> * pGroupData = (vector<Data *> *)
@@ -1193,11 +1369,6 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	{
 		returnLoglik = Rf_asInteger(RETURNLOGLIK);
 	}
-	int onlyLoglik = 0;
-	if (!Rf_isNull(ONLYLOGLIK))
-	{
-		onlyLoglik = Rf_asInteger(ONLYLOGLIK);
-	}
 
 	// get the value from .Random.seed into memory
 	GetRNGstate();
@@ -1206,9 +1377,9 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	   flags are also left on the model, as before */
 	int nrunMH = Rf_asInteger(NRUNMH);
 	pModel->numberMLSteps(nrunMH);
-	pModel->needScores(!onlyLoglik);
+	pModel->needScores(true);
 	pModel->needDerivatives(deriv);
-	runMLSteps(pMLSimulation.get(), period, nrunMH, !onlyLoglik, deriv);
+	runMLSteps(pMLSimulation.get(), period, nrunMH, true, deriv);
 
 	double loglik = 0;
 	if (returnLoglik)
@@ -1279,7 +1450,6 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	/* ans will be the return value */
 	SEXP ans;
 
-	if (!onlyLoglik)
 	{
 		/* count up the total number of parameters */
 		int dim = parameterCount(EFFECTSLIST);
@@ -1349,17 +1519,6 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 
 //	Rf_PrintValue(getChainDF(*pChain, true));
 	}
-	else
-	{
-		PROTECT(ans = Rf_allocVector(VECSXP, 5));
-		nProtects++;
-		SET_VECTOR_ELT(ans, 0, Rf_ScalarReal(loglik));
-		SET_VECTOR_ELT(ans, 1, accepts);
-		SET_VECTOR_ELT(ans, 2, rejects);
-		SET_VECTOR_ELT(ans, 3, aborts);
-//		SET_VECTOR_ELT(ans, 4, sims);
-//		SET_VECTOR_ELT(ans, 5, theseDeps);
-	}
 
 	PutRNGstate();
 	UNPROTECT(nProtects);
@@ -1374,26 +1533,35 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
  * (row of CALLGRID: group, period, 1-based), and does for it what mlPeriod
  * does (a new MLSimulation on a copy of the chain, NRUNMH[row] MH steps, the
  * scores and derivatives of the resulting chain, which becomes the chain's
- * next state), without chains, likelihoods or a chain store kept by the
- * caller.
+ * next state, and with RETURNLOGLIK its log likelihood, with RETURNCHAINS the
+ * chain itself (as list or, RETURNDATAFRAME, data frame as mlPeriod returns
+ * it).
  *
  * With INIT the NCHAINS chains of a period are copies of the last stored one,
  * which is removed; otherwise they are the last NCHAINS stored ones (left
  * there by the previous call). At the end the NCHAINS chains are stored.
+ * With ADDCHAINTOSTORE (as mlPeriod) the store keeps every chain: nothing is
+ * removed, and at the end the resulting chain of every iteration is appended,
+ * in the order of the iterations. Then the last NCHAINS stored chains are the
+ * current states of the NCHAINS chains if NSIMS >= NCHAINS, and the next call
+ * continues from them.
  *
  * Every (period, chain) is one task, with its own random stream seeded from
  * R's generator before any thread starts, so the results depend on the R
  * seed, NCHAINS and the iterations per call, not on the number of threads.
  *
- * Returns list(fra, derivs, accepts, rejects, aborts, sims), each a list of
- * NSIMS elements; fra[[b]] is a dim x rows matrix, derivs[[b]] (NULL if
+ * Returns list(fra, derivs, accepts, rejects, aborts, sims, logliks, chains),
+ * each a list of NSIMS elements; fra[[b]] is a dim x rows matrix, derivs[[b]] (NULL if
  * !DERIV) a list of rows derivative vectors as from mlPeriod, accepts[[b]]
  * etc. lists of rows matrices as from mlPeriod, sims[[b]] (NULL if
- * !RETURNDEPS) a list of rows lists of simulated variables.
+ * !RETURNDEPS) a list of rows lists of simulated variables, logliks[[b]]
+ * (NULL if !RETURNLOGLIK) a vector of rows log likelihoods, chains[[b]]
+ * (NULL if !RETURNCHAINS) a list of rows chains.
  */
 SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	SEXP EFFECTSLIST, SEXP THETA, SEXP CALLGRID, SEXP NRUNMH, SEXP NSIMS,
-	SEXP NCHAINS, SEXP THREADS, SEXP INIT, SEXP RETURNDEPS)
+	SEXP NCHAINS, SEXP THREADS, SEXP INIT, SEXP RETURNDEPS, SEXP RETURNLOGLIK,
+	SEXP RETURNCHAINS, SEXP RETURNDATAFRAME, SEXP ADDCHAINTOSTORE)
 {
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
@@ -1403,6 +1571,11 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	int nThreads = Rf_asInteger(THREADS);
 	bool init = Rf_asLogical(INIT) == TRUE;
 	bool returnDeps = Rf_asLogical(RETURNDEPS) == TRUE;
+	bool returnLoglik = sexp_to_int(RETURNLOGLIK, 0) == 1;
+	bool returnChains = sexp_to_int(RETURNCHAINS, 0) == 1;
+	bool returnDataFrame = sexp_to_int(RETURNDATAFRAME, 0) == 1;
+	bool addChainToStore = sexp_to_int(ADDCHAINTOSTORE, 0) == 1;
+	bool keepChains = returnChains || addChainToStore;
 	if (nsims < 1 || nsims == NA_INTEGER || nChains < 1 ||
 		nChains == NA_INTEGER)
 	{
@@ -1461,7 +1634,10 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 			{
 				row.chains.push_back(store.back()->copyChain());
 			}
-			pModel->deleteLastChainStore(row.groupPeriod);
+			if (!addChainToStore)
+			{
+				pModel->deleteLastChainStore(row.groupPeriod);
+			}
 		}
 		else
 		{
@@ -1469,8 +1645,19 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 			{
 				throw std::logic_error("mlChainsThreaded: too few stored chains");
 			}
-			row.chains.assign(store.end() - nChains, store.end());
-			store.erase(store.end() - nChains, store.end());
+			if (addChainToStore)
+			{
+				for (int k = 0; k < nChains; k++)
+				{
+					row.chains.push_back(
+						store[store.size() - nChains + k]->copyChain());
+				}
+			}
+			else
+			{
+				row.chains.assign(store.end() - nChains, store.end());
+				store.erase(store.end() - nChains, store.end());
+			}
 		}
 	}
 
@@ -1501,6 +1688,8 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	vector<vector<int> > accepts(nResults), rejects(nResults);
 	vector<vector<int> > aborts(nResults);
 	vector<vector<SimulatedValues> > values(returnDeps ? nResults : 0);
+	vector<double> logliks(returnLoglik ? nResults : 0, 0.0);
+	vector<std::unique_ptr<Chain> > chainsOut(keepChains ? nResults : 0);
 
 	WorkerPool workers;
 	workers.runTasks(nThreads, tasks.size(), [&]()
@@ -1528,12 +1717,16 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 					task.permutationLength, pCurrent);
 				runMLSteps(pSim.get(), row.period, nrunMH[task.row], true,
 					deriv);
+				size_t res = (size_t) b * nRows + task.row;
+				if (returnLoglik)
+				{
+					logliks[res] = pSim->calculateLikelihood();
+				}
 				finishMLChain(pSim.get());
 				delete pCurrent;
 				pCurrent = pSim->pChain()->copyChain();
 				task.permutationLength = pSim->currentPermutationLength();
 
-				size_t res = (size_t) b * nRows + task.row;
 				int nv = pSim->rVariables().size();
 				accepts[res].assign(nv * NBRTYPES, 0);
 				rejects[res].assign(nv * NBRTYPES, 0);
@@ -1554,17 +1747,37 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 				{
 					derivatives[res] = derivs;
 				}
+				if (keepChains)
+				{
+					chainsOut[res].reset(pSim->releaseChain());
+				}
 			}
 		};
 	});
 
 	// store the chains (also after an error, so the model stays usable) and
-	// the mean of the adapted permutation lengths
+	// the mean of the adapted permutation lengths; with addChainToStore the
+	// chain of every iteration, in the order of the iterations
 	for (int r = 0; r < nRows; r++)
 	{
+		if (addChainToStore)
+		{
+			for (int b = 0; b < nsims; b++)
+			{
+				const std::unique_ptr<Chain> & pChain =
+					chainsOut[(size_t) b * nRows + r];
+				if (pChain)
+				{
+					pModel->chainStore(*pChain, rows[r].groupPeriod);
+				}
+			}
+		}
 		for (int k = 0; k < nChains; k++)
 		{
-			pModel->chainStore(*rows[r].chains[k], rows[r].groupPeriod);
+			if (!addChainToStore)
+			{
+				pModel->chainStore(*rows[r].chains[k], rows[r].groupPeriod);
+			}
 			delete rows[r].chains[k];
 		}
 		double sum = 0;
@@ -1588,13 +1801,15 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	{
 		numberVariables = std::max(numberVariables, variableCounts[r]);
 	}
-	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 6));
+	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 8));
 	SEXP fras = PROTECT(Rf_allocVector(VECSXP, nsims));
 	SEXP dffs = PROTECT(Rf_allocVector(VECSXP, nsims));
 	SEXP accs = PROTECT(Rf_allocVector(VECSXP, nsims));
 	SEXP rejs = PROTECT(Rf_allocVector(VECSXP, nsims));
 	SEXP abts = PROTECT(Rf_allocVector(VECSXP, nsims));
 	SEXP simss = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP lls = PROTECT(Rf_allocVector(VECSXP, nsims));
+	SEXP chs = PROTECT(Rf_allocVector(VECSXP, nsims));
 	for (int b = 0; b < nsims; b++)
 	{
 		SEXP fra = Rf_allocMatrix(REALSXP, dim, nRows);
@@ -1616,6 +1831,19 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 		{
 			sims = Rf_allocVector(VECSXP, nRows);
 			SET_VECTOR_ELT(simss, b, sims);
+		}
+		if (returnLoglik)
+		{
+			SEXP ll = Rf_allocVector(REALSXP, nRows);
+			SET_VECTOR_ELT(lls, b, ll);
+			std::copy(logliks.begin() + (size_t) b * nRows,
+				logliks.begin() + (size_t) (b + 1) * nRows, REAL(ll));
+		}
+		SEXP ch = R_NilValue;
+		if (returnChains)
+		{
+			ch = Rf_allocVector(VECSXP, nRows);
+			SET_VECTOR_ELT(chs, b, ch);
 		}
 		for (int r = 0; r < nRows; r++)
 		{
@@ -1650,6 +1878,13 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 				}
 				vector<SimulatedValues>().swap(values[res]);
 			}
+			if (returnChains)
+			{
+				SET_VECTOR_ELT(ch, r, returnDataFrame ?
+					getChainDFPlus(*chainsOut[res], false) :
+					getChainList(*chainsOut[res]));
+				chainsOut[res].reset();
+			}
 		}
 	}
 	SET_VECTOR_ELT(ans, 0, fras);
@@ -1658,7 +1893,15 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	SET_VECTOR_ELT(ans, 3, rejs);
 	SET_VECTOR_ELT(ans, 4, abts);
 	SET_VECTOR_ELT(ans, 5, simss);
-	UNPROTECT(7);
+	if (returnLoglik)
+	{
+		SET_VECTOR_ELT(ans, 6, lls);
+	}
+	if (returnChains)
+	{
+		SET_VECTOR_ELT(ans, 7, chs);
+	}
+	UNPROTECT(9);
 	return ans;
 }
 
@@ -1669,9 +1912,9 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 /**
  * MH steps for the Bayesian estimation (multi_siena): NRUNMH[row] steps on
  * the last stored chain of every row (group, period) of CALLGRID, with the
- * parameters THETAMAT[group, ]. This is what mlPeriod does with onlyLoglik
- * for each row in turn (no scores, derivatives or likelihood, which
- * multi_siena does not use); the chain that results replaces the stored one.
+ * parameters THETAMAT[group, ]. This is what mlPeriod does for each row in
+ * turn, without scores, derivatives or likelihood, which multi_siena does not
+ * use here; the chain that results replaces the stored one.
  *
  * With THREADS <= 1 the rows run in order with R's random numbers, giving
  * the same chains as calling mlPeriod row by row. With THREADS > 1 the rows
@@ -1715,7 +1958,7 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 				pModel->currentPermutationLength(row.period),
 				rStore[bayesChainIndex(rStore, MEMBER, row)]);
 		});
-	// the flags mlPeriod leaves on the model with onlyLoglik
+	// no scores or derivatives
 	pModel->needScores(false);
 	pModel->needDerivatives(false);
 
@@ -1809,10 +2052,12 @@ SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
  * no scores) gives it. No random numbers are used, so the result does not
  * depend on THREADS (the rows run in THREADS threads if > 1).
  * MEMBER selects the stored chain as in bayesChainSteps.
- * Returns a vector with one value per row.
+ * Returns a vector with one value per row; with GETSCORES list(that vector,
+ * a dim x rows matrix of the scores of the rows), the scores as
+ * getChainProbabilities gives them.
  */
 SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
-	SEXP THETAMAT, SEXP CALLGRID, SEXP THREADS, SEXP MEMBER)
+	SEXP THETAMAT, SEXP CALLGRID, SEXP THREADS, SEXP MEMBER, SEXP GETSCORES)
 {
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 	int nRows = Rf_nrows(CALLGRID);
@@ -1831,17 +2076,35 @@ SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 			pSim->simpleRates(pModel->simpleRates());
 			pSim->pChain(rStore[bayesChainIndex(rStore, MEMBER, row)]->copyChain());
 		});
+	bool getScores = sexp_to_int(GETSCORES, 0) == 1;
+	int dim = parameterCount(EFFECTSLIST);
+	vector<MLScoreSpec> specs;
+	if (getScores)
+	{
+		parseMLScoreSpecs(EFFECTSLIST, &specs);
+	}
 	// as getChainProbabilities
-	pModel->needScores(false);
+	pModel->needScores(getScores);
 	pModel->needDerivatives(false);
 	pModel->numberMLSteps(0);
 
 	SEXP ans = PROTECT(Rf_allocVector(REALSXP, nRows));
 	double * loglik = REAL(ans);
+	SEXP scores = PROTECT(getScores ?
+		Rf_allocMatrix(REALSXP, dim, nRows) : R_NilValue);
+	double * rscores = getScores ? REAL(scores) : 0;
 	auto run = [&](size_t r)
 	{
 		rows[r].pSim->runEpoch(rows[r].period);
 		loglik[r] = rows[r].pSim->calculateLikelihood();
+		if (getScores)
+		{
+			vector<double> derivs(dim * dim);
+			vector<double> score(dim);
+			computeMLScores(specs, rows[r].period, rows[r].group,
+				rows[r].pSim.get(), &derivs, &score);
+			std::copy(score.begin(), score.end(), rscores + (size_t) r * dim);
+		}
 	};
 	if (nThreads <= 1)
 	{
@@ -1864,7 +2127,15 @@ SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		});
 		workers.rethrowFirst();
 	}
-	UNPROTECT(1);
+	if (getScores)
+	{
+		SEXP both = PROTECT(Rf_allocVector(VECSXP, 2));
+		SET_VECTOR_ELT(both, 0, ans);
+		SET_VECTOR_ELT(both, 1, scores);
+		UNPROTECT(3);
+		return both;
+	}
+	UNPROTECT(2);
 	return ans;
 }
 
@@ -2005,6 +2276,142 @@ SEXP getChainProbabilities(SEXP DATAPTR, SEXP MODELPTR,
 
 	UNPROTECT(1);
 	return  ans;
+}
+
+/**
+ * getChainProbabilities for every row (group, period; 1-based) of CALLGRID
+ * and every index (1 = the last stored chain) in INDICES, with the
+ * parameters THETA, run in THREADS threads (the calling thread included). No
+ * random numbers are used, so the results are those of getChainProbabilities
+ * called for each index and row, whatever THREADS is.
+ *
+ * Returns a list with one element per index, each a list with one element per
+ * row: list(loglik, scores (NULL if !GETSCORES), NULL) as from
+ * getChainProbabilities.
+ */
+SEXP chainLoglikThreaded(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
+	SEXP THETA, SEXP CALLGRID, SEXP INDICES, SEXP GETSCORES, SEXP THREADS)
+{
+	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int nRows = Rf_nrows(CALLGRID);
+	const int * callGrid = INTEGER(CALLGRID);
+	int nIndices = Rf_length(INDICES);
+	const int * indices = INTEGER(INDICES);
+	bool getScores = Rf_asLogical(GETSCORES) == TRUE;
+	int nThreads = Rf_asInteger(THREADS);
+	if (nThreads == NA_INTEGER || nThreads < 1)
+	{
+		nThreads = 1;
+	}
+
+	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
+	int dim = parameterCount(EFFECTSLIST);
+	vector<MLScoreSpec> specs;
+	if (getScores)
+	{
+		parseMLScoreSpecs(EFFECTSLIST, &specs);
+	}
+
+	// the tasks (index, row), with the stored chain of each
+	struct Task
+	{
+		int group;
+		int period;
+		const Chain * pChain;
+	};
+	vector<Task> tasks;
+	for (int i = 0; i < nIndices; i++)
+	{
+		for (int r = 0; r < nRows; r++)
+		{
+			int group = callGrid[r] - 1;
+			int period = callGrid[nRows + r] - 1;
+			if (group < 0 || group >= (int) pGroupData->size())
+			{
+				throw std::invalid_argument("callGrid: invalid group");
+			}
+			const vector<Chain *> & rStore =
+				pModel->rChainStore(periodFromStart(*pGroupData, group, period));
+			int index = (int) rStore.size() - indices[i];
+			if (indices[i] == NA_INTEGER || index < 0 ||
+				index >= (int) rStore.size())
+			{
+				throw std::invalid_argument("index invalid");
+			}
+			Task task = {group, period, rStore[index]};
+			tasks.push_back(task);
+		}
+	}
+
+	// as getChainProbabilities
+	pModel->needScores(getScores);
+	pModel->needDerivatives(false);
+	pModel->numberMLSteps(0);
+
+	vector<double> logliks(tasks.size());
+	vector<vector<double> > scores(getScores ? tasks.size() : 0);
+	auto run = [&](size_t k)
+	{
+		const Task & task = tasks[k];
+		std::unique_ptr<MLSimulation> pSim(
+			new MLSimulation((*pGroupData)[task.group], pModel));
+		pSim->simpleRates(pModel->simpleRates());
+		pSim->pChain(task.pChain->copyChain());
+		pSim->runEpoch(task.period);
+		logliks[k] = pSim->calculateLikelihood();
+		if (getScores)
+		{
+			vector<double> derivs(dim * dim);
+			vector<double> score(dim);
+			computeMLScores(specs, task.period, task.group, pSim.get(),
+				&derivs, &score);
+			scores[k] = score;
+		}
+	};
+	if (nThreads <= 1)
+	{
+		for (size_t k = 0; k < tasks.size(); k++)
+		{
+			run(k);
+		}
+	}
+	else
+	{
+		WorkerPool workers;
+		workers.runTasks(nThreads, tasks.size(), [&]()
+		{
+			// a stream, so that no thread touches R's generator
+			return [&, stream = std::unique_ptr<ThreadRandomStream>(
+				new ThreadRandomStream(0))](size_t k) mutable
+			{
+				run(k);
+			};
+		});
+		workers.rethrowFirst();
+	}
+
+	SEXP ans = PROTECT(Rf_allocVector(VECSXP, nIndices));
+	for (int i = 0; i < nIndices; i++)
+	{
+		SEXP rows = Rf_allocVector(VECSXP, nRows);
+		SET_VECTOR_ELT(ans, i, rows);
+		for (int r = 0; r < nRows; r++)
+		{
+			size_t k = (size_t) i * nRows + r;
+			SEXP one = Rf_allocVector(VECSXP, 3);
+			SET_VECTOR_ELT(rows, r, one);
+			SET_VECTOR_ELT(one, 0, Rf_ScalarReal(logliks[k]));
+			if (getScores)
+			{
+				SEXP fra = Rf_allocVector(REALSXP, dim);
+				SET_VECTOR_ELT(one, 1, fra);
+				std::copy(scores[k].begin(), scores[k].end(), REAL(fra));
+			}
+		}
+	}
+	UNPROTECT(1);
+	return ans;
 }
 
 

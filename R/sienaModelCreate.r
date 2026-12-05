@@ -224,7 +224,7 @@ set_output_saom <- function(outputName=NULL, lessMem=FALSE,
 	returnChains=FALSE, returnDataFrame=FALSE,
 	returnChangeContributions=FALSE)
 # Sets output options for SAOM estimation.
-# How is it with returnLoglik, onlyLoglik?
+# How is it with returnLoglik?
 # Can be put in ... or here
 {
 	model <- list()

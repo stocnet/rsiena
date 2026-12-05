@@ -11,54 +11,32 @@
 # *****************************************************************************/
 ##@maxlikec siena07 ML Simulation Module
 maxlikec <- function(z, x, data=NULL, effects=NULL,
-                     returnChains=FALSE, byGroup=FALSE, byWave=FALSE,
+                     returnChains=FALSE, byWave=FALSE,
 					 returnDataFrame=FALSE,
-					 returnLoglik=FALSE, onlyLoglik=FALSE)
+					 returnLoglik=FALSE)
 {
 # note: parameter x is not used. Just for consistency with other possibilities for FRAN.
 	## With nbrNodes >= 2 run as threads: one iteration, the periods in
 	## parallel threads, each continuing its single stored chain (as mlPeriod
 	## does).
-	if (mlThreadable(z, byGroup, returnLoglik, onlyLoglik))
+	if (mlThreadable(z))
 	{
-		return(maxlikecThreaded(z, 1L, 1L, init = FALSE)[[1]])
+		return(maxlikecThreaded(z, 1L, 1L, init = FALSE,
+			returnLoglik = returnLoglik)[[1]])
 	}
     ## retrieve stored information
     f <- FRANstore()
     callGrid <- z$callGrid
     if (nrow(callGrid) == 1)
     {
-		if (byGroup)
-		{
-			theta <- z$thetaMat[1,]
-		}
-		else
-		{
-			theta <- z$theta
-		}
+		theta <- z$theta
         ans <- .Call(C_mlPeriod, PACKAGE=pkgname, z$Deriv, f$pData,
                      f$pModel, f$myeffects, theta,
 					 1, 1, z$nrunMH, z$addChainToStore,
                      z$returnDataFrame, z$returnDeps,
-                     z$returnChains, returnLoglik, onlyLoglik)
-		if (!onlyLoglik)
-		{
-			ans[[6]] <- list(ans[[6]])
-			ans[[7]] <- list(ans[[7]])
-			if (byGroup)
-			{
-				ans[[8]] <- list(ans[[8]])
-				ans[[9]] <- list(ans[[9]])
-				ans[[10]] <- list(ans[[10]])
-				ans[[11]] <- list(ans[[11]])
-			}
-		}
-		else
-		{
-			ans[[2]] <- list(ans[[2]])
-			ans[[3]] <- list(ans[[3]])
-			ans[[4]] <- list(ans[[4]])
-		}
+                     z$returnChains, returnLoglik)
+		ans[[6]] <- list(ans[[6]])
+		ans[[7]] <- list(ans[[7]])
 		if (z$returnDeps)
 		{
 			sims <- ans[[12]]
@@ -78,11 +56,10 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 #            anss <- apply(cbind(callGrid, 1:nrow(callGrid)),
 #						  1, doMLModel, z$Deriv, z$thetaMat,
             anss <- lapply(1:nrow(callGrid),
-						  doMLModel, callGrid, z$Deriv, z$thetaMat,
+						  doMLModel, callGrid, z$Deriv,
                           z$nrunMH, z$addChainToStore,
                           z$returnDataFrame, z$returnDeps,
-                          z$returnChains, byGroup, z$theta, returnLoglik,
-						  onlyLoglik)
+                          z$returnChains, z$theta, returnLoglik)
         }
         else
         {
@@ -92,59 +69,43 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 #							  doMLModel, z$Deriv, z$thetaMat,
             anss <- clusterApply(z$cl[use], 1:nrow(callGrid), doMLModel, 
 							  callGrid,
-							  z$Deriv, z$thetaMat,
+							  z$Deriv,
                               z$nrunMH, z$addChainToStore,
-                              z$returnDataFrame,  z$returnDeps, z$returnChains, byGroup,
-							  z$theta, returnLoglik, onlyLoglik)
+                              z$returnDataFrame,  z$returnDeps, z$returnChains,
+							  z$theta, returnLoglik)
         }
         ## reorganize the anss so it looks like the normal one
         ans <- list()
- 		if (!onlyLoglik)
+		ans[[1]] <- sapply(anss, "[[", 1) ## statistics
+		ans[[2]] <- NULL ## scores
+		ans[[3]] <- NULL ## seeds
+		ans[[4]] <- NULL ## ntim
+		ans[[5]] <- NULL # randomseed
+		if (z$returnChains)
 		{
-			ans[[1]] <- sapply(anss, "[[", 1) ## statistics
-			ans[[2]] <- NULL ## scores
-			ans[[3]] <- NULL ## seeds
-			ans[[4]] <- NULL ## ntim
-			ans[[5]] <- NULL # randomseed
-			if (z$returnChains)
-			{
-				fff <- lapply(anss, function(x) x[[6]][[1]])
-				fff <- split(fff, callGrid[, 1 ]) ## split by group
-				ans[[6]] <- fff
-			}
-			ans[[7]] <- lapply(anss, "[[", 7) ## derivative
-			ans[[8]] <- lapply(anss, "[[", 8)
-			ans[[9]] <- lapply(anss, "[[", 9)
-			ans[[10]] <- lapply(anss, "[[", 10)
-			if (!byGroup)
-			{
-				ans[[8]] <- Reduce("+",  ans[[8]]) ## accepts
-				ans[[9]] <- Reduce("+",  ans[[9]]) ## rejects
-				ans[[10]] <- Reduce("+",  ans[[10]]) ## aborts
-			}
-			ans[[11]] <- sapply(anss, "[[", 11)
-			if (z$returnDeps)
-			{
-				fff <- lapply(anss, function(x) x[[12]])
-				sims <- split(fff, callGrid[, 1 ]) ## split by group
-			}
-			else
-			{
-				sims <- 'no simulated dependent variables'
-			}
+			fff <- lapply(anss, function(x) x[[6]][[1]])
+			fff <- split(fff, callGrid[, 1 ]) ## split by group
+			ans[[6]] <- fff
 		}
-		else ##onlyLoglik is always byGroup (multi_siena)
+		ans[[7]] <- lapply(anss, "[[", 7) ## derivative
+		ans[[8]] <- Reduce("+",  lapply(anss, "[[", 8)) ## accepts
+		ans[[9]] <- Reduce("+",  lapply(anss, "[[", 9)) ## rejects
+		ans[[10]] <- Reduce("+",  lapply(anss, "[[", 10)) ## aborts
+		ans[[11]] <- sapply(anss, "[[", 11)
+		if (z$returnDeps)
 		{
-			ans[[1]] <- sum(sapply(anss, '[[', 1))## loglik
-			ans[[2]] <- lapply(anss, "[[", 2)
-			ans[[3]] <- lapply(anss, "[[", 3)
-			ans[[4]] <- lapply(anss, "[[", 4)
+			fff <- lapply(anss, function(x) x[[12]])
+			sims <- split(fff, callGrid[, 1 ]) ## split by group
+		}
+		else
+		{
+			sims <- 'no simulated dependent variables'
 		}
     }
 	
     FRANstore(f)
 
-    if (z$Deriv && !onlyLoglik) ## need to reformat the derivatives
+    if (z$Deriv) ## need to reformat the derivatives
     {
         resp <- reformatDerivs(z, f, ans[[7]])
         dff <- resp[[1]]
@@ -155,51 +116,42 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
         dff <- NULL
         dff2 <- NULL
     }
-	if (!onlyLoglik)
-	{
-		fra <- -t(ans[[1]]) ##note sign change
+	fra <- -t(ans[[1]]) ##note sign change
 
-		list(fra = fra, ntim0 = NULL, feasible = TRUE, OK = TRUE,
-			 sims=sims, dff=dff, dff2=dff2,
-			 chain = ans[[6]], accepts=ans[[8]],
-			 rejects= ans[[9]], aborts=ans[[10]], loglik=ans[[11]])
-	}
-	else
-	{
-		list(loglik=ans[[1]], accepts=ans[[2]],
-			 rejects= ans[[3]], aborts=ans[[4]])
-	}
+	list(fra = fra, ntim0 = NULL, feasible = TRUE, OK = TRUE,
+		 sims=sims, dff=dff, dff2=dff2,
+		 chain = ans[[6]], accepts=ans[[8]],
+		 rejects= ans[[9]], aborts=ans[[10]], loglik=ans[[11]])
 }
 
 ##@mlThreadable siena07 Can maxlikec use mlChainsThreaded?
-## Only with nbrNodes >= 2 run as threads (z$mlThreads, set in robmon); not
-## with a cluster by period, chains, likelihoods,
-## the chain store (Bayes, lrt, phase2imp) or byGroup.
-mlThreadable <- function(z, byGroup=FALSE, returnLoglik=FALSE,
-	onlyLoglik=FALSE)
+## With nbrNodes >= 2 run as threads (z$mlThreads, set in robmon), not with a
+## cluster by period.
+mlThreadable <- function(z)
 {
-	!is.null(z$mlThreads) && is.null(z$cl) &&
-		isTRUE(z$int2 == 1) &&
-		!isTRUE(byGroup) && !isTRUE(returnLoglik) && !isTRUE(onlyLoglik) &&
-		!isTRUE(z$returnChains) && !isTRUE(as.logical(z$addChainToStore))
+	!is.null(z$mlThreads) && is.null(z$cl) && isTRUE(z$int2 == 1)
 }
 
 ##@maxlikecThreaded siena07 nsims ML iterations in threads
 ## Iteration b of the call uses chain (b - 1) %% nchains + 1 of each period
 ## (see mlChainsThreaded); init: start the chains from the stored one.
-## Returns a list of nsims results, each as maxlikec(z) returns it.
+## Returns a list of nsims results, each as maxlikec(z) returns it; with
+## z$addChainToStore the chain of every iteration is stored, as by maxlikec.
 maxlikecThreaded <- function(z, nsims, nchains, init,
-	threads=z$mlThreads)
+	threads=z$mlThreads, returnLoglik=FALSE)
 {
 	f <- FRANstore()
 	callGrid <- z$callGrid
 	storage.mode(callGrid) <- "integer"
 	returnDeps <- isTRUE(z$returnDeps)
+	returnChains <- isTRUE(z$returnChains)
+	returnLoglik <- isTRUE(returnLoglik)
 	deriv <- isTRUE(z$Deriv)
 	res <- .Call(C_mlChainsThreaded, PACKAGE=pkgname, deriv, f$pData,
 		f$pModel, f$myeffects, z$theta, callGrid, as.integer(z$nrunMH),
 		as.integer(nsims), as.integer(nchains), as.integer(threads),
-		isTRUE(init), returnDeps)
+		isTRUE(init), returnDeps, returnLoglik, returnChains,
+		isTRUE(z$returnDataFrame), isTRUE(as.logical(z$addChainToStore)))
 	single <- nrow(callGrid) == 1
 	lapply(seq_len(nsims), function(b)
 	{
@@ -221,7 +173,8 @@ maxlikecThreaded <- function(z, nsims, nchains, init,
 			aborts <- res[[5]][[b]][[1]]
 			sims <- if (returnDeps) res[[6]][[b]][[1]] else
 				'there are no simulated dependent variables'
-			loglik <- 0
+			chain <- if (returnChains) list(list(res[[8]][[b]][[1]])) else NULL
+			loglik <- if (returnLoglik) res[[7]][[b]][[1]] else 0
 		}
 		else
 		{
@@ -230,30 +183,25 @@ maxlikecThreaded <- function(z, nsims, nchains, init,
 			aborts <- Reduce("+", res[[5]][[b]])
 			sims <- if (returnDeps) split(res[[6]][[b]], callGrid[, 1]) else
 				'no simulated dependent variables'
-			loglik <- rep(0, nrow(callGrid))
+			chain <- if (returnChains)
+				split(as.list(res[[8]][[b]]), callGrid[, 1]) else NULL
+			loglik <- if (returnLoglik) res[[7]][[b]] else
+				rep(0, nrow(callGrid))
 		}
 		list(fra = -t(res[[1]][[b]]), ntim0 = NULL, feasible = TRUE, OK = TRUE,
-			sims = sims, dff = dff, dff2 = dff2, chain = NULL,
+			sims = sims, dff = dff, dff2 = dff2, chain = chain,
 			accepts = accepts, rejects = rejects, aborts = aborts,
 			loglik = loglik)
 	})
 }
 
 ##@doMLModel Maximum likelihood
-doMLModel <- function(x, callGrid, Deriv, thetaMat, nrunMH, addChainToStore,
+doMLModel <- function(x, callGrid, Deriv, nrunMH, addChainToStore,
                       returnDataFrame, returnDeps, returnChains,
-					  byGroup, theta, returnLoglik, onlyLoglik)
+					  theta, returnLoglik)
 {
 # Changed from x = matrix to x = list of integers
     f <- FRANstore()
-	if (byGroup)
-	{
-		theta <- thetaMat[callGrid[x,1], ]
-	}
-	else
-	{
-		theta <- theta
-	}
     .Call(C_mlPeriod, PACKAGE=pkgname, Deriv, f$pData,
           f$pModel, f$myeffects, theta,
 		  as.integer(callGrid[x,1]), as.integer(callGrid[x,2]), nrunMH[x],
@@ -261,9 +209,8 @@ doMLModel <- function(x, callGrid, Deriv, thetaMat, nrunMH, addChainToStore,
 #          as.integer(x[1]), as.integer(x[2]), nrunMH[x[3]], 
 		  addChainToStore,
 		  returnDataFrame, returnDeps, returnChains,
-		  returnLoglik, onlyLoglik)
+		  returnLoglik)
 }
-
 ##@reformatDerivs Maximum likelihood move this back to inline or internal function
 reformatDerivs <- function(z, f, derivList)
 {
@@ -373,6 +320,14 @@ getProbabilitiesFromC <- function(z, index=1, getScores=FALSE)
 # Perhaps this has to be changed to clusterApply just like above.
 		}
 	}
+	chainProbabilitiesByGroup(z, anss, getScores)
+}
+
+##@chainProbabilitiesByGroup siena07 Result of getProbabilitiesFromC
+## anss: the results of getChainProbabilities for the rows of z$callGrid.
+chainProbabilitiesByGroup <- function(z, anss, getScores)
+{
+	callGrid <- z$callGrid
 	ans <- list()
 # It was the following - must be wrong
 #	ans[[1]] <- sum(sapply(anss, "[[", 1))
@@ -426,8 +381,25 @@ getLikelihoods <- function(theta, z, getScores=FALSE, iterSequence)
 			cat("length(z$lik0) = ", length(z$lik0), " in getLikelihoods\n")
 			stop("Error in getLikelihoods")
 		}
-		anss <-	lapply(iterSequence, function(i, z)
-				   getProbabilitiesFromC(z, i, getScores=getScores), z=z)
+		## With nbrNodes >= 2 run as threads: all stored chains in one call,
+		## in threads; the results are the same.
+		threads <- max(1L, z$mlThreads, z$nodeThreads)
+		if (threads >= 2 && is.null(z$cl) && all(z$callGrid[, 1] == 1))
+		{
+			f <- FRANstore()
+			callGrid <- z$callGrid
+			storage.mode(callGrid) <- "integer"
+			byIndex <- .Call(C_chainLoglikThreaded, PACKAGE = pkgname, f$pData,
+				f$pModel, f$myeffects, z$thetaMat[1, ], callGrid,
+				as.integer(iterSequence), getScores, as.integer(threads))
+			anss <- lapply(byIndex, function(a)
+				chainProbabilitiesByGroup(z, a, getScores))
+		}
+		else
+		{
+			anss <-	lapply(iterSequence, function(i, z)
+					   getProbabilitiesFromC(z, i, getScores=getScores), z=z)
+		}
 	}
 	else
 	{

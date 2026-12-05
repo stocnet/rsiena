@@ -454,24 +454,18 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 }
 
 ##@sienaMLNodesAsThreads siena07 Maximum likelihood: nbrNodes as threads?
-## As sienaNodesAsThreads, for maxlikec: not with chains,
-## phase2imp or the chain store (then the PSOCK cluster by period is used,
-## as before).
+## As sienaNodesAsThreads, for maxlikec (all its options, chains, likelihoods
+## and the chain store included).
 sienaMLNodesAsThreads <- function(z, x)
 {
-	identical(x$FRANname, "maxlikec") && isTRUE(x$maxlike) &&
-		!isTRUE(z$returnChains) && !isTRUE(x$phase2imp) &&
-		!isTRUE(as.logical(z$addChainToStore))
+	identical(x$FRANname, "maxlikec") && isTRUE(x$maxlike)
 }
 
 ##@sienaNodesAsThreads siena07 Run the nbrNodes simulations in threads?
-## Only for the default method of moments simulations (simstats0c) without
-## finite differences, chains, change contributions or phase2imp; otherwise
-## the PSOCK cluster is used as before.
+## For the default method of moments simulations (simstats0c), with all its
+## options (finite differences, chains, change contributions and the chain
+## store included); for another FRAN the PSOCK cluster is used as before.
 sienaNodesAsThreads <- function(z, x)
 {
-	identical(x$FRANname, "simstats0c") && !isTRUE(x$maxlike) &&
-		!isTRUE(x$FinDiff.method) && !isTRUE(z$returnChains) &&
-		!isTRUE(z$returnChangeContributions) && !isTRUE(x$phase2imp) &&
-		!isTRUE(as.logical(z$addChainToStore))
+	identical(x$FRANname, "simstats0c") && !isTRUE(x$maxlike)
 }
