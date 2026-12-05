@@ -232,6 +232,14 @@ void getActorStatistics(SEXP EFFECTSLIST,
 	std::vector<double *> *rActorStatistics);
 
 /**
+ *  The effects whose actor statistics getActorStatistics returns, in its
+ *  order (evaluation, endowment and creation effects of one-mode networks and
+ *  behaviour), read on R's thread for use in worker threads.
+ */
+void parseActorStatisticEffects(SEXP EFFECTSLIST,
+	std::vector<siena::EffectInfo *> * rEffects);
+
+/**
  * One row of the effects list, as needed to retrieve its statistic and score
  * after a simulated period (see parseStatisticSpecs / computeStatistics).
  */

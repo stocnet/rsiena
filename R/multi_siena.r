@@ -860,7 +860,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		# Smaller gain parameter is used because the groupwise rate parameters
 		# are less stable; and these steps are done much more
 		# frequently than those for the global parameters.
-				scores <- getProbabilitiesFromC(z, getScores=TRUE)[[2]]
+				scores <- bayesScores(z)
 # this goes wrong for more than 1 period:
 # incompatible dimensions in the following statement.
 # see the definition of getProbabilitiesFromC down in this file,
@@ -1937,7 +1937,7 @@ covtrob <- function(x){
 			storeData()
 			if (storeScores)
 			{
-				scores <- getProbabilitiesFromC(z, getScores=TRUE)[[2]]
+				scores <- bayesScores(z)
 				etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 				z$ThinnedScores[z$iimain, ] <- etaScores
 			}
@@ -2016,7 +2016,7 @@ covtrob <- function(x){
 		prevThetaMat <- z$thetaMat
 		z$FRAN <- getFromNamespace(algo$FRANname, pkgname)
 		z <- initializeFRAN(z, algo, data=data, effects=effects,
-				prevAns=NULL, initC=FALSE, onlyLoglik=TRUE)
+				prevAns=NULL, initC=FALSE)
 		cat('back in multi_siena\n')
 		z$thetaMat <- prevThetaMat
 		initProposals()
@@ -2226,7 +2226,7 @@ covtrob <- function(x){
 		storeData()
 		if (storeScores)
 		{
-			scores <- getProbabilitiesFromC(z, getScores=TRUE)[[2]]
+			scores <- bayesScores(z)
 			etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 			z$ThinnedScores[z$iimain, ] <- etaScores
 		}
@@ -2271,7 +2271,7 @@ covtrob <- function(x){
 		storeData()
 		if (storeScores)
 		{
-			scores <- getProbabilitiesFromC(z, getScores=TRUE)[[2]]
+			scores <- bayesScores(z)
 			etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 			z$ThinnedScores[z$iimain, ] <- etaScores
 		}
@@ -2332,7 +2332,7 @@ covtrob <- function(x){
 		storeData()
 		if (storeScores)
 		{
-			scores <- getProbabilitiesFromC(z, getScores=TRUE)[[2]]
+			scores <- bayesScores(z)
 			etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 			z$ThinnedScores[z$iimain, ] <- etaScores
 		}
@@ -3164,7 +3164,7 @@ initializeBayes <- function(data, effects, algo,
 	z$requestedEffects <- startup1$requestedEffects
 	z$FRAN <- getFromNamespace(algo$FRANname, pkgname)
 	z <- initializeFRAN(z, algo, data=data, effects=effects,
-				prevAns=prevAns, initC=FALSE, onlyLoglik=TRUE)
+				prevAns=prevAns, initC=FALSE)
 	z$thetaMat <- initialEstimates
 	z$basicRate <- z$requestedEffects$basicRate
 	z$fix <- z$requestedEffects$fix
@@ -3616,7 +3616,7 @@ bayesMember <- function(z)
 ## groups and periods in one call, with the parameters z$thetaMat;
 ## in threads if nbrNodes >= 2.
 ## Returns list(accepts, rejects, aborts), one element per row of z$callGrid,
-## as maxlikec with byGroup.
+## as mlPeriod gives them.
 bayesChainSteps <- function(z)
 {
 	f <- FRANstore()
@@ -3659,9 +3659,24 @@ bayesLoglik <- function(z)
 	callGrid <- z$callGrid
 	storage.mode(callGrid) <- "integer"
 	logprob <- .Call(C_bayesLoglik, PACKAGE=pkgname, f$pData, f$pModel,
-		f$myeffects, z$thetaMat, callGrid, bayesThreads(z), bayesMember(z))
+		f$myeffects, z$thetaMat, callGrid, bayesThreads(z), bayesMember(z),
+		FALSE)
 	# Sum the log probabilities for the periods corresponding to each group
 	sapply(1:z$nGroup, function(i){sum(logprob[callGrid[,1]==i])})
+}
+
+##@bayesScores internal multi_siena: scores (parameters x rows of
+## z$callGrid) of the last stored chains, with the parameters z$thetaMat;
+## as getProbabilitiesFromC(z, getScores=TRUE)[[2]], in threads if
+## nbrNodes >= 2.
+bayesScores <- function(z)
+{
+	f <- FRANstore()
+	callGrid <- z$callGrid
+	storage.mode(callGrid) <- "integer"
+	.Call(C_bayesLoglik, PACKAGE=pkgname, f$pData, f$pModel,
+		f$myeffects, z$thetaMat, callGrid, bayesThreads(z), c(0L, 1L),
+		TRUE)[[2]]
 }
 
 ##@flattenChains algorithms converts a nested list of chains to a single list

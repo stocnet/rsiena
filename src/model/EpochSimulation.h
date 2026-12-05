@@ -88,6 +88,7 @@ public:
 	Chain * pChain();
 	void  pChain(Chain * pChain);
 	void clearChain();
+	Chain * releaseChain();
 	void updateParameters(int period);
 	double calculateLikelihood() const;
 
