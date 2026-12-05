@@ -12,6 +12,7 @@
 #include "WeightedMixedTwoPathFunction.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "utils/Utils.h"
 
 using namespace std;
@@ -101,25 +102,12 @@ void WeightedMixedTwoPathFunction::values(const int * alters, int count,
 	{
 		this->lacc[alters[k]] = 0;
 	}
-	for (IncidentTieIterator iter = pSecondNetwork->outTies(this->ego());
-			iter.valid();
-			iter.next())
-	{
-		int h = iter.actor();
-		if (!(this->lexcludeMissing && this->missing(this->ego(),h)))
-		{
-			double w = this->dyadicValue(this->ego(), h);
-			for (IncidentTieIterator iterH = pFirstNetwork->outTies(h);
-				iterH.valid();
-				iterH.next())
-			{
-				if (iterH.value() >= 1)
-				{
-					this->lacc[iterH.actor()] = this->lacc[iterH.actor()] + w;
-				}
-			}
-		}
-	}
+	addTwoStepPaths(pSecondNetwork->outTies(this->ego()), pFirstNetwork, true,
+		[&](int h, int) {
+			return !(this->lexcludeMissing && this->missing(this->ego(), h));
+		},
+		[&](int h) { return this->dyadicValue(this->ego(), h); },
+		this->lacc);
 	for (int k = 0; k < count; k++)
 	{
 		out[k] = this->lacc[alters[k]];

@@ -14,6 +14,7 @@
 #include "NetworkAlterFunction.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "utils/Utils.h"
 
 using namespace std;
@@ -120,28 +121,16 @@ void SameCovariateTwoPathFunction::values(const int * alters, int count, double 
 	int size = pNetwork->n() > pNetwork->m() ? pNetwork->n() : pNetwork->m();
 	this->lcount.assign(size, 0);
 	double egoValue = this->CovariateNetworkAlterFunction::covvalue(this->ego());
-	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
-		iter.valid();
-		iter.next())
-	{
-		int h = iter.actor();
-		if (!(this->lexcludeMissing && this->missing(h)))
-		{
-			double diff = fabs(this->CovariateNetworkAlterFunction::covvalue(h) - egoValue);
-			if (this->lsame ? (diff < EPSILON) : (diff >= EPSILON))
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, true,
+		[&](int h, int) {
+			if (this->lexcludeMissing && this->missing(h))
 			{
-				for (IncidentTieIterator iterH = pNetwork->outTies(h);
-					iterH.valid();
-					iterH.next())
-				{
-					if (iterH.value() >= 1)
-					{
-						this->lcount[iterH.actor()]++;
-					}
-				}
+				return false;
 			}
-		}
-	}
+			double diff =
+				fabs(this->CovariateNetworkAlterFunction::covvalue(h) - egoValue);
+			return this->lsame ? (diff < EPSILON) : (diff >= EPSILON);
+		}, UnitWeight(), this->lcount);
 	for (int k = 0; k < count; k++)
 	{
 		int alter = alters[k];

@@ -15,7 +15,6 @@
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
 #include <Rinternals.h>
-#include "utils/Profiler.h"
 #include "NetworkVariable.h"
 #include "network/NetworkUtils.h"
 #include "utils/Utils.h"
@@ -606,7 +605,6 @@ bool NetworkVariable::canMakeChange(int actor) const
  */
 void NetworkVariable::makeChange(int actor)
 {
-	SIENA_PROFILE_SCOPE("Net::makeChange");
 	int m;
 	this->lego = actor;
 	bool accept = true;
@@ -800,7 +798,6 @@ void NetworkVariable::makeChange(int actor)
  */
 void NetworkVariable::preprocessEgo(int ego)
 {
-	SIENA_PROFILE_SCOPE("Net::preprocessEgo");
 	// Let the effects do their preprocessing.
 
 	this->preprocessEgo(this->pEvaluationFunction(), ego);
@@ -831,7 +828,6 @@ void NetworkVariable::preprocessEgo(const Function * pFunction, int ego)
  */
 void NetworkVariable::calculatePermissibleChanges()
 {
-	SIENA_PROFILE_SCOPE("Net::permissibleChanges");
 	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
 
 	int m = this->m();
@@ -932,7 +928,6 @@ void NetworkVariable::calculatePermissibleChanges()
  */
 void NetworkVariable::calculateTieFlipContributions()
 {
-	SIENA_PROFILE_SCOPE("Net::tieFlipContributions");
 	int evaluationEffectCount = this->pEvaluationFunction()->rEffects().size();
 	int endowmentEffectCount = this->pEndowmentFunction()->rEffects().size();
 	int creationEffectCount = this->pCreationFunction()->rEffects().size();
@@ -1087,12 +1082,8 @@ void NetworkVariable::calculateTieFlipContributions()
 	{
 		NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
 		const double parameter = pEffect->parameter();
-		{
-			SIENA_PROFILE_DYNAMIC_SCOPE("NetEff::" +
-				pEffect->pEffectInfo()->effectName());
-			pEffect->calculateContributions(evaluationAlters,
-				evaluationAlterCount, buffer);
-		}
+		pEffect->calculateContributions(evaluationAlters,
+			evaluationAlterCount, buffer);
 		if (storeContributions)
 		{
 			for (int k = 0; k < evaluationAlterCount; k++)
@@ -1200,7 +1191,6 @@ void NetworkVariable::calculateTieFlipContributions()
  */
 void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 {
-	SIENA_PROFILE_SCOPE("Net::tieFlipProbabilities");
 	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
 	// If a settings model, decide what to do. Pre-store probabilities
 	this->getStepType();
@@ -1614,7 +1604,6 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
  */
 void NetworkVariable::accumulateScores(int alter) const
 {
-	SIENA_PROFILE_SCOPE("Net::accumulateScores");
 	int m = this->m();
 	int sumPermitted = 0;
 	Setting* curSetting = 0;
@@ -2480,7 +2469,6 @@ bool NetworkVariable::calculateModelTypeBProbabilities()
  */
 double NetworkVariable::probability(MiniStep * pMiniStep)
 {
-	SIENA_PROFILE_SCOPE("Net::probability(ML)");
 	// Initialize the cache object for the current ego
 	this->pSimulation()->pCache()->initialize(pMiniStep->ego());
 
@@ -2527,7 +2515,6 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
  */
 void NetworkVariable::accumulateDerivatives() const
 {
-	SIENA_PROFILE_SCOPE("Net::accumulateDerivatives");
 	int totalEvaluationEffects = this->pEvaluationFunction()->rEffects().size();
 	int totalEndowmentEffects = this->pEndowmentFunction()->rEffects().size();
 	int totalCreationEffects = this->pCreationFunction()->rEffects().size();

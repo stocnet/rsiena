@@ -15,7 +15,6 @@
 #include <cmath>
 #include <R_ext/Error.h>
 #include <memory>
-#include "utils/Profiler.h"
 #include "MLSimulation.h"
 
 #include <Rinternals.h>
@@ -174,7 +173,6 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 	MiniStep * pFirstMiniStep,
 	MiniStep * pLastMiniStep)
 {
-	SIENA_PROFILE_SCOPE("ML::updateProbabilities");
 	// Initialize the variables as of the beginning of the period
 	resetVariables();
 
@@ -340,7 +338,6 @@ void MLSimulation::setUpProbabilityArray()
  */
 void MLSimulation::MLStep()
 {
-	SIENA_PROFILE_SCOPE("ML::MLStep");
 	int stepType = nextIntWithProbabilities(NBRTYPES, this->lprobabilityArray);
 	int c0 = this->lcurrentPermutationLength;
 //	Rf_PrintValue(getChainDF(*this->pChain()));
@@ -431,7 +428,6 @@ void MLSimulation::recordOutcome(const MiniStep & miniStep, bool accept,
  */
 void MLSimulation::setStateBefore(MiniStep * pMiniStep)
 {
-	SIENA_PROFILE_SCOPE("ML::setStateBefore");
 	// Before, the variables were always reset to the initial state and all
 	// ministeps up to pMiniStep were executed again. Now, if the state of the
 	// last call is still known (base ministep B, plus the logged changes made
@@ -475,7 +471,6 @@ void MLSimulation::setStateBefore(MiniStep * pMiniStep)
 	this->attachUndoLog(false);
 	if (incremental)
 	{
-		SIENA_PROFILE_SCOPE("ML::setStateBefore(incremental)");
 		for (int k = (int) this->lundoLog.size() - 1; k >= 0; k--)
 		{
 			const MLUndoRecord & r = this->lundoLog[k];
@@ -505,7 +500,6 @@ void MLSimulation::setStateBefore(MiniStep * pMiniStep)
 	}
 	else
 	{
-		SIENA_PROFILE_SCOPE("ML::setStateBefore(full)");
 		this->resetVariables();
 		this->executeMiniSteps(pChain->pFirst()->pNext(), pMiniStep);
 	}
@@ -576,7 +570,6 @@ void MLSimulation::executeMiniSteps(MiniStep * pFirstMiniStep,
  */
 void MLSimulation::resetVariables()
 {
-	SIENA_PROFILE_SCOPE("ML::resetVariables");
 	this->invalidateState();
 	// Initialize each dependent variable
 
@@ -644,7 +637,6 @@ void MLSimulation::resetVariables()
  */
 bool MLSimulation::insertDiagonalMiniStep()
 {
-	SIENA_PROFILE_SCOPE("ML::insertDiagonal");
 	bool accept = false;
 	MiniStep * pMiniStep = this->pChain()->randomMiniStep();
 	this->setStateBefore(pMiniStep);
@@ -748,7 +740,6 @@ bool MLSimulation::insertDiagonalMiniStep()
  */
 bool MLSimulation::cancelDiagonalMiniStep()
 {
-	SIENA_PROFILE_SCOPE("ML::cancelDiagonal");
 	bool accept = false;
 
 	if (this->pChain()->diagonalMinistepCount() == 0)
@@ -805,7 +796,6 @@ bool MLSimulation::cancelDiagonalMiniStep()
  */
 bool MLSimulation::move()
 {
-	SIENA_PROFILE_SCOPE("ML::move");
 	//// not implemented for non simple rates
 	if (!this->simpleRates())
 	{
@@ -1249,7 +1239,6 @@ bool MLSimulation::move()
  */
 bool MLSimulation::permute(int c0)
 {
-	SIENA_PROFILE_SCOPE("ML::permute");
 	if (this->pChain()->ministepCount() <= 2)
 	{
 		return false;
@@ -1397,7 +1386,6 @@ bool MLSimulation::permute(int c0)
  */
 bool MLSimulation::insertPermute(int c0)
 {
-	SIENA_PROFILE_SCOPE("ML::insertPermute");
     if (this->pChain()->ministepCount() <= 1)
 	{
 		return false;
@@ -1860,7 +1848,6 @@ bool MLSimulation::insertPermute(int c0)
  */
 bool MLSimulation::deletePermute(int c0)
 {
-	SIENA_PROFILE_SCOPE("ML::deletePermute");
 	bool missdat = FALSE;
     missdat = (nextDouble() <
 		this->lmissingNetworkProbability +

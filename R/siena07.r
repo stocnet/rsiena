@@ -152,10 +152,8 @@ siena <- function(data = NULL, effects = NULL,
 		}
 		if (clusterIter)
 		{
-			sc <- nodeScaling(nbrNodes)
-			x$firstg <- control_algo$firstg * sc$gain
-			z$nodeIterDivisor <- sc$iterations
-			z$nodeExtraDivisor <- sc$extra
+			z$nodeScale <- nodeScaling(nbrNodes)
+			x$firstg <- control_algo$firstg * z$nodeScale
 			z$int <- nbrNodes
 			z$int2 <- 1
 		}
@@ -392,10 +390,8 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		#}
 		if (clusterIter)
 		{
-			sc <- nodeScaling(nbrNodes)
-			x$firstg <- x$firstg * sc$gain
-			z$nodeIterDivisor <- sc$iterations
-			z$nodeExtraDivisor <- sc$extra
+			z$nodeScale <- nodeScaling(nbrNodes)
+			x$firstg <- x$firstg * z$nodeScale
 			z$int <- nbrNodes
 			z$int2 <- 1
 		}
@@ -632,7 +628,7 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 		n1pos <- z$n1 * (z$pp + 1)
 		z$n2min0 <- 7 + z$pp
 		z$n2min0 <- max(5, z$n2min0 /
-			(if (is.null(z$nodeIterDivisor)) z$int else z$nodeIterDivisor))
+			(if (is.null(z$nodeScale)) z$int else z$nodeScale))
 		z$n2minimum<- rep(0, x$nsub)
 		z$n2maximum<- rep(0, x$nsub)
 		## 2.5198421 = 2^(4/3); this gives a gain parameter of order n^(-3/4) ##
@@ -642,7 +638,7 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 				ifelse(is.null(x$n2start), trunc(z$n2min0 * 2.52), x$n2start)
 			## the 200 extra iterations allowed are scaled as the lengths
 			n2extra <- round(200 /
-				(if (is.null(z$nodeExtraDivisor)) 1 else z$nodeExtraDivisor))
+				(if (is.null(z$nodeScale)) 1 else z$nodeScale))
 			z$n2maximum[1] <- z$n2minimum[1] + n2extra
 			if (x$nsub > 1)
 			{
@@ -973,9 +969,8 @@ fromObjectToText <- function(a, type='notex'){
 ## g = min(sqrt(nbrNodes), 2) and the minimum subphase lengths and the 200
 ## extra iterations allowed are divided by g: gain * iterations stays as for
 ## one simulation per step, and the noise per step is not larger
-## (g^2 / nbrNodes <= 1).
+## (g^2 / nbrNodes <= 1). Returns g (stored as z$nodeScale).
 nodeScaling <- function(nbrNodes)
 {
-	g <- min(sqrt(nbrNodes), 2)
-	list(gain = g, iterations = g, extra = g)
+	min(sqrt(nbrNodes), 2)
 }

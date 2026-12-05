@@ -13,6 +13,7 @@
 #include "SameCovariateMixedTwoPathFunction.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "CovariateMixedNetworkAlterFunction.h"
 #include "utils/Utils.h"
 
@@ -122,28 +123,16 @@ void SameCovariateMixedTwoPathFunction::values(const int * alters, int count,
 	const Network * pSecondNetwork = this->pSecondNetwork();
 	this->lcount.assign(pFirstNetwork->m(), 0);
 	double egoValue = this->CovariateMixedNetworkAlterFunction::covvalue(this->ego());
-	for (IncidentTieIterator iter = pSecondNetwork->outTies(this->ego());
-			iter.valid();
-			iter.next())
-	{
-		int h = iter.actor();
-		if (!(this->lexcludeMissing && this->missing(h)))
-		{
-			double diff = fabs(this->CovariateMixedNetworkAlterFunction::covvalue(h) - egoValue);
-			if (this->lsame ? (diff < EPSILON) : (diff >= EPSILON))
+	addTwoStepPaths(pSecondNetwork->outTies(this->ego()), pFirstNetwork, true,
+		[&](int h, int) {
+			if (this->lexcludeMissing && this->missing(h))
 			{
-				for (IncidentTieIterator iterH = pFirstNetwork->outTies(h);
-					iterH.valid();
-					iterH.next())
-				{
-					if (iterH.value() >= 1)
-					{
-						this->lcount[iterH.actor()]++;
-					}
-				}
+				return false;
 			}
-		}
-	}
+			double diff = fabs(
+				this->CovariateMixedNetworkAlterFunction::covvalue(h) - egoValue);
+			return this->lsame ? (diff < EPSILON) : (diff >= EPSILON);
+		}, UnitWeight(), this->lcount);
 	for (int k = 0; k < count; k++)
 	{
 		int alter = alters[k];

@@ -14,6 +14,7 @@
 #include "utils/Utils.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "network/CommonNeighborIterator.h"
 #include "network/OneModeNetwork.h"
 #include "network/TieIterator.h"
@@ -141,37 +142,15 @@ void JumpCovariateTransitiveTripletsEffect::calculateContributions(
 	const Network * pNetwork = this->pNetwork();
 	this->linStars.assign(pNetwork->n(), 0);
 	this->ltwoPaths.assign(pNetwork->n(), 0);
-	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
-		iter.valid();
-		iter.next())
-	{
-		int h = iter.actor();
-		double d = fabs(this->value(h) - this->value(this->ego()));
-		if (d > EPSILON)
-		{
-			for (IncidentTieIterator iterH = pNetwork->inTies(h);
-				iterH.valid();
-				iterH.next())
-			{
-				if (iterH.value() >= 1)
-				{
-					this->linStars[iterH.actor()]++;
-				}
-			}
-		}
-		if (d < EPSILON)
-		{
-			for (IncidentTieIterator iterH = pNetwork->outTies(h);
-				iterH.valid();
-				iterH.next())
-			{
-				if (iterH.value() >= 1)
-				{
-					this->ltwoPaths[iterH.actor()]++;
-				}
-			}
-		}
-	}
+	double egoValue = this->value(this->ego());
+	// in 2-stars ego -> h <- alter with v_h != v_ego
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, false,
+		[&](int h, int) { return fabs(this->value(h) - egoValue) > EPSILON; },
+		UnitWeight(), this->linStars);
+	// 2-paths ego -> h -> alter with v_h = v_ego
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, true,
+		[&](int h, int) { return fabs(this->value(h) - egoValue) < EPSILON; },
+		UnitWeight(), this->ltwoPaths);
 	for (int k = 0; k < count; k++)
 	{
 		int alter = alters[k];

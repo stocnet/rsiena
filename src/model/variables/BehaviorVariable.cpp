@@ -15,7 +15,6 @@
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
 #include <R_ext/Error.h>
-#include "utils/Profiler.h"
 #include "utils/FastMath.h"
 #include "data/ActorSet.h"
 #include "utils/Random.h"
@@ -300,7 +299,6 @@ void BehaviorVariable::setLeaverBack(const SimulationActorSet * pActorSet,
  */
 void BehaviorVariable::makeChange(int actor)
 {
-	SIENA_PROFILE_SCOPE("Beh::makeChange");
 	this->lego = actor;
 	this->calculateProbabilities(actor);
 
@@ -373,7 +371,6 @@ void BehaviorVariable::makeChange(int actor)
  */
 void BehaviorVariable::calculateProbabilities(int actor)
 {
-	SIENA_PROFILE_SCOPE("Beh::calculateProbabilities");
 	double maxValue = 0.0; // used to be R_NegInf, but always there is a 0
 
 	this->preprocessEgo();
@@ -753,7 +750,6 @@ void BehaviorVariable::preprocessEffects(const Function * pFunction)
  */
 double BehaviorVariable::probability(MiniStep * pMiniStep)
 {
-	SIENA_PROFILE_SCOPE("Beh::probability(ML)");
 	// Initialize the cache object for the current ego
 	this->pSimulation()->pCache()->initialize(pMiniStep->ego());
 
@@ -785,7 +781,6 @@ double BehaviorVariable::probability(MiniStep * pMiniStep)
  */
 void BehaviorVariable::accumulateDerivatives() const
 {
-	SIENA_PROFILE_SCOPE("Beh::accumulateDerivatives");
 	int totalEvaluationEffects = this->pEvaluationFunction()->rEffects().size();
 	int totalEndowmentEffects = this->pEndowmentFunction()->rEffects().size();
 	int totalCreationEffects = this->pCreationFunction()->rEffects().size();
