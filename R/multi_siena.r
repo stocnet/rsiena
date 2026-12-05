@@ -2306,9 +2306,11 @@ covtrob <- function(x){
 	# Average the rate parameters over the last half of Phase 2
 		for (group in 1:z$nGroup)
 		{
-			z$thetaMat[group, z$ratePositions[[group]]] <-
+			# (Step 29, potential bug 19) paired by variable and period
+			m <- bayesRateMap(z, group)
+			z$thetaMat[group, m$cols] <-
 				colMeans(z$ThinParameters[partPhase2:endPhase2, group,
-					!z$generalParametersInGroup, drop=FALSE], dims=1)
+					m$slots, drop=FALSE], dims=1)
 		}
 	}
 
@@ -2364,7 +2366,8 @@ covtrob <- function(x){
 		# the final states of the chains (for prevBayes), and the results
 		# of all chains together
 		z$adsFinalStates <- lapply(1:z$adsChains, function(k)
-			adsState[[k]]$z[c("thetaMat", "muTemp", "SigmaTemp")])
+			adsState[[k]]$z[c("thetaMat", "muTemp", "SigmaTemp",
+				if (isTRUE(z$anyLatent)) "latent")])
 		adsStack()
 	}
 	z$theta <- averageTheta(z)
@@ -2479,8 +2482,14 @@ initializeBayes <- function(data, effects, algo,
 	}
 	numberFixed <- sum((!effects$randomEffects) & effects$include &
 				(!effects$fix) & (!effects$basicRate))
+	# (Step 29) the rates of the group with the most rates (the reference
+	# group, Step 28); before, those of group 2, which differ when the groups
+	# have different numbers of periods (and are none with only one group,
+	# although p1 then includes the rates of that group)
+	ratesPerGroup <- tapply(effects$basicRate & effects$include & (!effects$fix),
+		effects$group, sum)
 	numberRandom <- sum(effects$randomEffects & effects$include & (!effects$fix)) +
-		sum(effects$basicRate & effects$include & (effects$group==2) & (!effects$fix))
+		max(ratesPerGroup)
 	if (!is.null(priorSigEta))
 	{
 		if (any(priorSigEta[!is.na(priorSigEta)] == 0))
@@ -2944,8 +2953,9 @@ initializeBayes <- function(data, effects, algo,
 	objective <- ((z$set1 | z$set2 ) & !rates)
 	randomInObjective <- z$set1[objective]
 	fixedInObjective <- z$set2[objective]
-	objectiveInRandom <-
-			objective[(z$set1) & (startupGlobal$requestedEffects$group == 1)]
+	# (Step 29) the elements of the groupwise vector (rates of the reference
+	# group, Step 28); with equal numbers of periods inRef is group == 1
+	objectiveInRandom <- objective[(z$set1) & inRef]
 # The two parameter vectors to be combined:
 	startupTheta <- startupGlobal$theta[objective]
 	priorTheta <- rep(0, sum(objective))
@@ -2961,9 +2971,12 @@ initializeBayes <- function(data, effects, algo,
 	{
 		if (z$set2prior[i])
 		{
-			priorPrec[fixedInObjective, fixedInObjective][i,i] <-
-					(1/priorSigEta[i])
-			priorTheta[fixedInObjective][i] <- priorMeanEta[i] # calculated from z$priorMuEta
+			# (Step 29) explicit position: priorPrec[fixedInObjective,
+			# fixedInObjective][i,i] <- failed with one non-varying effect
+			# (the 1 x 1 submatrix was dropped to a number)
+			k <- which(fixedInObjective)[i]
+			priorPrec[k, k] <- (1/priorSigEta[i])
+			priorTheta[k] <- priorMeanEta[i] # calculated from z$priorMuEta
 		}
 	}
 	priorPrec <- priorPrecFactor * priorPrec
@@ -3364,26 +3377,16 @@ initializeBayes <- function(data, effects, algo,
 	{
 	rateBound <- z$priorMu[z$ratesInVarying] +
 		2*sqrt(diag(z$priorSigma)[z$ratesInVarying])
-	if (z$anyLatent)
-	{
-		# (Step 28) each rate with the bound of its own period
-		rateSlots <- which(!z$generalParametersInGroup)
-		for (group in 1:z$nGroup)
-		{
-			m <- bayesRateMap(z, group)
-			z$thetaMat[group, m$cols] <- pmin(z$thetaMat[group, m$cols],
-				rateBound[match(m$slots, rateSlots)])
-		}
-	}
-	else
-	{
-	z$thetaMat[,z$basicRate] <- pmin(z$thetaMat[,z$basicRate], rateBound)
+	# (Steps 28, 29: potential bug 19 fixed) each rate with the bound of its
+	# own dependent variable and period. Before, the bounds were recycled
+	# over thetaMat[, basicRate] (all groups) and then paired with
+	# ratePositions, which is ordered by period, not by dependent variable.
+	rateSlots <- which(!z$generalParametersInGroup)
 	for (group in 1:z$nGroup)
 	{
-		z$thetaMat[group, z$ratePositions[[group]]] <-
-						pmin(z$thetaMat[group, z$ratePositions[[group]]],
-		rateBound)
-	}
+		m <- bayesRateMap(z, group)
+		z$thetaMat[group, m$cols] <- pmin(z$thetaMat[group, m$cols],
+			rateBound[match(m$slots, rateSlots)])
 	}
 	}
 
@@ -3723,20 +3726,15 @@ bayesGroupParameters <- function(z, theta=z$thetaMat, latent=z$latent)
 bayesRateMap <- function(z, g)
 {
 	slots <- which(!z$generalParametersInGroup)
-	if (isTRUE(z$anyLatent))
-	{
-		cols <- z$groupSlots[[g]][slots]
-		ok <- !is.na(cols)
-		list(cols=cols[ok], slots=slots[ok])
-	}
-	else
-	{
-		# As before. Potential bug 19: ratePositions is ordered by period,
-		# then dependent variable, but the slots (columns of thetaMat) by
-		# dependent variable, then period; they differ for two or more
-		# dependent variables with two or more periods.
-		list(cols=z$ratePositions[[g]], slots=slots)
-	}
+	# (Step 29, potential bug 19 fixed) paired by dependent variable and
+	# period (groupSlots); ratePositions is ordered by period, then
+	# dependent variable, the slots by dependent variable, then period.
+	# Objects from before Step 28 have no groupSlots and equal numbers of
+	# periods: their slots are the group's rate columns in column order.
+	cols <- if (!is.null(z$groupSlots)) z$groupSlots[[g]][slots] else
+		sort(z$ratePositions[[g]])
+	ok <- !is.na(cols)
+	list(cols=cols[ok], slots=slots[ok])
 }
 
 ##@cholSafe internal multi_siena: upper Cholesky factor of a covariance
@@ -3961,7 +3959,9 @@ multi_glue <- function(z1,z2,nwarm2=0){
 	consider <- rep(TRUE, z1$p1)
 	if (z1$priorRatesFromData == 2)
 	{
-		consider[z1$rates] <- FALSE
+		# (Step 29: z1$rates does not exist, so nothing was excluded and
+		# objects with data-dependent rate priors could not be glued)
+		consider[z1$ratesInVarying] <- FALSE
 	}
 	if (all(z1$priorMu[consider] == z2$priorMu[consider]))
 	{
@@ -4072,6 +4072,16 @@ multi_glue <- function(z1,z2,nwarm2=0){
 	z$incidentalBasicRates <- z1$incidentalBasicRates
 	z$varyingNonRateInEstimated <- z1$varyingNonRateInEstimated
 	z$ratesInVarying <- z1$ratesInVarying
+	# (Step 29) groups with different numbers of periods (Step 28)
+	if (!identical(z1$groupSlots, z2$groupSlots))
+	{
+		stop("The two objects do not have the same groups and periods.")
+	}
+	z$refGroup <- z1$refGroup
+	z$groupSlots <- z1$groupSlots
+	z$anyLatent <- z1$anyLatent
+	z$latent <- z2$latent
+	z$TruNumParsPlus <- z1$TruNumParsPlus
 	z$thetaMat <- z2$thetaMat
 	z$theta <- (d1*z1$theta + (d2 - nstart2 + 1)*z2$theta)/(d1 + d2 - nstart2 + 1)
 	class(z) <- "sienaBayesFit"

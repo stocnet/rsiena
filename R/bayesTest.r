@@ -275,7 +275,9 @@ getNames <- function(x){
 		# (the reference group: the one with most periods)
 		tpar[unlist(x$rateParameterPosition[[bayesRefGroup(x)]])] <- TRUE
 		theNames <- x$requestedEffects$effectName[tpar]
-		if (length(unlist(x$rateParameterPosition[[bayesRefGroup(x)]]) <= 1))
+		# (Step 29: the parenthesis was after "<= 1", so the condition was
+		# true whenever there was a rate parameter)
+		if (length(unlist(x$rateParameterPosition[[bayesRefGroup(x)]])) <= 1)
 		{
 		# Take away the ' (period 1)' in the first rate parameter
 			theNames <- sub(' (period 1)','', theNames, fixed=TRUE)
