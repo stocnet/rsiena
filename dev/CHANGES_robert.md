@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 28)
+## Current state (after Step 29)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -62,6 +62,9 @@ Step 28: groups may have different numbers of periods (latent rates for the
 periods a group does not have), and potential bug 18 is fixed (mu and Sigma
 from the right rates when groups have 2 or more periods; this changes
 results for such data; one period per group is unchanged).
+Step 29: potential bug 19 fixed (rates paired by variable and period in
+print / summary and in the starting values), and errors found in a read of
+all Bayesian functions fixed (no change of results where they worked).
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -97,8 +100,9 @@ in chunks (Step 2), and phase 2 uses the Step 10 scaling.
 
 **Not changed:**
 - The "Potential bugs" below. They are left for the maintainers, except the
-  two fixed in Step 13 and, at the user's request, 12 (Step 27.6) and 18
-  (Step 28); 17 went with the rewrite of Step 27.5.
+  two fixed in Step 13 and, at the user's request, 12 (Step 27.6), 18
+  (Step 28) and 19 (Step 29); 17 went with the rewrite of Step 27.5; 20-24
+  (errors and wrong checks, no results affected) were fixed in Step 29.
 - The commented-out settings code in
   `NetworkVariable::calculateTieFlipProbabilities`.
 
@@ -400,10 +404,31 @@ on the `robert` branch.
     averages of the groupwise rates (print / summary) are swapped between
     variables and periods, and the starting rates are truncated at the bound
     of another rate. The estimation itself (the MCMC steps, mu, Sigma) uses
-    the right columns. Found in Step 28. *Not changed* for data where all
-    groups have the same number of periods (it changes printed results);
-    with different numbers of periods the new code pairs by name and period
-    (`bayesRateMap`, 28.1), which is correct.
+    the right columns. Found in Step 28. *Fixed in Step 29* (user's
+    request): everything pairs by dependent variable and period
+    (`bayesRateMap`); also the averaging of incidental rates.
+20. **`summary` stopped when `priorSigEta` was given** (`R/multiprint.r`
+    295): `x$priorPrecEta` does not exist ("replacement has length zero").
+    *Fixed in Step 29* (`priorInfoEta`).
+21. **`priorSigEta` with exactly one non-varying effect stopped**
+    (`initializeBayes`, 2974): `priorPrec[fixedInObjective,
+    fixedInObjective][i,i] <-` on a 1 x 1 submatrix, dropped to a number.
+    *Fixed in Step 29* (explicit position; the same values otherwise).
+22. **`multi_glue` with `priorRatesFromData = 2`** (3962): `consider[z1$rates]`
+    used a field that does not exist, so the data-dependent rate priors
+    of the two objects had to be equal and gluing stopped. *Fixed in Step
+    29* (`ratesInVarying`).
+23. **`getNames`** (`R/bayesTest.r` 278): `length(... <= 1)` instead of
+    `length(...) <= 1`, so " (period 1)" was always removed from the first
+    rate name, also with several periods (then "rate", "rate (period 2)").
+    *Fixed in Step 29* (labels of `extract_sienaBayesFit` /
+    `extract_posteriorMeans` only).
+24. **Length check of `priorMu` / `priorSigma` used the rates of group 2**
+    (`initializeBayes`, 2485): wrong with different numbers of periods
+    (Step 28) and with one group. *Fixed in Step 29* (the group with the
+    most rates). Similarly the positions of the prior in the starting
+    values (`objectiveInRandom`, 2956) used group 1 (fixed with
+    the reference group; the same with equal periods).
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
 XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
@@ -3357,3 +3382,68 @@ results are identical.
 - `ads_prevbayes.R` ALL OK, `ads_stacked_check.R` OK (144 comparisons,
   difference 0), both with 2 threads; `tests/multiSiena.R` output identical
   to `tests/multiSiena.Rout.save` except the timing.
+
+## Step 29 — multi_siena: potential bug 19 fixed; a read of all Bayesian functions; profile (user's request)
+
+### 29.1 Potential bug 19 fixed (`R/multi_siena.r`)
+- `bayesRateMap` (3726-3739) always pairs a group's rate columns with the
+  slots of the groupwise vector by dependent variable and period
+  (`groupSlots`); objects from before Step 28 (no `groupSlots`, equal
+  periods) use the rate columns in column order, which is the slot order.
+  `averageTheta`, `averageTheta.last`, `sdTheta.last` and `credValues`
+  (print, summary, `extract_posteriorMeans`) use it.
+- The truncation of the starting rates (3380-3390) uses it for all data.
+  Before, `pmin(thetaMat[, basicRate], rateBound)` recycled the bounds over
+  all groups' rate columns of the matrix, and then the loop paired them by
+  `ratePositions` (period-major).
+- With `incidentalBasicRates`, the averaged rates (2309-2314) are paired the
+  same way.
+- One dependent variable, or one period: identical to before.
+
+### 29.2 Read of all Bayesian functions (`multi_siena.r`, `multiprint.r`, `sienaprint.r` Bayes helpers, `bayesTest.r`, `sienatable.r`)
+Fixed (no change of results where the code worked; potential bugs 20-24):
+summary with `priorSigEta`; `priorSigEta` with one non-varying effect;
+`multi_glue` with data-dependent rate priors, and it now keeps the Step 28
+fields (`refGroup`, `groupSlots`, `anyLatent`, `latent`, `TruNumParsPlus`;
+it stops if the two objects have different groups or periods, 4075);
+`getNames`; the `priorMu` length check and the prior positions when group 1
+or 2 is not the reference group. The final ADS states keep the latent rates
+(2368), so prevBayes continues them (before, member 1's were used; they are
+redrawn in the next iteration anyway).
+Noted, not changed: potential bugs 13 and 14 (still there);
+`z$priorMu[z$ratesInVarying] <- 2` (2911) runs before `ratesInVarying` is
+defined and does nothing (the rate priors are set later from the data, or
+from `priorMu`); `(!is.null(z1$anyPriorEta)) & (!is.null(z1$anyPriorEta))`
+in `multi_glue` tests z1 twice (harmless); the differential evolution step
+uses the dimension of group 1 for gamma (a tuning factor, adapted).
+
+### 29.3 Profile (where improvements could still come from)
+Windows `Rprof` counts in steps of the 15.6 ms timer, so only the
+proportions are meaningful.
+- `siena` MoM, s50 network + behaviour: 92% in C++ (`.Call`), R < 2%.
+- `siena` ML, s50 network: 99% in C++.
+- `multi_siena`, model S serial: chain MH steps (C++) 72%, log
+  likelihoods (C++) 13%, `initializeBayes` 7% (short run), all R code of
+  the MCMC about 7% (prior densities 2%, `eigen` in `correctMatrix` 1%,
+  `tapply` of the MH counts 1%).
+The C++ paths were optimized in Steps 4-22 and 25-27; Step 26.1 found no
+further gains in the ML chain steps that keep results. The one identical-
+result gain left: the log likelihood at the end of the chain steps in the
+same call, which saves 1 of 4 log likelihood calls per iteration (about
+3%). Not done: too small for the extra C++.
+
+### 29.4 Verification
+- `dev/verify/multi_periods.R`: new section 5 (network + behaviour, equal
+  periods: every rate column of print / summary has the posterior of the
+  same variable and period of its group; fails with Step 28, as it
+  should) and section 6 (groups 1 and 2 with fewer periods than the
+  reference group 3, `priorMu` and `priorSigEta` given, ADS, ADS continued
+  with prevBayes, `multi_glue`; fails with Step 28). ALL OK with 1 and 2
+  threads.
+- Final run with the installed build (`dev/verify/lib_dev`): `multi_baseline.R`
+  (one period per group, runs A-E with print, summary, tests, prevBayes)
+  identical to Step 27 except the estimation date in the LaTeX table;
+  `ads_prevbayes.R` ALL OK and `ads_stacked_check.R` OK (144 comparisons,
+  difference 0), 2 threads; `tests/multiSiena.R` identical to the saved output
+  except the timing. The final benchmark (27.11) therefore holds for this
+  build (results for one period per group are unchanged).

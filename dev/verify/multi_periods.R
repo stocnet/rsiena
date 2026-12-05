@@ -184,4 +184,83 @@ check("4: summary(allGroups = TRUE)", is.character(s4))
 e4 <- tryCatch(suppressWarnings(extract_posteriorMeans(z4, verbose = FALSE)),
 	error = function(e) e)
 check("4: extract_posteriorMeans", is.matrix(e4))
+## 5 network and behaviour, all groups with 2 periods (potential bug 19
+## fixed in Step 29): averageTheta.last / sdTheta.last / credValues (used by
+## print and summary) give each thetaMat rate column the posterior of the
+## same dependent variable and period of that group
+d5 <- sienaGroupCreate(lapply(seq_along(specs3), function(g)
+	mk2(specs3[[g]][[1]], specs3[[g]][[2]])))
+eff5 <- setEffect(getEffects(d5), density, random = TRUE, verbose = FALSE)
+out <- capture.output(z5 <- multi_siena(data = d5, effects = eff5,
+	control_algo = set_algorithm_saom(prML = 1, seed = 6),
+	control_mcmc = mcmc4, priorMu = c(4, 4, 1, 1, -2),
+	priorSigma = diag(c(1, 1, 1, 1, 0.25)), priorKappa = 0.1,
+	reductionFactor = 0.1, saveFreq = 0, nbrNodes = nodes))
+m5 <- (z5$nwarm + 1):(z5$nwarm + z5$nmain)
+rs5 <- which(!z5$generalParametersInGroup)
+at <- RSiena:::averageTheta.last(z5)[[1]]
+sdt <- RSiena:::sdTheta.last(z5)
+cv <- RSiena:::credValues(z5)
+re5 <- z5$requestedEffects
+okAll <- TRUE
+for (g in 1:4) for (s in rs5)
+{
+	col <- z5$groupSlots[[g]][s]
+	ref <- z5$groupSlots[[z5$refGroup]][s]
+	x <- z5$ThinParameters[m5, g, s]
+	okAll <- okAll && re5$name[col] == re5$name[ref] &&
+		re5$period[col] == re5$period[ref] && re5$group[col] == g &&
+		isTRUE(all.equal(at[col], mean(x))) &&
+		isTRUE(all.equal(sdt[col], sd(x))) &&
+		isTRUE(all.equal(unname(cv[col, 1]), unname(quantile(x, 0.025))))
+}
+check("5: equal periods, 2 variables: rate columns paired by variable and period",
+	okAll)
+p5 <- tryCatch(capture.output(print(z5), summary(z5, allGroups = TRUE)),
+	error = function(e) e)
+check("5: print and summary(allGroups = TRUE)", is.character(p5))
+## 6 groups 1 and 2 have fewer periods than the reference group (Step 29: the length
+## of priorMu and the prior positions used group 1 / group 2), with a prior
+## for eta (summary used a field that did not exist), ADS continued by
+## prevBayes (the latent rates are part of the final states), multi_glue
+specs6 <- specs[c(4, 5, 1, 2, 6, 3)]
+d6 <- sienaGroupCreate(lapply(seq_along(specs6), function(g)
+	mk(specs6[[g]][[1]], specs6[[g]][[2]], g)))
+run6 <- function(adsChains, prev = NULL, seed)
+{
+	mcmc <- set_algorithm_mcmc(nprewarm = 5, nwarm = 10, nmain = 30,
+		nrunMHBatches = 4, initgainGroupwise = 0, adsChains = adsChains)
+	out <- capture.output(z <- multi_siena(data = d6, effects =
+		getEffects(d6) |> setEffect(density, random = TRUE, verbose = FALSE) |>
+		setEffect(recip, random = TRUE, verbose = FALSE) |>
+		setEffect(egoX, interaction1 = "x", verbose = FALSE),
+		control_algo = set_algorithm_saom(prML = 2, seed = seed),
+		control_mcmc = mcmc, priorMu = Mu, priorSigma = Sig,
+		priorSigEta = 1, priorKappa = 0.1, reductionFactor = 0.1,
+		saveFreq = 0, nbrNodes = nodes, prevBayes = prev))
+	z
+}
+z6 <- tryCatch(suppressWarnings(run6(4, seed = 7)), error = function(e) e)
+check("6: groups 1, 2 with 1 period: runs with priorMu of length 4 (ADS)",
+	inherits(z6, "sienaBayesFit"))
+if (inherits(z6, "sienaBayesFit"))
+{
+	check("6: reference group 3", z6$refGroup == 3)
+	check("6: prior positions: priorMu kept", isTRUE(all.equal(
+		as.vector(z6$priorMu)[3:4], Mu[3:4])))
+	check("6: latent rates in the final ADS states",
+		all(sapply(z6$adsFinalStates, function(s) !is.null(s$latent))))
+	s6 <- tryCatch(capture.output(summary(z6, allGroups = TRUE)),
+		error = function(e) e)
+	check("6: summary with priorSigEta", is.character(s6) &&
+		any(grepl("prior mean and variance", s6)))
+	z6b <- tryCatch(suppressWarnings(run6(4, prev = z6, seed = 8)),
+		error = function(e) e)
+	check("6: ADS continued with prevBayes", inherits(z6b, "sienaBayesFit"))
+	g6 <- tryCatch(capture.output(zg <- multi_glue(z6, z6b)),
+		error = function(e) e)
+	check("6: multi_glue keeps the periods of the groups",
+		is.character(g6) && identical(zg$groupSlots, z6$groupSlots) &&
+		is.character(capture.output(print(zg))))
+}
 cat(if (ok) "ALL OK\n" else "SOME CHECKS FAILED\n")

@@ -292,7 +292,9 @@ print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
 		{
 			cat("\nFor the fixed parameters, prior mean and variance:\n")
 			var.eta <- rep(NA, length(x$set2prior))
-			var.eta[x$set2prior] <- 1/(2*x$priorPrecEta)
+			# (Step 29: was x$priorPrecEta, which does not exist, so that
+			# summary stopped when priorSigEta was given)
+			var.eta[x$set2prior] <- 1/(2*x$priorInfoEta)
 			if (is.null(x$priorMuEta))
 			{
 				m.eta <- rep(0, length(x$set2prior))
