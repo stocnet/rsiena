@@ -163,6 +163,23 @@ the maintainers. Most were found with the checker of Step 14
 effect as defined in the manual. Line numbers are those of the current
 `robert` branch.
 
+**Reproduction with the original package.** `dev/verify/bugs_repro.R`
+reproduces every bug below (except the definition questions that need a
+particular configuration) with RSiena **1.6.14** (base commit `2c36ea4`)
+and, for 9-14, multiSiena 1.2.40, using only their own functions:
+```
+Rscript dev/verify/bugs_repro.R <lib with RSiena 1.6.14> [<lib with multiSiena 1.2.40>]
+```
+Method: `RSiena:::getChangeContributions(data, effects)` gives the
+contributions the simulation uses; the change of s_i comes from the C++
+actor statistics (`getTargets`, `returnActorStatistics = TRUE`: data whose
+second observation is the first one with and without the tie i→j), or for
+behavior from the manual's formula, which is first checked against the C++
+statistic. Controls (density, transTrip, inPop) agree on all toggles. Output
+on 1.6.14: bugs 1, 2 (totSimPopAlt, avSimPopAlt), 3 (avAltPop, totAltPop),
+4, 5, 5a, 6 (inPopX, outActX, reciPop), 7 (simXTransTrip), 9-16 all print
+"BUG REPRODUCED".
+
 ### A. Clear bugs (the code does not do what its own comments, its statistic and the manual say)
 
 1. **totSim, totSimPopAlt: centering constant in the change contribution.**
@@ -218,12 +235,33 @@ effect as defined in the manual. Line numbers are those of the current
    *Suggested fix:* `covariateValue(actor)` in both places (centered as
    `totalAlterValue` is).
 
-5. **SettingSizeEffect (inverse version): integer division.**
-   `src/model/effects/SettingSizeEffect.cpp:119`:
-   `statistic = 1/(size+1);` with `int size`, so the statistic is 0 for
-   every size ≥ 1. (The contributions at lines 64, 88 use a double and are
-   fine.) Settings model only; found by a static scan.
-   *Suggested fix:* `1.0/(size+1)`.
+5. **settingSizeActInv computes log(size); its inverse branch divides in
+   integers.** `src/model/effects/SettingSizeEffect.cpp:36` sets
+   `levalLog` when the effect parameter is 0, and lines 62, 86 and 109 test
+   `levalLog` before `linv`. `settingSizeActInv` has parm 0 in
+   `allEffects.csv`, so its statistic and contributions are those of
+   `settingSizeActLog`. (Reproduced: sizes 8, 13, 2 give 2.079, 2.565,
+   0.693.) If the branch were reached, line 119 computes
+   `statistic = 1/(size+1);` with `int size`, which is 0 for every size ≥ 1.
+   *Suggested fix:* test `linv` first, and use `1.0/(size+1)`.
+
+15. **No settings model can be specified (crash).** `R/sienaDataCreate.r:1691`
+   (`describeTheSetting`): `rownames(dts) <- 1:seq_len(dtsn)` with `dtsn`
+   a character vector. `getEffects` calls this for every variable with
+   settings (`createSettings`) and stops with "argument must be coercible
+   to non-negative integer". *Suggested fix:* `seq_along(dtsn)`. Not
+   changed; the reproduction script works around it to reach bug 5.
+
+16. **quad_cc: wrong change contribution.**
+   `src/model/effects/QuadraticShapeCcEffect.cpp:42` returns
+   `(2 * value(actor) - currentMean + difference) * difference`; the change
+   of s_i = (z_i − z̄)² is `(2 * (value(actor) - currentMean) + difference)
+   * difference` (up to the 1/n change of z̄ itself, bug 8). `value()` is the
+   raw behavior, so the error is d · z̄: 2.88 for s50 drinking, against a
+   contribution of order 1. (This was listed under bug 8 as an
+   approximation; the reproduction showed it is not.)
+   *Suggested fix:* `2 * (this->value(actor) - currentMean)`.
+   (`AverageAlterCcEffect` was checked: its centering is right.)
 
 5a. **Maximum likelihood with `returnDeps = TRUE`: the rate scores are 0.**
    (Found in Step 23; also in the original package.) `mlPeriod`
@@ -261,7 +299,7 @@ effect as defined in the manual. Line numbers are those of the current
    diffXWClosure, from.w.ind. The contribution counts only the
    configurations in which i→j closes the configuration, not those in which
    it is another leg.
-8. **Small approximations in behavior effects:** quad_cc, avAlt_cc,
+8. **Small approximations in behavior effects:** quad_cc (besides bug 16), avAlt_cc,
    totAlt_cc, indegAvGroup, indegTotGroup ignore that the contemporaneous
    mean (or group value) changes with z_i itself (an error of order 1/n).
    `constant`: the contribution is −1 for every change, but the statistic
@@ -273,9 +311,12 @@ These were found while integrating and checking multiSiena. They are in
 multiSiena 1.2.40 itself. Line numbers are those of `R/multi_siena.r`
 on the `robert` branch.
 
-9. **`nbrNodes >= 2` stopped with an error** in `getProbabilitiesFromC`.
-   That function uses `parRapply` on the PSOCK cluster made in
-   `initializeBayes`. *Superseded:* `nbrNodes` now means threads (Step
+9. **`nbrNodes >= 2` stopped with "subscript out of bounds".** multiSiena's
+   `maxlikec` (its `R/maxlikec.r:80`, called as `z$FRAN` from `MCMCcycle`)
+   runs the rows of `callGrid` with `parRapply`, which concatenates the
+   per-row result lists into one list, so `lapply(anss, "[[", 7)` (line 101)
+   fails. `getProbabilitiesFromC` (line 273) has the same pattern.
+   *Superseded:* `nbrNodes` now means threads (Step
    25.3), and no cluster is made.
 10. **`prevBayes` stopped with "object 'endPhase1' not found".** `endPhase1`
     and `endPhase2` were only computed in the warming branch, which
