@@ -13,7 +13,6 @@
 #include <cstring>
 #include <stdexcept>
 
-#include "utils/Profiler.h"
 #include "BehaviorVariable.h"
 #include "DependentVariable.h"
 #include "utils/Utils.h"
@@ -689,7 +688,6 @@ namespace siena
 	 */
 	void DependentVariable::calculateRates()
 	{
-	SIENA_PROFILE_SCOPE("Dep::calculateRates");
 		double sumRatesSquared = 0;
 		if (!this->constantRates() || !this->lvalidRates)
 		{

@@ -27,7 +27,6 @@
 #include <mutex>
 #include <thread>
 #include <functional>
-#include "utils/Profiler.h"
 #include "siena07models.h"
 #include "siena07internals.h"
 #include "siena07utilities.h"
@@ -239,6 +238,48 @@ void copyMLCounts(const MLSimulation * pSimulation, int * pAccepts,
 	}
 }
 
+// The number of parameters in the effects list.
+int parameterCount(SEXP EFFECTSLIST)
+{
+	int dim = 0;
+	for (int i = 0; i < Rf_length(EFFECTSLIST); i++)
+	{
+		dim += Rf_length(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, i), 0));
+	}
+	return dim;
+}
+
+// The (unprotected) list sims[[group]][[variable]][[period]] of empty
+// lists for the simulated dependent variables.
+SEXP allocateSims(const vector<Data *> & rGroupData)
+{
+	int nGroups = rGroupData.size();
+	int nVariables = rGroupData[0]->rDependentVariableData().size();
+	SEXP sims = PROTECT(Rf_allocVector(VECSXP, nGroups));
+	for (int group = 0; group < nGroups; group++)
+	{
+		SEXP groupSims = Rf_allocVector(VECSXP, nVariables);
+		SET_VECTOR_ELT(sims, group, groupSims);
+		int periods = rGroupData[group]->observationCount() - 1;
+		for (int variable = 0; variable < nVariables; variable++)
+		{
+			SET_VECTOR_ELT(groupSims, variable,
+				Rf_allocVector(VECSXP, periods));
+		}
+	}
+	UNPROTECT(1);
+	return sims;
+}
+
+// A 64-bit seed for a task's random stream, from R's generator (call
+// between GetRNGstate and PutRNGstate, on R's thread).
+std::uint64_t drawTaskSeed()
+{
+	std::uint64_t hi = (std::uint64_t) (unif_rand() * 4294967296.0);
+	std::uint64_t lo = (std::uint64_t) (unif_rand() * 4294967296.0);
+	return (hi << 32) ^ lo;
+}
+
 // Runs worker() on nThreads threads (this one included; fewer if no more can
 // be started). An exception in a worker stops the others at their next task
 // (they test failed()); the first message is thrown by rethrowFirst().
@@ -279,6 +320,37 @@ public:
 		{
 			pool[i].join();
 		}
+	}
+
+	// Runs body(k) for k = 0, ..., nTasks - 1 on at most nThreads threads,
+	// each task once. Every thread first calls makeBody() for its own body,
+	// which holds the thread's state (simulation objects, random stream).
+	// After a failure no new task is started.
+	template <class MakeBody>
+	void runTasks(int nThreads, size_t nTasks, MakeBody makeBody)
+	{
+		std::atomic<size_t> nextTask(0);
+		if ((size_t) nThreads > nTasks)
+		{
+			nThreads = nTasks;
+		}
+		this->run(nThreads, [&]()
+		{
+			auto body = makeBody();
+			for (;;)
+			{
+				if (this->failed())
+				{
+					break;
+				}
+				size_t k = nextTask++;
+				if (k >= nTasks)
+				{
+					break;
+				}
+				body(k);
+			}
+		});
 	}
 
 	bool failed() const
@@ -322,7 +394,6 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 	SEXP USESTREAMS, SEXP ADDCHAINTOSTORE, SEXP RETURNCHAINS, SEXP RETURNLOGLIK,
 	SEXP RETURNACTORSTATISTICS, SEXP RETURNCHANGECONTRIBUTIONS, SEXP RETURNDATAFRAME)
 {
-	SIENA_PROFILE_SCOPE("C::forwardModel");
 	SEXP NEWRANDOMSEED = PROTECT(Rf_duplicate(RANDOMSEED2)); // for parallel testing only
 
 	/* create a simulation and return the observed statistics and scores */
@@ -368,11 +439,7 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 10));
 
 	/* count up the total number of parameters */
-	int dim = 0;
-	for (int i = 0; i < Rf_length(EFFECTSLIST); i++)
-	{
-		dim += Rf_length(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, i), 0));
-	}
+	int dim = parameterCount(EFFECTSLIST);
 
 	/* the effects list as plain C++, read once for all periods */
 	vector<StatisticSpec> statisticSpecs;
@@ -401,22 +468,8 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 		rntim[i] = 0.0;
 
 	/* sims will be the returned simulated dependent variables */
-	SEXP sims;
-	PROTECT(sims = Rf_allocVector(VECSXP, nGroups));
-	if (returnDependents)
-	{
-		int nVariables = (*pGroupData)[0]->rDependentVariableData().size();
-		for (int group = 0; group < nGroups; group++)
-		{
-			SET_VECTOR_ELT(sims, group, Rf_allocVector(VECSXP, nVariables));
-			for (int variable = 0; variable < nVariables; variable++)
-			{
-				SET_VECTOR_ELT(VECTOR_ELT(sims, group), variable,
-					Rf_allocVector(VECSXP, (*pGroupData)[group]->
-						observationCount() - 1));
-			}
-		}
-	}
+	SEXP sims = PROTECT(returnDependents ? allocateSims(*pGroupData) :
+		Rf_allocVector(VECSXP, nGroups));
 	/* chains will be the returned chains */
 	SEXP chains = PROTECT(Rf_allocVector(VECSXP, nGroups));
 	if (returnChains)
@@ -760,7 +813,6 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP THETA,
 	SEXP RETURNDEPS)
 {
-	SIENA_PROFILE_SCOPE("C::forwardModelThreaded");
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 	int nGroups = pGroupData->size();
@@ -809,9 +861,7 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 			int observations = (*pGroupData)[group]->observationCount();
 			for (int period = 0; period < observations - 1; period++)
 			{
-				std::uint64_t hi = (std::uint64_t) (unif_rand() * 4294967296.0);
-				std::uint64_t lo = (std::uint64_t) (unif_rand() * 4294967296.0);
-				Task task = {sim, group, period, column++, (hi << 32) ^ lo};
+				Task task = {sim, group, period, column++, drawTaskSeed()};
 				tasks.push_back(task);
 			}
 		}
@@ -848,39 +898,28 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	/* simulated dependent variables per task, if asked for */
 	vector<vector<SimulatedValues> > taskValues(returnDeps ? tasks.size() : 0);
 
-	std::atomic<size_t> nextTask(0);
 	WorkerPool workers;
-
-	auto worker = [&]()
+	workers.runTasks(nThreads, tasks.size(), [&]()
 	{
-		// One simulation object per group, reused for all tasks of this
-		// thread (as forwardModel reuses it for the periods of a group).
-		vector<std::unique_ptr<EpochSimulation> > simulations(nGroups);
-		ThreadRandomStream stream(0);
-		vector<double> statistic(dim);
-		vector<double> score(dim);
-		for (;;)
+		// Per thread: one simulation object per group, reused for all tasks
+		// of this thread (as forwardModel reuses it for the periods of a
+		// group), and the random stream.
+		return [&,
+			simulations = vector<std::unique_ptr<EpochSimulation> >(nGroups),
+			stream = std::unique_ptr<ThreadRandomStream>(
+				new ThreadRandomStream(0)),
+			statistic = vector<double>(dim),
+			score = vector<double>(dim)](size_t k) mutable
 		{
-			if (workers.failed())
-			{
-				break;
-			}
-			size_t k = nextTask++;
-			if (k >= tasks.size())
-			{
-				break;
-			}
 			const Task & task = tasks[k];
 			Data * pData = (*pGroupData)[task.group];
-			if (!simulations[task.group])
+			std::unique_ptr<EpochSimulation> & pSim = simulations[task.group];
+			if (!pSim)
 			{
-				simulations[task.group].reset(
-					new EpochSimulation(pData, pModel));
+				pSim.reset(new EpochSimulation(pData, pModel));
 			}
-			EpochSimulation * pSimulation =
-				simulations[task.group].get();
-			stream.reseed(task.seed);
-			simulatePeriod(pSimulation, pData, pModel, specs, task.group,
+			stream->reseed(task.seed);
+			simulatePeriod(pSim.get(), pData, pModel, specs, task.group,
 				task.period, &statistic, &score);
 			size_t offset = (size_t) task.column * dim;
 			std::copy(statistic.begin(), statistic.end(),
@@ -892,20 +931,14 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 			}
 			if (conditional)
 			{
-				rntim[task.sim][task.column] = pSimulation->time();
+				rntim[task.sim][task.column] = pSim->time();
 			}
 			if (returnDeps)
 			{
-				copySimulatedValues(pSimulation, &taskValues[k]);
+				copySimulatedValues(pSim.get(), &taskValues[k]);
 			}
-		}
-	};
-
-	if ((size_t) nThreads > tasks.size())
-	{
-		nThreads = tasks.size();
-	}
-	workers.run(nThreads, worker);
+		};
+	});
 	if (workers.failed())
 	{
 		UNPROTECT(1);
@@ -917,19 +950,7 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 		int nVariables = (*pGroupData)[0]->rDependentVariableData().size();
 		for (int sim = 0; sim < nsims; sim++)
 		{
-			SEXP sims = Rf_allocVector(VECSXP, nGroups);
-			SET_VECTOR_ELT(VECTOR_ELT(ans, sim), 3, sims);
-			for (int group = 0; group < nGroups; group++)
-			{
-				SEXP groupSims = Rf_allocVector(VECSXP, nVariables);
-				SET_VECTOR_ELT(sims, group, groupSims);
-				int periods = (*pGroupData)[group]->observationCount() - 1;
-				for (int variable = 0; variable < nVariables; variable++)
-				{
-					SET_VECTOR_ELT(groupSims, variable,
-						Rf_allocVector(VECSXP, periods));
-				}
-			}
+			SET_VECTOR_ELT(VECTOR_ELT(ans, sim), 3, allocateSims(*pGroupData));
 		}
 		for (size_t k = 0; k < tasks.size(); k++)
 		{
@@ -960,7 +981,6 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	SEXP RETURNDATAFRAME, SEXP RETURNDEPS, SEXP RETURNCHAINS,
 	SEXP RETURNLOGLIK, SEXP ONLYLOGLIK)
 {
-	SIENA_PROFILE_SCOPE("C::mlPeriod");
 	/* do some MH steps and return some or all of the scores and derivs
 	   of the chain at the end or the calculated log likelihood*/
 
@@ -1111,12 +1131,7 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	if (!onlyLoglik)
 	{
 		/* count up the total number of parameters */
-		int dim = 0;
-		for (int i = 0; i < Rf_length(EFFECTSLIST); i++)
-		{
-			dim += Rf_length(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, i), 0));
-		}
-
+		int dim = parameterCount(EFFECTSLIST);
 
 		/* dff will hold the return values of the derivatives */
 		SEXP dff = R_NilValue;
@@ -1229,7 +1244,6 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	SEXP EFFECTSLIST, SEXP THETA, SEXP CALLGRID, SEXP NRUNMH, SEXP NSIMS,
 	SEXP NCHAINS, SEXP THREADS, SEXP INIT, SEXP RETURNDEPS)
 {
-	SIENA_PROFILE_SCOPE("C::mlChainsThreaded");
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 	int deriv = Rf_asInteger(DERIV);
@@ -1323,9 +1337,7 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	{
 		for (int k = 0; k < nChains && k < nsims; k++)
 		{
-			std::uint64_t hi = (std::uint64_t) (unif_rand() * 4294967296.0);
-			std::uint64_t lo = (std::uint64_t) (unif_rand() * 4294967296.0);
-			Task task = {r, k, (hi << 32) ^ lo, rows[r].permutationLength};
+			Task task = {r, k, drawTaskSeed(), rows[r].permutationLength};
 			tasks.push_back(task);
 		}
 	}
@@ -1339,29 +1351,19 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	vector<vector<int> > aborts(nResults);
 	vector<vector<SimulatedValues> > values(returnDeps ? nResults : 0);
 
-	std::atomic<size_t> nextTask(0);
 	WorkerPool workers;
-
-	auto worker = [&]()
+	workers.runTasks(nThreads, tasks.size(), [&]()
 	{
-		ThreadRandomStream stream(0);
-		vector<double> derivs(dim * dim);
-		vector<double> score(dim);
-		for (;;)
+		return [&,
+			stream = std::unique_ptr<ThreadRandomStream>(
+				new ThreadRandomStream(0)),
+			derivs = vector<double>(dim * dim),
+			score = vector<double>(dim)](size_t t) mutable
 		{
-			if (workers.failed())
-			{
-				break;
-			}
-			size_t t = nextTask++;
-			if (t >= tasks.size())
-			{
-				break;
-			}
 			Task & task = tasks[t];
 			Row & row = rows[task.row];
 			Chain *& pCurrent = row.chains[task.chain];
-			stream.reseed(task.seed);
+			stream->reseed(task.seed);
 			for (int b = task.chain; b < nsims; b += nChains)
 			{
 				if (workers.failed())
@@ -1402,14 +1404,8 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 					derivatives[res] = derivs;
 				}
 			}
-		}
-	};
-
-	if ((size_t) nThreads > tasks.size())
-	{
-		nThreads = tasks.size();
-	}
-	workers.run(nThreads, worker);
+		};
+	});
 
 	// store the chains (also after an error, so the model stays usable) and
 	// the mean of the adapted permutation lengths
@@ -1593,11 +1589,7 @@ SEXP getChainProbabilities(SEXP DATAPTR, SEXP MODELPTR,
 
 	if (needScores)
 	{
-		int dim = 0;
-		for (int i = 0; i < Rf_length(EFFECTSLIST); i++)
-		{
-			dim += Rf_length(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, i), 0));
-		}
+		int dim = parameterCount(EFFECTSLIST);
 
 		/* fra will contain the scores */
 		SEXP fra;

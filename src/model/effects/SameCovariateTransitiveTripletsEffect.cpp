@@ -14,6 +14,7 @@
 #include "utils/Utils.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "network/CommonNeighborIterator.h"
 #include "network/OneModeNetwork.h"
 #include "network/TieIterator.h"
@@ -122,24 +123,11 @@ void SameCovariateTransitiveTripletsEffect::calculateContributions(
 	}
 	const Network * pNetwork = this->pNetwork();
 	this->lcount.assign(pNetwork->n(), 0);
-	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
-			iter.valid();
-			iter.next())
-	{
-		int h = iter.actor();
-		if (this->inequalityCondition(this->value(h) - this->value(this->ego())))
-		{
-			for (IncidentTieIterator iterH = pNetwork->inTies(h);
-				iterH.valid();
-				iterH.next())
-			{
-				if (iterH.value() >= 1)
-				{
-					this->lcount[iterH.actor()]++;
-				}
-			}
-		}
-	}
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, false,
+		[&](int h, int) {
+			return this->inequalityCondition(
+				this->value(h) - this->value(this->ego()));
+		}, UnitWeight(), this->lcount);
 	for (int k = 0; k < count; k++)
 	{
 		int alter = alters[k];

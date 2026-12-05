@@ -17,6 +17,7 @@
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
 #include "network/CommonNeighborIterator.h"
+#include "network/TwoStepPaths.h"
 
 namespace siena
 {
@@ -99,22 +100,9 @@ void CovariateTransitiveTripletsEffect::calculateContributions(
 		int alter = alters[k];
 		this->lacc[alter] = this->value(alter) * this->pInStarTable()->get(alter);
 	}
-	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
-		iter.valid();
-		iter.next())
-	{
-		int h = iter.actor();
-		double vh = this->value(h);
-		for (IncidentTieIterator iterH = pNetwork->outTies(h);
-			iterH.valid();
-			iterH.next())
-		{
-			if (iterH.value() >= 1)
-			{
-				this->lacc[iterH.actor()] = this->lacc[iterH.actor()] + vh;
-			}
-		}
-	}
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, true,
+		[](int, int) { return true; },
+		[&](int h) { return this->value(h); }, this->lacc);
 	for (int k = 0; k < count; k++)
 	{
 		out[k] = this->lacc[alters[k]];

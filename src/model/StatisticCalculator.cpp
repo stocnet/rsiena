@@ -16,7 +16,6 @@
 #include <R_ext/Arith.h>
 #include <R_ext/Print.h>
 
-#include "utils/Profiler.h"
 #include "StatisticCalculator.h"
 #include "data/Data.h"
 #include "data/ActorSet.h"
@@ -318,7 +317,6 @@ int StatisticCalculator::settingDistance(LongitudinalData * pData,
 
 void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData * pNetworkData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateStatisticsInitNetwork");
 	const Network * pPredictor = pNetworkData->pNetworkLessMissing(this->lperiod);
 	this->lpPredictorState->pNetwork(pNetworkData->name(), pPredictor);
 
@@ -368,7 +366,6 @@ void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData
  */
 void StatisticCalculator::calculateStatistics()
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateStatistics");
 	const vector<LongitudinalData *> & rVariables = this->lpData->rDependentVariableData();
 
 	// set up the predictor and currentLessMissingsEtc states of these variables
@@ -477,7 +474,6 @@ void StatisticCalculator::calculateStatistics()
  */
 void StatisticCalculator::calculateNetworkGMMStatistics(
 		NetworkLongitudinalData * pNetworkData) {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkGMMStatistics");
 	// We want to pass all networks to the effects in a single state,
 	// hence we overwrite the network in the predictor state.
 	// We do not use the predictor network with effects this network owns.
@@ -513,7 +509,6 @@ void StatisticCalculator::calculateNetworkGMMStatistics(
 
 void StatisticCalculator::calculateBehaviorGMMStatistics(
 		BehaviorLongitudinalData * pBehaviorData) {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateBehaviorGMMStatistics");
 	// create a copy of the current state and zero any values missing
 	// at either end of period
 	const int* currentState = this->lpState->behaviorValues(
@@ -599,7 +594,6 @@ void StatisticCalculator::calculateBehaviorGMMStatistics(
 void StatisticCalculator::calculateNetworkEvaluationStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkEvaluationStatistics");
 	// Explanation Krists: We want to pass all networks to the effects in a single state,
 	// hence we overwrite the network in the predictor state.
 	// We do not use the predictor network with effects this network owns.
@@ -767,7 +761,6 @@ void StatisticCalculator::calculateNetworkEvaluationStatistics(
 void StatisticCalculator::calculateNetworkEndowmentStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkEndowmentStatistics");
 	// To save a lot of unnecessary effort, check first we have some
 	// endowment effects
 	const vector<EffectInfo *> & rEffects =
@@ -864,7 +857,6 @@ void StatisticCalculator::calculateNetworkEndowmentStatistics(
 void StatisticCalculator::calculateNetworkCreationStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkCreationStatistics");
 	// To save a lot of unnecessary effort, check first we have some
 	// endowment effects
 	const vector<EffectInfo *> & rEffects =
@@ -941,7 +933,6 @@ void StatisticCalculator::calculateNetworkCreationStatistics(
 void StatisticCalculator::calculateBehaviorStatistics(
 	BehaviorLongitudinalData * pBehaviorData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateBehaviorStatistics");
 	// create a copy of the current state and zero any values missing
 	// at either end of period
 
@@ -1189,7 +1180,6 @@ void StatisticCalculator::calculateContinuousStatistics(
 void StatisticCalculator::calculateNetworkRateStatistics(
 	NetworkLongitudinalData * pNetworkData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateNetworkRateStatistics");
 	Network * pNetwork = 0;
 	const Network * pConstNetwork =	this->lpStateLessMissingsEtc->
 			pNetwork(pNetworkData->name());
@@ -1481,7 +1471,6 @@ void StatisticCalculator::calculateNetworkRateStatistics(
 void StatisticCalculator::calculateBehaviorRateStatistics(
 	BehaviorLongitudinalData * pBehaviorData)
 {
-	SIENA_PROFILE_SCOPE("StatCalc::calculateBehaviorRateStatistics");
 	Cache cache;
 	// create a copy of the current state and zero any values missing
 	//at either end of period

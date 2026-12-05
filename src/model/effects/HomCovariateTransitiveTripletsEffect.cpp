@@ -14,6 +14,7 @@
 #include "utils/Utils.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "network/CommonNeighborIterator.h"
 #include "network/OneModeNetwork.h"
 #include "network/TieIterator.h"
@@ -157,39 +158,16 @@ void HomCovariateTransitiveTripletsEffect::calculateContributions(
 	this->linStars.assign(pNetwork->n(), 0);
 	this->ltwoPaths.assign(pNetwork->n(), 0);
 	double egoValue = this->value(this->ego());
-	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
-		iter.valid();
-		iter.next())
-	{
-		int h = iter.actor();
-		if (!(fabs(this->value(h) - egoValue) < EPSILON))
-		{
-			continue;
-		}
-		// in 2-stars (homXTransRecTrip also needs ego -> h >= 1)
-		if (!this->lreciprocal || iter.value() >= 1)
-		{
-			for (IncidentTieIterator iterH = pNetwork->inTies(h);
-				iterH.valid();
-				iterH.next())
-			{
-				if (iterH.value() >= 1)
-				{
-					this->linStars[iterH.actor()]++;
-				}
-			}
-		}
-		// 2-paths
-		for (IncidentTieIterator iterH = pNetwork->outTies(h);
-			iterH.valid();
-			iterH.next())
-		{
-			if (iterH.value() >= 1)
-			{
-				this->ltwoPaths[iterH.actor()]++;
-			}
-		}
-	}
+	// in 2-stars ego -> h <- alter (homXTransRecTrip also needs ego -> h >= 1)
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, false,
+		[&](int h, int egoTieValue) {
+			return fabs(this->value(h) - egoValue) < EPSILON &&
+				(!this->lreciprocal || egoTieValue >= 1);
+		}, UnitWeight(), this->linStars);
+	// 2-paths ego -> h -> alter
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, true,
+		[&](int h, int) { return fabs(this->value(h) - egoValue) < EPSILON; },
+		UnitWeight(), this->ltwoPaths);
 	for (int k = 0; k < count; k++)
 	{
 		int alter = alters[k];

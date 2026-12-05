@@ -8,7 +8,6 @@
  * Description: This file contains the implementation of the class Cache.
  *****************************************************************************/
 
-#include "utils/Profiler.h"
 #include "Cache.h"
 #include "utils/Utils.h"
 #include "network/Network.h"
@@ -100,7 +99,6 @@ TwoNetworkCache * Cache::pTwoNetworkCache(const Network * pFirstNetwork,
 
 void Cache::initialize(int ego)
 {
-	SIENA_PROFILE_SCOPE("Cache::initialize");
 	this->lego = ego;
 
 	for (map<const Network *, NetworkCache *>::iterator iter =

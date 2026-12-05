@@ -14,6 +14,7 @@
 #include "NetworkAlterFunction.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "utils/Utils.h"
 
 using namespace std;
@@ -116,28 +117,12 @@ void DifferentCovariateOutStarFunction::values(const int * alters, int count, do
 	int size = pNetwork->n() > pNetwork->m() ? pNetwork->n() : pNetwork->m();
 	this->lcount.assign(size, 0);
 	double egoValue = this->CovariateNetworkAlterFunction::covvalue(this->ego());
-	for (IncidentTieIterator iter = pNetwork->inTies(this->ego());
-		iter.valid();
-		iter.next())
-	{
-		int h = iter.actor();
-		if (!(this->lexcludeMissing && this->missing(h)))
-		{
-			if (fabs(this->CovariateNetworkAlterFunction::covvalue(h) - egoValue)
-				> EPSILON)
-			{
-				for (IncidentTieIterator iterH = pNetwork->inTies(h);
-					iterH.valid();
-					iterH.next())
-				{
-					if (iterH.value() >= 1)
-					{
-						this->lcount[iterH.actor()]++;
-					}
-				}
-			}
-		}
-	}
+	addTwoStepPaths(pNetwork->inTies(this->ego()), pNetwork, false,
+		[&](int h, int) {
+			return !(this->lexcludeMissing && this->missing(h)) &&
+				fabs(this->CovariateNetworkAlterFunction::covvalue(h) - egoValue)
+					> EPSILON;
+		}, UnitWeight(), this->lcount);
 	for (int k = 0; k < count; k++)
 	{
 		int alter = alters[k];
