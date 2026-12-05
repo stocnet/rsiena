@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 23)
+## Current state (after Step 25)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -33,6 +33,17 @@ It is faster: s50 by ×2.2 (network), ×2.7 (network + behaviour) and ×2.6 (ML)
 **New argument value.** `returnDeps` also takes a whole number k: only k
 evenly spaced phase 3 simulations are kept, with estimates identical to
 `returnDeps = TRUE` (Step 23). `TRUE` and `FALSE` work as before.
+
+**Bayesian estimation (multiSiena 1.2.40) is part of the package** (Steps
+24, 25): `multi_siena` and its helpers, without a second package. The
+integration alone is identical to multiSiena 1.2.40. On this branch it
+computes the same Markov chain as multiSiena, but the random-number paths
+differ, because last-bit differences (Step 6) flip eigenvectors in
+`mvrnorm` (25.5). It is ×1.45 faster serially. Each MCMC step makes one `.Call` for the
+chain steps of all groups and periods and reuses log likelihoods: 3
+instead of 4 per step. `nbrNodes >= 2` runs the groups and periods in
+threads; before, it stopped with an error. `prevBayes` works; before, it
+stopped with an error.
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -75,7 +86,10 @@ in chunks (Step 2), and phase 2 uses the Step 10 scaling.
 **Verification references:** `dev/verify/baseline_v2.rds` (original package)
 and `dev/verify/dev_step14_v2.rds`. Every step since 14 is IDENTICAL to the
 latter. The libraries are `dev/verify/lib_baseline` (original) and
-`dev/verify/lib_dev` (current).
+`dev/verify/lib_dev` (current). For multi_siena: `dev/verify/
+multi_base_1.2.40.rds` (multiSiena 1.2.40, library
+`dev/verify/lib_multi_baseline`) and `dev/verify/multi_dev_plain.rds` (this
+branch with the unchanged integration).
 
 ## How results are verified
 
@@ -134,6 +148,8 @@ baseline library: identical.
 | 21 (no `Rprintf` off R's thread; one per-period core for the serial and threaded entry points; dev/verify cleaned) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R`, ML `nbrNodes = 4`, s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 20; PSOCK via `cl` and `tests/newparallel.R` OK (see 21.4) |
 | 22 (two-step path helper for 12 batched functions; `WorkerPool::runTasks`; one node scaling factor; profiler removed) | run_examples, `ml_check.R`, `effects_identity.R` (all 25 affected effects), `missing_check.R`, ML `nbrNodes = 4`, s50 `nbrNodes = 4` IDENTICAL to Step 21 (see 22.5) |
 | 23 (`returnDeps = k`: keep k evenly spaced phase 3 simulations) | `TRUE`/`FALSE` paths: run_examples, `ml_check.R`, `missing_check.R` IDENTICAL; `returndeps_check.R`: estimates with k IDENTICAL to `TRUE`, kept sims IDENTICAL to the corresponding ones of `TRUE`, in all five ways of running (see 23.3) |
+| 24 (multiSiena 1.2.40 integrated unchanged) | on the original RSiena: every entry of `multi_baseline.R` IDENTICAL to multiSiena 1.2.40 (see 24.4) |
+| 25 (multi_siena: chain steps and log likelihoods in one `.Call`, cached log likelihoods, threads for `nbrNodes`, `prevBayes` crash fixed) | serial: IDENTICAL to the unchanged integration (Step 24); threads: independent of `nbrNodes` and reproducible; against multiSiena the same chain (paths identical to 1e-14 with rounded proposal covariances; see 25.5); run_examples (10 runs) IDENTICAL to Step 14 |
 
 ---
 
@@ -250,6 +266,42 @@ effect as defined in the manual. Line numbers are those of the current
    mean (or group value) changes with z_i itself (an error of order 1/n).
    `constant`: the contribution is −1 for every change, but the statistic
    is −|z_i − z_i(start of period)| (a proxy).
+
+### C. multi_siena (from multiSiena 1.2.40; Steps 24, 25)
+
+These were found while integrating and checking multiSiena. They are in
+multiSiena 1.2.40 itself. Line numbers are those of `R/multi_siena.r`
+on the `robert` branch.
+
+9. **`nbrNodes >= 2` stopped with an error** in `getProbabilitiesFromC`.
+   That function uses `parRapply` on the PSOCK cluster made in
+   `initializeBayes`. *Superseded:* `nbrNodes` now means threads (Step
+   25.3), and no cluster is made.
+10. **`prevBayes` stopped with "object 'endPhase1' not found".** `endPhase1`
+    and `endPhase2` were only computed in the warming branch, which
+    `prevBayes` skips. *Fixed* (Step 25.3, lines 1206-1211). Only a crash
+    was fixed: the values are those the warming branch computes.
+11. **`storeAll = TRUE` stops with "subscript out of bounds"** (lines
+    36-52, 78-86). `zm$accepts` is nGroup × nrunMH, while `z$acceptances`
+    is numberRows × nGroup, so they are transposed. Also, `numberRows <-
+    nmain * nrunMHBatches` leaves out the warming rows, which `z$sub` counts.
+    *Not changed:* the storage layout has to be decided first.
+12. **Stale `thetaMat` in the MH steps of the chains** (line 275).
+    `zsmall <<- makeZsmall(z)` is made once per `MCMCcycle`, before the
+    `nrunMH` loop. The chains are then always run with the `thetaMat` of
+    the start of the cycle, although `sampleVaryingParameters` updates
+    `z$thetaMat` within the loop. The MH steps for the networks use
+    parameters up to `nrunMH - 1` updates old. The log likelihoods use the
+    current `z$thetaMat`. This may be intended (it saves copying), but it is
+    not the textbook Gibbs scheme. *Not changed:* it changes results.
+13. **`nwarm <<- 5` and `nmain <<- 5 + nwarm`** in `initializeBayes` (lines
+    2318-2319) assign into the user's global environment, not into
+    `multi_siena`'s variables. The minimum values are therefore never
+    applied. *Not changed:* applying them changes results for small
+    `nwarm` / `nmain`.
+14. **Minor:** `browser()` calls on error branches (lines 190, 223, 550)
+    would stop a batch run in the debugger. `acceptsEta <<-` wrote into the
+    global environment; it was fixed in Step 25.3 with no change of results.
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
 XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
@@ -2489,3 +2541,241 @@ serial and ML with `nbrNodes = 4`. In all five:
 Regression: run_examples (10 runs), `ml_check.R` and `missing_check.R` are
 IDENTICAL to the references, since the `TRUE` and `FALSE` paths are
 unchanged.
+
+---
+
+## Step 24 — multiSiena 1.2.40 (Bayesian estimation) integrated, unchanged
+
+### 24.1 What
+multiSiena 1.2.40 (2026-10-03; `multiSiena_1.2.40.tar.gz`) is a separate
+package that depends on RSiena (>= 1.6.6). It adds Bayesian random-effects
+estimation for multi-group data: `multi_siena`, `multi_glue`,
+`set_algorithm_mcmc`, `extract_sienaBayesFit`, `extract_posteriorMeans`,
+`plotPostMeansMDS`, `multi_siena_table`, `test_parameter` for the results,
+and `print` / `summary` / `simulate` methods for `sienaBayesFit`. It is
+now part of RSiena itself; `library(RSiena)` is enough.
+
+### 24.2 Baseline first (`dev/verify/multi_baseline.R`, `multi_compare.R`, new)
+Before any change, multiSiena 1.2.40 was installed into
+`dev/verify/lib_multi_baseline`, against the original RSiena
+(`lib_baseline`), and run on six cases. The results were saved to
+`dev/verify/multi_base_1.2.40.rds`, and two runs were identical:
+- A: the model of multiSiena's `tests/estimateSiena.R` (10 groups, 3 random
+  effects, seed 123). Also captured: `print`, `summary`, `shortBayesResults`,
+  `plotPostMeansMDS`, `test_parameter(c(2, 3))` with its print,
+  `extract_posteriorMeans` and `simulate(nsim = 10)`.
+- B: the model of `?multi_siena` (8 groups, a fixed `egoX` effect as eta,
+  seed 531, nmain = 30), with `summary` and `multi_siena_table`.
+- C: B with `nbrNodes = 2`. In multiSiena this **fails**
+  (`getProbabilitiesFromC` with a cluster; Potential bugs 9).
+- D: `prevBayes = A`, which also **fails** (`endPhase1` not found;
+  Potential bugs 10).
+- E: A with `storeScores = TRUE`, plus `multi_glue(A, E)`.
+- E2: `storeAll = TRUE`, which **fails** (Potential bugs 11).
+
+`multi_compare.R` compares two such files entry by entry (numbers
+`identical`, printed output line by line, ignoring lines with dates,
+versions and times).
+
+### 24.3 How
+- R: `R/multi_siena.r`, `R/bayesTest.r`, `R/multiprint.r`,
+  `R/multiGOF.r` and `R/set_mcmc.r` were copied from multiSiena. In
+  `multiprint.r` the copy of `shortBayesResults` was removed; it is already
+  in RSiena's `sienatable.r`, with the same code. A call
+  `multiSiena::shortBayesResults` became `shortBayesResults`.
+- The other R files of multiSiena (`globals.r`, `initializeFRAN.r`,
+  `maxlikec.r`, `maxlikecalc.r`, `sienatable.r`, `zzz.R`,
+  `RSienaRDocumentation.r`, `multiExtra.r`) are older or partial copies of
+  RSiena files, so RSiena's own versions are used. RSiena's `makeZsmall` is a
+  superset of multiSiena's. multiSiena's `splitDepvars` block in
+  `initializeFRAN` was not ported; it is dead code in RSiena.
+- multiSiena's `src/` is its own copy of the RSiena C++ code. It has an
+  older SDE `basicScaleParameter`, and an `InAltersCovariateAverageEffect`
+  that no effect uses. It is not needed: `multi_siena` uses only RSiena's
+  entry points.
+- `NAMESPACE`, lines 30-32: exports `multi_siena`, `multi_glue`,
+  `set_algorithm_mcmc`, `extract_sienaBayesFit`, `extract_posteriorMeans`,
+  `plotPostMeansMDS`, `multi_siena_table` and `shortBayesResults`.
+  - Line 41: `MASS` now also imports `cov.rob`, `cov.trob`, `cov.mcd` and
+    `isoMDS`. The missing `isoMDS` was found with a `codetools` check of the
+    globals.
+  - `stats` gains `simulate` (line 55).
+  - Lines 135-141: S3 methods `print`, `summary`, `simulate` and
+    `test_parameter` for `sienaBayesFit`, `print.summary.sienaBayesFit`,
+    and `print` and `plot` for `multipleBayesTest`.
+- `man/`: `bayesTest.Rd` (its `\alias{test_parameter}` removed: RSiena
+  documents the generic), `extract_sienaBayes.Rd`, `multi_siena.Rd`,
+  `print.bayesTest.Rd`, `print.sienaBayesFit.Rd`, `smallNetworks.Rd`, and
+  `simulate.Rd` renamed to `simulate.sienaBayesFit.Rd`
+  (`\name{simulate.sienaBayesFit}`). `multiSiena-package.Rd` was not
+  copied.
+- `data/smallNetworks.rda` (xz) is the example data.
+- `tests/multiSiena.R` is multiSiena's `tests/estimateSiena.R` with
+  `library(RSiena)`, and `tests/multiSiena.Rout.save` was made with the
+  current build (Step 25).
+
+### 24.4 Verification
+The same R files were added to the **original** RSiena (`2c36ea4`,
+source in `dev/multisiena/rsiena_ref`, library `dev/verify/lib_multi_ref`).
+`multi_compare.R` against multiSiena 1.2.40 gives **IDENTICAL** for every
+entry: A with all its prints, B, its summary and table, E and the glued
+result. C, D and E2 fail with the same errors. The integration therefore
+changes nothing.
+
+On the current `robert` build, the results cannot be bit-identical to
+multiSiena. Step 6's fast `exp` changes the last bits of the
+probabilities, and the Bayesian MCMC amplifies any difference: the initial
+theta already differs by 2e-16. The current build with the unchanged
+integration was saved as `dev/verify/multi_dev_plain.rds`. It is the
+reference for Step 25, and Step 25.5 compares it with multiSiena
+statistically.
+
+## Step 25 — multi_siena: faster MCMC steps, cached log likelihoods, threads for nbrNodes
+
+### 25.1 Where the time went
+Profile of model B: about half in `.Call`, the rest in R. Every MCMC step
+(one per `nrunMH` in `MCMCcycle`) did the following:
+- the MH steps of the chains through `z$FRAN` (`maxlikec`), which also
+  computed scores, and in the last run derivatives. The Bayesian code uses
+  only the acceptance counts;
+- `getProbabilitiesFromC` four times: for the old and the new parameters,
+  in `sampleVaryingParameters` and in `sampleConstantParameters`. Each
+  call loops over groups × periods in R, with one `.Call` per period;
+- with `nbrNodes >= 2`, a PSOCK cluster, which does not work (Potential
+  bugs 9).
+
+### 25.2 C++: two entry points for all groups and periods (`src/siena07models.cpp`)
+- Lines 386-460 (anonymous namespace): `BayesRow`, one simulation per
+  row of `callGrid` (group, period), and `buildBayesRows`. For each row,
+  `buildBayesRows` sets the parameters of the row's group from `THETAMAT`
+  (`updateParameters`), builds an `MLSimulation` for it, and calls a set-up
+  function. The effects copy their parameters when they are built
+  (`Effect.cpp:27`), so rows of different groups can be built one after
+  the other and then run independently. Afterwards each group's own basic
+  rates are set again from its first non-`NA` value. `DependentVariable::
+  initialize(period)` reads the rates per group, and `updateParameters`
+  sets only those of one group.
+- `bayesChainSteps` (lines 1611-1726): for every row, the set-up takes the
+  chain from the store (`setUpMLSimulation`), with no scores and no
+  derivatives. It does `nrunMH[row]` MH steps (`runMLSteps`), finishes the
+  chain (`finishMLChain`), and puts it back in the store, as `mlPeriod`
+  does. It returns the accept / reject / abort counts per row, in the form
+  `maxlikec` gave them.
+  - Serially (one thread) the random numbers come from R's generator in
+    the same order as before.
+  - With threads, each row gets its own stream (`ThreadRandomStream`),
+    seeded in row order from R's generator (`drawTaskSeed`), and the rows
+    run through `WorkerPool::runTasks`. The result therefore does not
+    depend on the number of threads or their scheduling. The chains are
+    stored in row order afterwards.
+- `bayesLoglik` (lines 1728-1789): the log likelihood of the stored chain
+  for every row (`simpleRates`, a copy of the last stored chain,
+  `calculateLikelihood`). This is `getProbabilitiesFromC(z)[[1]]` in one
+  call. It uses no random numbers, so it is the same in any number of
+  threads.
+- `src/siena07models.h:53-61` (prototypes) and `src/init.cpp:68-69`
+  (registration).
+
+### 25.3 R (`R/multi_siena.r`, `R/phase1.r`)
+- `MCMCcycle` (lines 286-291): `ans <- bayesChainSteps(zsmall)` replaces
+  the `z$FRAN` call and the switching of `z$Deriv`. The serial random
+  numbers are the same, so the results are IDENTICAL.
+- Log likelihoods are kept (lines 499-505, 537, 572-574, 603, 606-645, 803).
+  `currentLoglik()` returns the stored log likelihoods of the current
+  `z$thetaMat` if there are any (`logpCache`, checked with `identical`),
+  and calls `bayesLoglik` otherwise. After a proposal, `keepLoglik` stores,
+  per group, the value that belongs to the parameters that are now
+  current (accepted or rejected). The MH steps of the chains clear the
+  store (line 291). Result: 3 log likelihood calls per MCMC step instead of
+  4 (the old ones of `sampleConstantParameters` are those just computed
+  for `sampleVaryingParameters`). Because the same function computes the
+  same numbers, the results are IDENTICAL.
+- Lines 2506-2541: `bayesThreads`, `bayesChainSteps` and `bayesLoglik`
+  (the R wrappers; `bayesLoglik` sums per group as
+  `getProbabilitiesFromC` did).
+- **Threads for `nbrNodes >= 2`** (lines 1099-1103 for `prevBayes`, and
+  2368-2372 in `initializeBayes`). `z$bayesThreads <- nbrNodes`, no PSOCK
+  cluster, `z$int2 <- 1`; the `stopCluster` block at the end was removed.
+  `R/phase1.r:711`: `makeZsmall` passes `bayesThreads` on.
+  - The startup `siena()` call (initial global estimate) already uses
+    `nbrNodes` as threads (Step 20).
+  - `man/multi_siena.Rd`: `nbrNodes` documents the threads. Results are
+    reproducible for a seed, are the same for every `nbrNodes >= 2`, and
+    differ from `nbrNodes = 1` (other random numbers). `clusterType` is
+    "not used any more".
+- **Crash fixed** (Potential bugs 10): `endPhase1` and `endPhase2` (lines
+  1206-1211) are now computed for both the warming branch and the
+  `prevBayes` branch. Before, `prevBayes` stopped with "object 'endPhase1'
+  not found". This changes no result of a run that worked before.
+- `acceptsEta` (line 264) is local. It was assigned with `<<-`, which wrote
+  a copy into the user's global environment; only the local copy was used.
+
+### 25.4 Verification
+- **Against the unchanged integration** (`multi_dev_plain.rds`): A with
+  all its prints, B, E and the glued result are **IDENTICAL** after each
+  of the three stages (chain steps, cache, threads). C (`nbrNodes = 2`) and
+  D (`prevBayes`) now give results instead of errors. E2 fails as before.
+  Elapsed times (serial): A 2.5 → 2.3 s, B 9.3 → 8.5 s.
+- **Threads** (`dev/verify/multi_threads_check.R`, new; model B started
+  from a `siena()` `prevAns` with n3 = 500, so the startup estimation is
+  skipped):
+  1. `bayesLoglik` forced to 4 threads, everything else serial: IDENTICAL
+     to serial.
+  2. `nbrNodes = 2`, `3` and `2` again: IDENTICAL to each other, and
+     different from serial (other random numbers).
+  3. 468 MCMC steps: 1404 log likelihood calls (3.00 per step) instead of
+     1872.
+
+  This check found that `makeZsmall` dropped `bayesThreads`, so the MH
+  steps had run serially. That is fixed (`phase1.r:711`). With these tiny
+  groups (5 actors), `nbrNodes = 2` takes 2.6 s against 3.2 s serially.
+- **Against multiSiena 1.2.40** (25.5): the same Markov chain. With
+  rounded proposal covariances the paths are identical to 1e-14.
+- Regression: run_examples (10 runs) IDENTICAL to `dev_step14_v2.rds`;
+  `tests/newparallel.R` as its `.Rout.save` apart from the timing.
+- `tests/multiSiena.Rout.save` was made with the current build.
+
+### 25.5 Statistical comparison (`dev/verify/multi_stat_check.R`, new)
+Model B with longer chains (nwarm = 20, nmain = 300, nrunMHBatches = 10),
+12 seeds, for multiSiena 1.2.40 (`lib_multi_baseline`), dev serially and dev
+with `nbrNodes = 4`. Compared: the mean over seeds of the posterior means
+of mu, eta and the diagonal of Sigma (`multi_stat_compare.R`, new; the
+standard error comes from the spread between seeds).
+
+The first comparison looked bad. dev (serial) against multiSiena gave
+|z| up to 4.2, for mu(density) −1.97 against −1.81 and mu(recip) 2.35
+against 2.07, about 0.4 posterior sd. `nbrNodes = 4` gave |z| up to 3.6 for
+the same parameters. So the cause was tracked down:
+- **ML with `prML = 2`** (the moves multi_siena uses; `ml_check.R` uses
+  `prML = 1`): `dev/verify/ml_prml2_check.R` (s50) and
+  `ml_groups_check.R` (the 8 groups of model B), both new. Original and
+  dev agree to 6e-17 and 4e-16 in theta after a whole estimation.
+- **The initial global estimate** (`multi_startup_check.R`, new): the
+  same for all 12 seeds to 4e-15.
+- **The path from a fixed start** (`multi_fixedstart.R`, `multi_trace.R`,
+  new): the random-number state is identical at the first proposal, but
+  the proposals of 2 of 8 groups differ. `mvrnorm` draws through an
+  eigendecomposition of the covariance matrix. `proposalCov` differs by
+  1.2e-14 between the versions, and that is enough to flip the sign of an
+  eigenvector, so the same random numbers give another draw. The
+  distribution of the draw is the same; only the path diverges.
+- **With every `mvrnorm` covariance rounded to 1e-10** (`ROUNDSIGMA=1`,
+  in both versions) the two versions follow the same path. All 666 log
+  likelihood calls of dev match those of multiSiena: same theta, log
+  likelihoods within 1.4e-14. Over the 12 long seeds, the posterior means
+  and sds of multiSiena and dev agree to the 3 decimals printed.
+- **Calibration:** multiSiena against multiSiena with rounded covariances
+  is the same code with other draws. It shows the same pattern as
+  multiSiena against dev: z = −2.3 (mu density), 2.6 (mu recip), 2.4
+  (Sigma). The posteriors of these tiny groups (5 actors) have heavy tails:
+  the posterior sd of the rate variance is about 10. Twelve seeds are
+  therefore not enough for a z test, and the unrounded multiSiena runs
+  happen to lie at one side.
+
+Conclusion: the current code computes the same Markov chain as multiSiena
+1.2.40; the differences are those between random-number paths.
+
+Elapsed time, 300 main iterations (3–4 runs in parallel on the machine):
+multiSiena 27.6 s, dev 19.1 s serially (×1.45). With `nbrNodes = 4` it is
+also 19 s: with 8 groups of 5 actors a period takes microseconds, so the
+threads gain nothing here. They pay off for larger groups.

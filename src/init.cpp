@@ -65,6 +65,8 @@ extern "C"
 #define CALLDEF(name, n)  {#name, (DL_FUNC) &SafeCall<&name>::call, n}
 
 static const R_CallMethodDef CallEntries[] = {
+   CALLDEF(bayesChainSteps, 7),
+   CALLDEF(bayesLoglik, 6),
    CALLDEF(Behavior, 2),
    CALLDEF(Continuous, 2),
    CALLDEF(Bipartite, 2),

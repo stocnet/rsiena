@@ -382,6 +382,83 @@ private:
 };
 }
 
+// Bayesian estimation (multi_siena): see bayesChainSteps, bayesLoglik.
+namespace
+{
+// One row of CALLGRID with its ML simulation.
+struct BayesRow
+{
+	int group;
+	int period;
+	int groupPeriod;
+	std::unique_ptr<MLSimulation> pSim;
+};
+
+// Builds the ML simulations of the rows of CALLGRID (group, period; 1-based),
+// each just after the parameters of its group (row of THETAMAT, groups by
+// parameters, NA for the rates of the other groups) are set: the effects take
+// their parameters when they are created, so later updates do not change
+// them. Afterwards every group's own basic rates are set (the first non-NA
+// value of every column), because the rates are read from the model when a
+// simulation starts its period. So the rows can run in any order, or at the
+// same time, each with its own group's parameters. setUp(pSim, row) gives a
+// simulation its settings and starting chain.
+template <class SetUp>
+void buildBayesRows(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
+	SEXP THETAMAT, SEXP CALLGRID, vector<BayesRow> * pRows, SetUp setUp)
+{
+	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int nGroups = Rf_nrows(THETAMAT);
+	int nPar = Rf_ncols(THETAMAT);
+	const double * thetaMat = REAL(THETAMAT);
+	int nRows = Rf_nrows(CALLGRID);
+	const int * callGrid = INTEGER(CALLGRID);
+	if (nPar != parameterCount(EFFECTSLIST))
+	{
+		throw std::invalid_argument("thetaMat does not match the effects");
+	}
+	SEXP theta = PROTECT(Rf_allocVector(REALSXP, nPar));
+	pRows->resize(nRows);
+	for (int r = 0; r < nRows; r++)
+	{
+		BayesRow & row = (*pRows)[r];
+		row.group = callGrid[r] - 1;
+		row.period = callGrid[nRows + r] - 1;
+		if (row.group < 0 || row.group >= nGroups ||
+			row.group >= (int) pGroupData->size())
+		{
+			UNPROTECT(1);
+			throw std::invalid_argument("callGrid: invalid group");
+		}
+		row.groupPeriod = periodFromStart(*pGroupData, row.group, row.period);
+		for (int j = 0; j < nPar; j++)
+		{
+			REAL(theta)[j] = thetaMat[row.group + (size_t) nGroups * j];
+		}
+		updateParameters(EFFECTSLIST, theta, pGroupData, pModel);
+		row.pSim.reset(new MLSimulation((*pGroupData)[row.group], pModel));
+		setUp(row.pSim.get(), row);
+	}
+	for (int j = 0; j < nPar; j++)
+	{
+		double value = NA_REAL;
+		for (int g = 0; g < nGroups; g++)
+		{
+			double x = thetaMat[g + (size_t) nGroups * j];
+			if (!ISNAN(x))
+			{
+				value = x;
+				break;
+			}
+		}
+		REAL(theta)[j] = value;
+	}
+	updateParameters(EFFECTSLIST, theta, pGroupData, pModel);
+	UNPROTECT(1);
+}
+}
+
 extern "C"
 {
 
@@ -1508,6 +1585,202 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	SET_VECTOR_ELT(ans, 4, abts);
 	SET_VECTOR_ELT(ans, 5, simss);
 	UNPROTECT(7);
+	return ans;
+}
+
+// ----------------------------------------------------------------------------
+// Bayesian estimation (multi_siena): all rows (group, period) in one call
+// ----------------------------------------------------------------------------
+
+/**
+ * MH steps for the Bayesian estimation (multi_siena): NRUNMH[row] steps on
+ * the last stored chain of every row (group, period) of CALLGRID, with the
+ * parameters THETAMAT[group, ]. This is what mlPeriod does with onlyLoglik
+ * for each row in turn (no scores, derivatives or likelihood, which
+ * multi_siena does not use); the chain that results replaces the stored one.
+ *
+ * With THREADS <= 1 the rows run in order with R's random numbers, giving
+ * the same chains as calling mlPeriod row by row. With THREADS > 1 the rows
+ * run in threads, each with its own random stream seeded from R's generator
+ * in row order, so the results depend on the seed but not on the number of
+ * threads.
+ *
+ * Returns list(accepts, rejects, aborts), each a list with one element per
+ * row, as from mlPeriod.
+ */
+SEXP bayesChainSteps(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
+	SEXP THETAMAT, SEXP CALLGRID, SEXP NRUNMH, SEXP THREADS)
+{
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int nRows = Rf_nrows(CALLGRID);
+	int nThreads = Rf_asInteger(THREADS);
+	if (nThreads == NA_INTEGER || nThreads < 1)
+	{
+		nThreads = 1;
+	}
+	if (Rf_length(NRUNMH) < nRows)
+	{
+		throw std::invalid_argument("bayesChainSteps: nrunMH too short");
+	}
+	const int * nrunMH = INTEGER(NRUNMH);
+
+	vector<BayesRow> rows;
+	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, &rows,
+		[&](MLSimulation * pSim, const BayesRow & row)
+		{
+			setUpMLSimulation(pSim, pModel, row.groupPeriod,
+				pModel->currentPermutationLength(row.period),
+				pModel->rChainStore(row.groupPeriod).back());
+		});
+	// the flags mlPeriod leaves on the model with onlyLoglik
+	pModel->needScores(false);
+	pModel->needDerivatives(false);
+
+	if (nThreads <= 1)
+	{
+		GetRNGstate();
+		for (int r = 0; r < nRows; r++)
+		{
+			BayesRow & row = rows[r];
+			MLSimulation * pSim = row.pSim.get();
+			// the permutation length is per period, shared by the groups:
+			// each row continues from the one before it, as in mlPeriod
+			pSim->currentPermutationLength(
+				pModel->currentPermutationLength(row.period));
+			pModel->numberMLSteps(nrunMH[r]);
+			runMLSteps(pSim, row.period, nrunMH[r], false, false);
+			finishMLChain(pSim);
+			pModel->deleteLastChainStore(row.groupPeriod);
+			pModel->chainStore(*pSim->pChain(), row.groupPeriod);
+			pModel->currentPermutationLength(row.period,
+				pSim->currentPermutationLength());
+		}
+		PutRNGstate();
+	}
+	else
+	{
+		vector<std::uint64_t> seeds(nRows);
+		GetRNGstate();
+		for (int r = 0; r < nRows; r++)
+		{
+			seeds[r] = drawTaskSeed();
+		}
+		PutRNGstate();
+		if (nRows > 0)
+		{
+			pModel->numberMLSteps(nrunMH[nRows - 1]);
+		}
+		WorkerPool workers;
+		workers.runTasks(nThreads, nRows, [&]()
+		{
+			return [&, stream = std::unique_ptr<ThreadRandomStream>(
+				new ThreadRandomStream(0))](size_t r) mutable
+			{
+				stream->reseed(seeds[r]);
+				MLSimulation * pSim = rows[r].pSim.get();
+				runMLSteps(pSim, rows[r].period, nrunMH[r], false, false);
+				finishMLChain(pSim);
+			};
+		});
+		// the store is changed only when all rows succeeded
+		workers.rethrowFirst();
+		for (int r = 0; r < nRows; r++)
+		{
+			BayesRow & row = rows[r];
+			pModel->deleteLastChainStore(row.groupPeriod);
+			pModel->chainStore(*row.pSim->pChain(), row.groupPeriod);
+			pModel->currentPermutationLength(row.period,
+				row.pSim->currentPermutationLength());
+		}
+	}
+
+	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 3));
+	SEXP accs = Rf_allocVector(VECSXP, nRows);
+	SET_VECTOR_ELT(ans, 0, accs);
+	SEXP rejs = Rf_allocVector(VECSXP, nRows);
+	SET_VECTOR_ELT(ans, 1, rejs);
+	SEXP abts = Rf_allocVector(VECSXP, nRows);
+	SET_VECTOR_ELT(ans, 2, abts);
+	for (int r = 0; r < nRows; r++)
+	{
+		MLSimulation * pSim = rows[r].pSim.get();
+		int nv = pSim->rVariables().size();
+		SEXP a = Rf_allocMatrix(INTSXP, nv, NBRTYPES);
+		SET_VECTOR_ELT(accs, r, a);
+		SEXP j = Rf_allocMatrix(INTSXP, nv, NBRTYPES);
+		SET_VECTOR_ELT(rejs, r, j);
+		SEXP o = Rf_allocVector(INTSXP, NBRTYPES);
+		SET_VECTOR_ELT(abts, r, o);
+		copyMLCounts(pSim, INTEGER(a), INTEGER(j), INTEGER(o));
+	}
+	UNPROTECT(1);
+	return ans;
+}
+
+/**
+ * Log likelihoods for the Bayesian estimation (multi_siena): for every row
+ * (group, period) of CALLGRID the log likelihood of its last stored chain
+ * with the parameters THETAMAT[group, ], as getChainProbabilities (index 1,
+ * no scores) gives it. No random numbers are used, so the result does not
+ * depend on THREADS (the rows run in THREADS threads if > 1).
+ * Returns a vector with one value per row.
+ */
+SEXP bayesLoglik(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
+	SEXP THETAMAT, SEXP CALLGRID, SEXP THREADS)
+{
+	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
+	int nRows = Rf_nrows(CALLGRID);
+	int nThreads = Rf_asInteger(THREADS);
+	if (nThreads == NA_INTEGER || nThreads < 1)
+	{
+		nThreads = 1;
+	}
+	vector<BayesRow> rows;
+	buildBayesRows(DATAPTR, MODELPTR, EFFECTSLIST, THETAMAT, CALLGRID, &rows,
+		[&](MLSimulation * pSim, const BayesRow & row)
+		{
+			const vector<Chain *> & store = pModel->rChainStore(row.groupPeriod);
+			if (store.empty())
+			{
+				throw std::logic_error("bayesLoglik: no stored chain");
+			}
+			pSim->simpleRates(pModel->simpleRates());
+			pSim->pChain(store.back()->copyChain());
+		});
+	// as getChainProbabilities
+	pModel->needScores(false);
+	pModel->needDerivatives(false);
+	pModel->numberMLSteps(0);
+
+	SEXP ans = PROTECT(Rf_allocVector(REALSXP, nRows));
+	double * loglik = REAL(ans);
+	auto run = [&](size_t r)
+	{
+		rows[r].pSim->runEpoch(rows[r].period);
+		loglik[r] = rows[r].pSim->calculateLikelihood();
+	};
+	if (nThreads <= 1)
+	{
+		for (int r = 0; r < nRows; r++)
+		{
+			run(r);
+		}
+	}
+	else
+	{
+		WorkerPool workers;
+		workers.runTasks(nThreads, nRows, [&]()
+		{
+			// a stream, so that no thread touches R's generator
+			return [&, stream = std::unique_ptr<ThreadRandomStream>(
+				new ThreadRandomStream(0))](size_t r) mutable
+			{
+				run(r);
+			};
+		});
+		workers.rethrowFirst();
+	}
+	UNPROTECT(1);
 	return ans;
 }
 

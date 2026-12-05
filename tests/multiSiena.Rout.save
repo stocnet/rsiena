@@ -1,0 +1,886 @@
+
+R version 4.6.2 (2026-10-29 ucrt) -- "Diversified Portfolio"
+Copyright (C) 2026 The R Foundation for Statistical Computing
+Platform: x86_64-w64-mingw32/x64
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+> library(RSiena)
+> ##test1
+> mData <- list()
+> for (i in 1:10){
++ 	net <- as_dependent_rsiena(array(c(smallNetworks[[1]],smallNetworks[[4*i+1]]),
++ 							dim=c(5,5,2)), allowOnly=FALSE)
++ 	mData[[i]] <- make_data_rsiena(net)
++ }
+> (multiData <- make_group_rsiena(mData))
+Dependent variables: 
+net : oneMode 
+Total number of groups: 10 
+Total number of periods: 10 
+
+> # specify model
+> eff.p <- make_specification(multiData)
+> eff.p <- set_effect(eff.p, density, random=TRUE)
+  effectNumber effectName          shortName include fix   test  initialValue
+1 20           outdegree (density) density   TRUE    FALSE FALSE          0  
+  parm randomEffects
+1 0    TRUE         
+> eff.p <- set_effect(eff.p, recip, random=TRUE)
+  effectNumber effectName  shortName include fix   test  initialValue parm
+1 23           reciprocity recip     TRUE    FALSE FALSE          0   0   
+  randomEffects
+1 TRUE         
+> eff.p <- set_effect(eff.p, transTrip, random=TRUE)
+  effectNumber effectName          shortName include fix   test  initialValue
+1 29           transitive triplets transTrip TRUE    FALSE FALSE          0  
+  parm randomEffects
+1 0    TRUE         
+> print(eff.p, includeRandoms=TRUE, dropRates=TRUE)
+  effectName          include fix   test  initialValue parm randomEffects
+1 outdegree (density) TRUE    FALSE FALSE          0   0    TRUE         
+2 reciprocity         TRUE    FALSE FALSE          0   0    TRUE         
+3 transitive triplets TRUE    FALSE FALSE          0   0    TRUE         
+Length of priorSigEta for sienaBayes, if used, should be 0 .
+Dimensions of priorMu and priorSigma for sienaBayes should be 3 + 1 = 4 .
+> 
+> Mu <- c(1,-1,0.5,0.2)
+> Sig <- matrix(0,4,4)
+> diag(Sig) <- 0.09
+> alg_mcmc <- set_algorithm_mcmc(nprewarm = 2, nwarm = 5, nmain = 10,
++              nrunMHBatches = 5, nImproveMH = 2, initgainGroupwise = 0)
+> alg_alg <- set_algorithm_saom(seed=123, prML=2)
+> (bayes.model  <- multi_siena(data=multiData, effects=eff.p,
++              control_algo=alg_alg, control_mcmc=alg_mcmc, priorMu=Mu,
++              priorSigma=Sig, priorKappa=0.09, reductionFactor=0.1, saveFreq=0,
++              silentstart=TRUE))
+
+Estimate initial global parameters
+Initial global estimates
+Estimates, standard errors and convergence t-ratios
+
+                                         Estimate   Standard   Convergence 
+                                                      Error      t-ratio   
+   1. rate constant net rate (period 1)   4.5623  (   3.7502 )   -0.1687   
+   2. rate constant net rate (period 3)   5.4491  (   4.5549 )    0.0659   
+   3. rate constant net rate (period 5)   3.1799  (   2.8107 )   -0.0643   
+   4. rate constant net rate (period 7)   3.2820  (   2.6529 )   -0.1230   
+   5. rate constant net rate (period 9)   3.3533  (   3.2092 )   -0.0401   
+   6. rate constant net rate (period 11)  1.0532  (   0.6429 )    0.0669   
+   7. rate constant net rate (period 13)  1.5097  (   1.0700 )   -0.0435   
+   8. rate constant net rate (period 15)  5.3137  (   6.5805 )    0.0120   
+   9. rate constant net rate (period 17) 47.6168  ( 137.1927 )   -0.3851   
+  10. rate constant net rate (period 19)  2.4092  (   1.8749 )    0.0832   
+  11. eval outdegree (density)           -1.4652  (   0.4153 )    0.1316   
+  12. eval reciprocity                    1.4661  (   0.4241 )    0.0325   
+  13. eval transitive triplets            0.5846  (   0.5925 )    0.0252   
+
+Overall maximum convergence ratio:    0.9160 
+
+
+Total of 1126 iteration steps.
+
+
+
+maximum initial global estimate is  47.61678 
+
+maximum initial global estimate for non-fixed non-basic rate effects is  1.466095 
+Group 1 
+Estimate initial parameters group 1 
+
+Initial estimate obtained
+ 4.562 -1.380 1.313 0.571 
+Group 2 
+Estimate initial parameters group 2 
+
+Initial estimate obtained
+ 5.449 -1.380 1.313 0.571 
+Group 3 
+Estimate initial parameters group 3 
+
+Initial estimate obtained
+ 3.180 -1.380 1.313 0.571 
+Group 4 
+Estimate initial parameters group 4 
+
+Initial estimate obtained
+ 3.282 -1.380 1.313 0.571 
+Group 5 
+Estimate initial parameters group 5 
+
+Initial estimate obtained
+ 3.353 -1.380 1.313 0.571 
+Group 6 
+Estimate initial parameters group 6 
+
+Initial estimate obtained
+ 1.053 -1.380 1.313 0.571 
+Group 7 
+Estimate initial parameters group 7 
+
+Initial estimate obtained
+ 1.510 -1.380 1.313 0.571 
+Group 8 
+Estimate initial parameters group 8 
+
+Initial estimate obtained
+ 5.314 -1.380 1.313 0.571 
+Group 9 
+Estimate initial parameters group 9 
+
+Initial estimate obtained
+ 47.617 -1.380 1.313 0.571 
+Group 10 
+Estimate initial parameters group 10 
+
+Initial estimate obtained
+ 2.409 -1.380 1.313 0.571 
+nrunMHBatches should be even. 1 is added to it.
+Pre-warming step 1 ( 2 )
+Accepts  7 / 60 
+Pre-warming step 2 ( 2 )
+Accepts  6 / 60 
+[1] "end of pre-warming"
+improveMH
+Desired acceptances 0.5 .
+
+ 1 .            0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.5    0.5 
+ multipliers   0.2000 0.2000 0.2000 0.2000 0.2000 0.2000 0.2000 0.2000 0.2000 0.2000 1.0000 1.0000 
+ scaleFactors  0.2832 0.2832 0.2832 0.2832 0.2832 0.2832 0.2832 0.2832 0.2832 0.2832 1.0000 1.0000 
+
+ 2 .            0.1    1.1    0.3    0.0    0.3    0.3    1.0    0.1    1.2    1.1    0.5    0.5 
+ multipliers   0.5000 2.0000 0.8183 0.2000 0.5000 0.8486 2.0000 0.2000 2.0000 2.0000 1.0000 1.0000 
+ scaleFactors  0.1416 0.5664 0.2318 0.0566 0.1416 0.2403 0.5664 0.0566 0.5664 0.5664 1.0000 1.0000 
+
+ 3 .            0.4    0.0    0.0    0.7    0.5    0.0    0.0    0.5    1.0    0.0    0.5    0.5 
+ multipliers   0.8816 0.2000 0.5771 2.0000 0.9610 0.5749 0.2000 1.0394 2.0000 0.2000 1.0000 1.0000 
+ scaleFactors  0.1248 0.1133 0.1337 0.1133 0.1361 0.1382 0.1133 0.0589 1.1329 0.1133 1.0000 1.0000 
+
+ 4 .            0.2    0.8    0.0    0.5    1.0    0.2    1.0    0.5    0.0    0.1    0.5    0.5 
+ multipliers   0.7434 2.0000 0.6038 1.0194 1.4044 0.7456 2.0000 1.0057 0.2000 0.2000 1.0000 1.0000 
+ scaleFactors  0.0928 0.2266 0.0808 0.1155 0.1911 0.1030 0.2266 0.0592 0.2266 0.0227 1.0000 1.0000 
+
+ 5 .            1.0    0.3    0.2    0.7    0.5    1.1    0.0    0.8    0.0    1.4    0.5    0.5 
+ multipliers   1.3715 0.5000 0.7695 1.1327 1.0007 1.4635 0.2000 1.2150 0.2000 2.0000 1.0000 1.0000 
+ scaleFactors  0.1273 0.1133 0.0621 0.1308 0.1913 0.1508 0.0453 0.0719 0.0453 0.0453 1.0000 1.0000 
+
+ 6 .            1.2    0.6    1.0    0.3    0.5    1.1    1.0    0.8    1.1    1.1    0.5    0.5 
+ multipliers   1.5191 1.0996 1.3830 0.8803 1.0344 1.4620 2.0000 1.2410 2.0000 2.0000 1.0000 1.0000 
+ scaleFactors  0.1934 0.1246 0.0859 0.1152 0.1978 0.2204 0.0906 0.0893 0.0906 0.0906 1.0000 1.0000 
+
+ 7 .            0.1    1.0    0.6    0.2    0.8    0.4    1.0    0.6    0.7    0.5    0.5    0.5 
+ multipliers   0.6904 1.3552 1.0943 0.7664 1.1969 0.9104 2.0000 1.0385 2.0000 1.0246 1.0000 1.0000 
+ scaleFactors  0.1335 0.1688 0.0940 0.0883 0.2368 0.2007 0.1813 0.0927 0.1813 0.0929 1.0000 1.0000 
+
+ 8 .            0.9    0.3    1.0    0.8    0.4    0.8    1.3    0.4    0.1    0.3    0.5    0.5 
+ multipliers   1.2659 0.8744 1.3446 1.1755 0.9256 1.2222 2.0000 0.9461 0.5000 0.8867 1.0000 1.0000 
+ scaleFactors  0.1690 0.1476 0.1265 0.1037 0.2192 0.2453 0.3625 0.0877 0.0906 0.0823 1.0000 1.0000 
+
+ 9 .            0.1    1.0    1.0    1.2    0.2    0.6    0.8    0.4    0.0    0.2    0.5    0.5 
+ multipliers   0.7532 1.3486 1.3571 1.4832 0.7981 1.0872 2.0000 0.9131 0.2000 0.8017 1.0000 1.0000 
+ scaleFactors  0.1273 0.1991 0.1716 0.1539 0.1749 0.2667 0.7250 0.0801 0.0181 0.0660 1.0000 1.0000 
+
+ 10 .            0.2    0.0    0.1    0.7    0.4    0.6    0.0    1.0    1.8    0.3    0.5    0.5 
+ multipliers   0.8337 0.6757 0.7357 1.1352 0.9453 1.0820 0.2000 1.2965 2.0000 0.8872 1.0000 1.0000 
+ scaleFactors  0.1061 0.1345 0.1263 0.1747 0.1654 0.2885 0.1450 0.1038 0.0363 0.0586 1.0000 1.0000 
+
+ 11 .            0.8    2.0    0.9    0.6    0.4    1.0    1.0    0.5    0.6    0.6    0.5    0.5 
+ multipliers   1.2071 1.9511 1.2506 1.0822 0.9628 1.3221 2.0000 1.0032 1.0698 1.0896 1.0000 1.0000 
+ scaleFactors  0.1281 0.2625 0.1579 0.1890 0.1592 0.3815 0.2900 0.1042 0.0388 0.0638 1.0000 1.0000 
+
+ 12 .            0.0    0.6    0.5    0.3    0.3    0.0    0.0    0.4    0.9    0.4    0.5    0.5 
+ multipliers   0.7040 1.0907 0.9843 0.8891 0.8745 0.6941 0.2000 0.9305 1.2516 0.9589 1.0000 1.0000 
+ scaleFactors  0.0902 0.2863 0.1554 0.1681 0.1392 0.2648 0.0580 0.0969 0.0485 0.0612 1.0000 1.0000 
+
+ 13 .            1.3    0.0    0.3    0.2    0.5    1.0    0.1    0.6    0.8    0.3    0.5    0.5 
+ multipliers   1.5012 0.6972 0.8890 0.8400 1.0017 1.3069 0.2000 1.0606 1.1850 0.8981 1.0000 1.0000 
+ scaleFactors  0.1354 0.1996 0.1382 0.1412 0.1395 0.3461 0.0116 0.1028 0.0575 0.0550 1.0000 1.0000 
+
+ 14 .            0.1    0.0    0.2    0.1    0.4    0.0    1.6    0.9    0.5    0.5    0.5    0.5 
+ multipliers   0.7419 0.7075 0.7967 0.7798 0.9300 0.7069 2.0000 1.2560 0.9884 0.9865 1.0000 1.0000 
+ scaleFactors  0.1004 0.1412 0.1101 0.1101 0.1297 0.2446 0.0232 0.1291 0.0568 0.0542 1.0000 1.0000 
+
+ 15 .            0.1    0.1    0.1    0.3    0.2    0.5    1.3    0.8    1.2    0.9    0.5    0.5 
+ multipliers   0.7642 0.7921 0.7613 0.8630 0.8435 1.0086 2.0000 1.1632 1.3962 1.2335 1.0000 1.0000 
+ scaleFactors  0.0768 0.1119 0.0838 0.0950 0.1094 0.2467 0.0464 0.1502 0.0794 0.0669 1.0000 1.0000 
+
+ 16 .            2.0    0.3    1.0    0.3    0.1    0.3    1.3    1.1    1.2    1.0    0.5    0.5 
+ multipliers   1.8660 0.8791 1.2648 0.8955 0.7899 0.8599 2.0000 1.3399 1.4327 1.3128 1.0000 1.0000 
+ scaleFactors  0.1432 0.0983 0.1060 0.0851 0.0864 0.2122 0.0928 0.2013 0.1137 0.0878 1.0000 1.0000 
+
+ 17 .            0.6    1.1    1.5    0.2    0.1    0.1    2.0    0.9    0.8    0.6    0.5    0.5 
+ multipliers   1.0491 1.3349 1.5569 0.8270 0.7947 0.7908 2.0000 1.2072 1.1612 1.0799 1.0000 1.0000 
+ scaleFactors  0.1503 0.1313 0.1650 0.0704 0.0687 0.1678 0.1856 0.2430 0.1320 0.0948 1.0000 1.0000 
+
+ 18 .            0.8    1.7    1.4    0.8    0.2    0.2    0.0    0.9    0.6    0.9    0.5    0.5 
+ multipliers   1.1598 1.6836 1.4960 1.1547 0.8126 0.8102 0.2000 1.2092 1.0781 1.2103 1.0000 1.0000 
+ scaleFactors  0.1743 0.2210 0.2469 0.0812 0.0558 0.1359 0.0371 0.2938 0.1424 0.1147 1.0000 1.0000 
+
+ 19 .            1.3    0.1    1.0    0.9    0.4    0.2    1.7    0.8    0.3    0.6    0.5    0.5 
+ multipliers   1.4494 0.7828 1.2617 1.1948 0.9225 0.8235 2.0000 1.1509 0.9104 1.0380 1.0000 1.0000 
+ scaleFactors  0.2526 0.1730 0.3115 0.0971 0.0515 0.1119 0.0742 0.3381 0.1296 0.1191 1.0000 1.0000 
+
+ 20 .            0.7    1.1    0.6    0.6    0.7    0.6    0.2    0.5    0.2    0.3    0.5    0.5 
+ multipliers   1.1079 1.3076 1.0793 1.0727 1.1216 1.0562 0.5000 1.0255 0.8193 0.8827 1.0000 1.0000 
+ scaleFactors  0.2798 0.2262 0.3361 0.1041 0.0577 0.1182 0.0371 0.3468 0.1062 0.1051 1.0000 1.0000 
+fine tuning took  20  iterations.
+Warming step 1 ( 5 )
+Accepts  15 / 60 
+Warming step 2 ( 5 )
+Accepts  19 / 60 
+Warming step 3 ( 5 )
+Accepts  18 / 60 
+Warming step 4 ( 5 )
+Accepts  17 / 60 
+Warming step 5 ( 5 )
+Accepts  30 / 60 
+[1] "end of warming"
+Parameter values after warming up
+1 .      4.294     -1.756      1.478      0.926 
+2 .      3.107     -1.574      1.482      0.455 
+3 .      3.545     -1.288      1.961      0.751 
+4 .      2.656     -0.636      1.231     -0.137 
+5 .      4.326     -1.618      1.469      0.639 
+6 .      0.400     -1.520      1.520      1.081 
+7 .      2.194     -1.351      1.482      0.786 
+8 .      3.677     -1.198      1.712      0.706 
+9 .      4.761     -1.208      1.381      0.582 
+10 .      1.964     -1.286      1.325      0.909 
+
+Second improveMH
+Desired acceptances 0.5 .
+
+ 1 .            1.0    0.2    0.0    1.0    0.7    1.0    1.7    0.1    0.9    1.1    0.5    0.5 
+ multipliers   2.0000 0.5000 0.2000 2.0000 2.0000 2.0000 2.0000 0.2000 2.0000 2.0000 1.0000 1.0000 
+ scaleFactors  0.5597 0.1131 0.0672 0.2083 0.1155 0.2365 0.0742 0.0694 0.2124 0.2102 1.0000 1.0000 
+
+ 2 .            0.6    0.5    1.6    0.4    1.4    0.0    0.8    1.0    0.8    0.3    0.5    0.5 
+ multipliers   1.0572 0.9861 2.0000 0.9261 2.0000 0.2000 2.0000 2.0000 2.0000 0.8309 1.0000 1.0000 
+ scaleFactors  0.5917 0.1115 0.1345 0.1929 0.2310 0.0473 0.1485 0.1387 0.4247 0.1747 1.0000 1.0000 
+
+ 3 .            0.5    1.2    0.6    0.7    0.5    0.2    0.9    0.4    0.2    0.3    0.5    0.5 
+ multipliers   1.0311 1.6518 1.0702 1.1917 0.9685 0.5000 2.0000 0.8824 0.5000 0.7840 1.0000 1.0000 
+ scaleFactors  0.6101 0.1842 0.1439 0.2298 0.2237 0.0236 0.2970 0.1224 0.2124 0.1369 1.0000 1.0000 
+
+ 4 .            0.3    0.9    0.8    0.9    0.2    1.6    0.5    1.9    0.1    2.0    0.5    0.5 
+ multipliers   0.8683 1.3374 1.2429 1.2933 0.7827 2.0000 1.0401 2.1178 0.2000 2.2247 1.0000 1.0000 
+ scaleFactors  0.5298 0.2464 0.1789 0.2973 0.1751 0.0473 0.3089 0.2592 0.0425 0.3047 1.0000 1.0000 
+
+ 5 .            1.0    1.5    0.9    0.7    0.2    2.0    0.5    0.1    1.3    0.3    0.5    0.5 
+ multipliers   1.4120 1.7387 1.3414 1.1248 0.7650 2.0000 0.9628 0.6681 2.0000 0.8385 1.0000 1.0000 
+ scaleFactors  0.7480 0.4284 0.2399 0.3343 0.1339 0.0946 0.2974 0.1732 0.0849 0.2555 1.0000 1.0000 
+
+ 6 .            0.5    0.7    0.6    0.8    0.4    0.2    0.2    1.2    0.2    0.3    0.5    0.5 
+ multipliers   1.0124 1.1686 1.0556 1.2441 0.9087 0.5000 0.8084 1.5263 0.5000 0.8823 1.0000 1.0000 
+ scaleFactors  0.7573 0.5006 0.2532 0.4160 0.1217 0.0473 0.2404 0.2643 0.0425 0.2254 1.0000 1.0000 
+
+ 7 .            0.3    0.4    0.3    0.6    0.6    1.4    0.1    0.9    0.4    0.1    0.5    0.5 
+ multipliers   0.8285 0.9039 0.8717 1.0952 1.1029 2.0000 0.7436 1.2620 0.9402 0.7198 1.0000 1.0000 
+ scaleFactors  0.6274 0.4525 0.2207 0.4555 0.1342 0.0946 0.1788 0.3335 0.0399 0.1623 1.0000 1.0000 
+
+ 8 .            0.2    1.0    0.7    0.8    0.4    1.3    0.6    0.0    0.8    2.0    0.5    0.5 
+ multipliers   0.7771 1.3375 1.1185 1.1785 0.9504 2.0000 1.0511 0.6590 1.2218 2.0299 1.0000 1.0000 
+ scaleFactors  0.4875 0.6053 0.2469 0.5368 0.1276 0.1892 0.1879 0.2198 0.0488 0.3294 1.0000 1.0000 
+
+ 9 .            0.3    0.7    0.6    0.4    0.4    0.0    0.4    0.3    0.7    0.0    0.5    0.5 
+ multipliers   0.8352 1.1243 1.0637 0.9208 0.9238 0.2000 0.9487 0.8639 1.1418 0.6723 1.0000 1.0000 
+ scaleFactors  0.4072 0.6805 0.2626 0.4943 0.1179 0.0378 0.1783 0.1899 0.0557 0.2214 1.0000 1.0000 
+
+ 10 .            0.3    0.4    0.7    0.3    0.7    0.5    0.4    0.1    0.9    0.3    0.5    0.5 
+ multipliers   0.8571 0.9049 1.1377 0.8445 1.1046 1.0109 0.9672 0.7095 1.2405 0.8440 1.0000 1.0000 
+ scaleFactors  0.3490 0.6158 0.2988 0.4175 0.1302 0.0382 0.1724 0.1347 0.0691 0.1869 1.0000 1.0000 
+
+ 11 .            0.1    0.7    0.8    0.1    0.4    0.8    0.3    0.0    1.1    0.2    0.5    0.5 
+ multipliers   0.7747 1.1161 1.1753 0.7656 0.9668 1.2074 0.8689 0.6901 1.3751 0.7976 1.0000 1.0000 
+ scaleFactors  0.2704 0.6873 0.3512 0.3196 0.1259 0.0462 0.1498 0.0930 0.0950 0.1491 1.0000 1.0000 
+
+ 12 .            0.3    0.4    0.5    0.6    0.8    0.5    0.2    1.4    1.1    1.2    0.5    0.5 
+ multipliers   0.8509 0.9282 0.9893 1.0404 1.1708 1.0126 0.7960 1.5864 1.3676 1.4289 1.0000 1.0000 
+ scaleFactors  0.2300 0.6379 0.3475 0.3325 0.1474 0.0468 0.1192 0.1475 0.1300 0.2130 1.0000 1.0000 
+
+ 13 .            0.2    0.2    0.3    0.8    0.7    1.0    0.4    0.7    1.1    0.3    0.5    0.5 
+ multipliers   0.8396 0.8128 0.8560 1.1718 1.1016 1.3272 0.9286 1.1177 1.3525 0.8783 1.0000 1.0000 
+ scaleFactors  0.1931 0.5185 0.2974 0.3897 0.1623 0.0621 0.1107 0.1649 0.1758 0.1871 1.0000 1.0000 
+
+ 14 .            0.2    0.6    0.6    0.9    0.5    0.7    0.2    0.8    0.8    0.8    0.5    0.5 
+ multipliers   0.8164 1.0576 1.0786 1.2336 0.9952 1.1031 0.8387 1.1925 1.1508 1.1853 1.0000 1.0000 
+ scaleFactors  0.1577 0.5484 0.3208 0.4807 0.1616 0.0685 0.0929 0.1966 0.2023 0.2217 1.0000 1.0000 
+
+ 15 .            0.1    0.3    0.8    0.8    0.3    1.2    0.1    0.1    0.5    0.0    0.5    0.5 
+ multipliers   0.7631 0.8816 1.1853 1.1975 0.8865 1.4013 0.7777 0.7569 0.9820 0.7298 1.0000 1.0000 
+ scaleFactors  0.1203 0.4835 0.3803 0.5756 0.1432 0.0959 0.0722 0.1488 0.1986 0.1618 1.0000 1.0000 
+
+ 16 .            0.6    0.2    1.2    0.9    0.8    0.7    0.5    2.0    0.2    0.2    0.5    0.5 
+ multipliers   1.0299 0.8024 1.3962 1.2415 1.1826 1.1216 1.0167 1.8660 0.8551 0.8092 1.0000 1.0000 
+ scaleFactors  0.1239 0.3880 0.5309 0.7146 0.1694 0.1076 0.0734 0.2777 0.1698 0.1309 1.0000 1.0000 
+
+ 17 .            0.9    0.2    1.1    0.5    0.5    0.4    0.5    0.1    0.3    1.8    0.5    0.5 
+ multipliers   1.2080 0.8448 1.3374 0.9768 1.0263 0.9369 0.9966 0.7497 0.8671 1.7567 1.0000 1.0000 
+ scaleFactors  0.1497 0.3278 0.7100 0.6981 0.1738 0.1008 0.0732 0.2082 0.1473 0.2300 1.0000 1.0000 
+
+ 18 .            0.7    0.6    0.5    0.2    0.4    0.7    0.4    0.2    0.8    0.1    0.5    0.5 
+ multipliers   1.0961 1.0648 1.0261 0.8484 0.9648 1.1047 0.9188 0.8265 1.1780 0.7674 1.0000 1.0000 
+ scaleFactors  0.1641 0.3490 0.7286 0.5923 0.1677 0.1113 0.0672 0.1720 0.1735 0.1765 1.0000 1.0000 
+
+ 19 .            0.8    0.5    0.8    0.5    0.2    0.5    0.6    0.2    0.9    0.1    0.5    0.5 
+ multipliers   1.1857 0.9885 1.1512 1.0109 0.8584 0.9724 1.0527 0.8253 1.2261 0.7673 1.0000 1.0000 
+ scaleFactors  0.1945 0.3450 0.8387 0.5987 0.1440 0.1083 0.0708 0.1420 0.2127 0.1355 1.0000 1.0000 
+
+ 20 .            1.0    0.3    0.4    0.8    0.1    0.2    1.1    1.1    0.5    0.9    0.5    0.5 
+ multipliers   1.2481 0.9091 0.9381 1.1614 0.8006 0.8597 1.3083 1.3123 0.9805 1.2289 1.0000 1.0000 
+ scaleFactors  0.2428 0.3136 0.7868 0.6953 0.1153 0.0931 0.0926 0.1863 0.2086 0.1665 1.0000 1.0000 
+fine tuning took  20  iterations.
+main 6 ( 15 )
+Mu =  2.482 -1.543 1.622 0.817 
+Eta =   
+Sigma = 
+      [,1]  [,2]  [,3] [,4]
+[1,]  1.81  0.20 -0.28 0.13
+[2,]  0.20  0.09 -0.04 0.00
+[3,] -0.28 -0.04  0.18 0.00
+[4,]  0.13  0.00  0.00 0.05
+
+main 6 ( 15 )  Accepts  27 / 60 
+main 7 ( 15 )
+Mu =  3.486 -1.535 1.286 0.884 
+Eta =   
+Sigma = 
+      [,1]  [,2]  [,3]  [,4]
+[1,]  1.65  0.14  0.23 -0.17
+[2,]  0.14  0.08  0.03 -0.07
+[3,]  0.23  0.03  0.08 -0.04
+[4,] -0.17 -0.07 -0.04  0.15
+
+main 7 ( 15 )  Accepts  21 / 60 
+main 8 ( 15 )
+Mu =  2.531 -1.571 1.343 0.963 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]   [,4]
+[1,]  1.708  0.076  0.263 -0.187
+[2,]  0.076  0.101 -0.015 -0.061
+[3,]  0.263 -0.015  0.156 -0.063
+[4,] -0.187 -0.061 -0.063  0.169
+
+main 8 ( 15 )  Accepts  19 / 60 
+main 9 ( 15 )
+Mu =  3.725 -1.551 1.905 0.582 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]   [,4]
+[1,]  2.624  0.116  0.741 -0.513
+[2,]  0.116  0.052  0.010 -0.006
+[3,]  0.741  0.010  0.556 -0.373
+[4,] -0.513 -0.006 -0.373  0.341
+
+main 9 ( 15 )  Accepts  19 / 60 
+main 10 ( 15 )
+Mu =  3.348 -1.286 1.566 0.516 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]   [,4]
+[1,]  2.955  0.051  0.169 -0.108
+[2,]  0.051  0.099 -0.019 -0.020
+[3,]  0.169 -0.019  0.145 -0.080
+[4,] -0.108 -0.020 -0.080  0.225
+
+main 10 ( 15 )  Accepts  26 / 60 
+main 11 ( 15 )
+Mu =  2.902 -1.518 1.769 0.698 
+Eta =   
+Sigma = 
+      [,1]   [,2]   [,3]   [,4]
+[1,] 0.953  0.003  0.136  0.036
+[2,] 0.003  0.039 -0.033 -0.006
+[3,] 0.136 -0.033  0.166 -0.011
+[4,] 0.036 -0.006 -0.011  0.125
+
+main 11 ( 15 )  Accepts  23 / 60 
+main 12 ( 15 )
+Mu =  2.525 -1.477 1.678 0.614 
+Eta =   
+Sigma = 
+      [,1]   [,2]   [,3]   [,4]
+[1,] 0.895  0.004  0.128  0.135
+[2,] 0.004  0.101 -0.021 -0.028
+[3,] 0.128 -0.021  0.103  0.046
+[4,] 0.135 -0.028  0.046  0.124
+
+main 12 ( 15 )  Accepts  18 / 60 
+main 13 ( 15 )
+Mu =  3.123 -1.534 1.561 0.636 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]  [,4]
+[1,]  1.422 -0.210  0.255 0.452
+[2,] -0.210  0.225 -0.164 0.004
+[3,]  0.255 -0.164  0.262 0.052
+[4,]  0.452  0.004  0.052 0.216
+
+main 13 ( 15 )  Accepts  19 / 60 
+
+Mu =  3.123 -1.534 1.561 0.636 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]  [,4]
+[1,]  1.422 -0.210  0.255 0.452
+[2,] -0.210  0.225 -0.164 0.004
+[3,]  0.255 -0.164  0.262 0.052
+[4,]  0.452  0.004  0.052 0.216
+
+main 14 ( 15 )
+Mu =  2.014 -1.495 1.639 0.298 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]   [,4]
+[1,]  2.460 -0.203 -0.006  0.762
+[2,] -0.203  0.056 -0.019 -0.058
+[3,] -0.006 -0.019  0.139  0.005
+[4,]  0.762 -0.058  0.005  0.299
+
+main 14 ( 15 )  Accepts  17 / 60 
+main 15 ( 15 )
+Mu =  3.008 -1.733 1.64 0.882 
+Eta =   
+Sigma = 
+       [,1]   [,2]   [,3]   [,4]
+[1,]  0.708 -0.102 -0.086  0.193
+[2,] -0.102  0.216  0.015 -0.135
+[3,] -0.086  0.015  0.311 -0.144
+[4,]  0.193 -0.135 -0.144  0.243
+
+main 15 ( 15 )  Accepts  29 / 60 
+Note: this summary does not contain a convergence check.
+Note: the print function for sienaBayesFit objects can also use a parameter nfirst,
+      indicating the first run from which convergence is assumed.
+
+Groups:
+ Data1    Data2    Data3    Data4    Data5    Data6    Data7    Data8    Data9    
+ Data10   
+
+Posterior means and standard deviations for global mean parameters
+
+Total number of runs in the results is  15 .
+Posterior means and standard deviations are averages over 10 MCMC runs (excluding warming, after thinning).
+
+                                         Post.      Post.     cred.    cred.   p      varying   Post.    cred.   cred.   
+                                         mean       s.d.m.    from     to                       s.d.     from    to      
+   1. rate constant net rate (period 1)   4.6494  ( 0.6447 )  3.8994   5.5645                                            
+   2. rate constant net rate (period 3)   4.0572  ( 0.6700 )  3.3063   4.8834                                            
+   3. rate constant net rate (period 5)   3.3351  ( 0.2750 )  2.9838   3.8612                                            
+   4. rate constant net rate (period 7)   2.5758  ( 0.4698 )  2.2879   3.4307                                            
+   5. rate constant net rate (period 9)   3.9740  ( 0.2600 )  3.7526   4.4255                                            
+   6. rate constant net rate (period 11)  0.9408  ( 0.2926 )  0.3657   1.3249                                            
+   7. rate constant net rate (period 13)  1.5868  ( 0.4720 )  1.0800   2.1932                                            
+   8. rate constant net rate (period 15)  3.2555  ( 0.3628 )  2.7142   3.8478                                            
+   9. rate constant net rate (period 17)  4.3338  ( 0.3413 )  3.8939   4.8701                                            
+  10. rate constant net rate (period 19)  1.3693  ( 0.2767 )  0.9700   1.7361                                            
+  11. eval outdegree (density)           -1.5243  ( 0.1091 ) -1.6966  -1.3287  0         +      0.3256   0.2047  0.4722  
+  12. eval reciprocity                    1.6009  ( 0.1820 )  1.2991   1.8744  1         +      0.4578   0.2957  0.7077  
+  13. eval transitive triplets            0.6890  ( 0.2026 )  0.3474   0.9453  1         +      0.4404   0.2528  0.5758  
+
+Posterior mean of global covariance matrix (varying parameters)
+  1.7189   0.0078   0.1551   0.0731
+  0.0078   0.1060  -0.0251  -0.0379
+  0.1551  -0.0251   0.2096  -0.0612
+  0.0731  -0.0379  -0.0612   0.1940
+
+Posterior standard deviations of elements of global covariance matrix
+  0.7663   0.1404   0.2684   0.3564
+  0.1404   0.0643   0.0532   0.0433
+  0.2684   0.0532   0.1396   0.1245
+  0.3564   0.0433   0.1245   0.0885
+
+For the rate parameters across all groups:
+                         Post.mean Post.sd
+basic rate parameter net    2.9143 0.52914
+
+> shortBayesResults(bayes.model)
+   name shortName interaction1 interaction2 type randomEffects   fix parm
+1   net      Rate                           rate          TRUE FALSE    0
+2   net      Rate                           rate          TRUE FALSE    0
+3   net      Rate                           rate          TRUE FALSE    0
+4   net      Rate                           rate          TRUE FALSE    0
+5   net      Rate                           rate          TRUE FALSE    0
+6   net      Rate                           rate          TRUE FALSE    0
+7   net      Rate                           rate          TRUE FALSE    0
+8   net      Rate                           rate          TRUE FALSE    0
+9   net      Rate                           rate          TRUE FALSE    0
+10  net      Rate                           rate          TRUE FALSE    0
+11  net   density                           eval          TRUE FALSE    0
+12  net     recip                           eval          TRUE FALSE    0
+13  net transTrip                           eval          TRUE FALSE    0
+   period effect1 effect2 effect3 group                    effectName
+1       1       0       0       0     1  constant net rate (period 1)
+2       1       0       0       0     2  constant net rate (period 3)
+3       1       0       0       0     3  constant net rate (period 5)
+4       1       0       0       0     4  constant net rate (period 7)
+5       1       0       0       0     5  constant net rate (period 9)
+6       1       0       0       0     6 constant net rate (period 11)
+7       1       0       0       0     7 constant net rate (period 13)
+8       1       0       0       0     8 constant net rate (period 15)
+9       1       0       0       0     9 constant net rate (period 17)
+10      1       0       0       0    10 constant net rate (period 19)
+11     NA       0       0       0     1           outdegree (density)
+12     NA       0       0       0     1                   reciprocity
+13     NA       0       0       0     1           transitive triplets
+   postMeanGlobal postSdGlobal      cFrom        cTo postSdBetween   cSdFrom
+1       4.6494487    0.6446701  3.8994497  5.5644880            NA        NA
+2       4.0572480    0.6700441  3.3063363  4.8833859            NA        NA
+3       3.3351288    0.2749981  2.9838429  3.8612354            NA        NA
+4       2.5758438    0.4698382  2.2878518  3.4306902            NA        NA
+5       3.9740059    0.2600495  3.7526102  4.4254765            NA        NA
+6       0.9408026    0.2925796  0.3656512  1.3249200            NA        NA
+7       1.5867885    0.4720351  1.0799904  2.1932350            NA        NA
+8       3.2555025    0.3627675  2.7142342  3.8477874            NA        NA
+9       4.3337804    0.3412953  3.8939047  4.8700562            NA        NA
+10      1.3692752    0.2767247  0.9699980  1.7361261            NA        NA
+11     -1.5243444    0.1090787 -1.6966090 -1.3287128     0.3255540 0.2047225
+12      1.6008829    0.1820376  1.2991361  1.8744115     0.4578064 0.2956781
+13      0.6890478    0.2025990  0.3473689  0.9452899     0.4404179 0.2528149
+       cSdTo
+1         NA
+2         NA
+3         NA
+4         NA
+5         NA
+6         NA
+7         NA
+8         NA
+9         NA
+10        NA
+11 0.4722127
+12 0.7076629
+13 0.5758333
+> ##test2
+> (plotPostMeansMDS(bayes.model, method=1, excludeRates=FALSE)$points)
+extracting posterior means ...
+10  groups
+..........*
+calculating dissimilarities ...
+calculating MDS solution ...
+initial  value 19.222000 
+iter   5 value 16.274835
+iter  10 value 15.875365
+iter  15 value 15.588906
+final  value 15.436588 
+converged
+             [,1]       [,2]
+ [1,]  22.0704427 -1.0854676
+ [2,]   1.0596419 -8.5124583
+ [3,]  -4.7855050  9.5606058
+ [4,] -10.5333965 -0.6720007
+ [5,]   7.0357570 -0.8233945
+ [6,]  -6.1939533  2.0006467
+ [7,]  -4.3487407  2.7895646
+ [8,]  -7.5062626 -6.5235535
+ [9,]  -0.7462695 -2.3844742
+[10,]   3.9482860  5.6505317
+> ##test3
+> mbt <- test_parameter(bayes.model, c(2,3))
+> print(mbt, descriptives=TRUE)
+Used effects:
+2. reciprocity         
+3. transitive triplets 
+
+Tested hypothesis:
+                            hyp
+1 .  reciprocity         =    0
+2 .  transitive triplets =    0
+
+Posterior means and standard deviations:
+                              mean    s.d
+1 .  reciprocity         =  1.6009 0.1820
+2 .  transitive triplets =  0.6890 0.2026
+
+Posterior covariance matrix:
+          [,1]      [,2]
+[1,]  0.033138 -0.018370
+[2,] -0.018370  0.041046
+
+
+posterior p-value: 0 
+
+test statistic: 157.87 d.f. = 2 .
+
+Posterior proportion of sign patterns:
+   1   2   
+  >0  >0     1 
+  <0  >0     0 
+  >0  <0     0 
+  <0  <0     0 
+
+> ##test4
+> (simdat <- simulate(bayes.model, data=multiData, nsim=10, seed=123))
+.1 
+.........
+[[1]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  4.6494 ( 0.6447    )   
+  2. eval outdegree (density)      -1.7406 ( 0.3447    )   
+  3. eval reciprocity               1.8058 ( 0.2793    )   
+  4. eval transitive triplets       0.7523 ( 0.2482    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   6.400    1.713 
+  2. Number of ties                                             5.400    3.806 
+  3. Number of reciprocated ties                                3.200    4.237 
+  4. Number of transitive triplets                              3.000    6.000 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[2]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  4.0572 ( 0.6700    )   
+  2. eval outdegree (density)      -1.6441 ( 0.1776    )   
+  3. eval reciprocity               1.2990 ( 0.4077    )   
+  4. eval transitive triplets       1.2868 ( 0.2908    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   7.000    3.464 
+  2. Number of ties                                             6.400    6.484 
+  3. Number of reciprocated ties                                4.800    6.613 
+  4. Number of transitive triplets                              9.800   19.095 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[3]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  3.3351 ( 0.2750    )   
+  2. eval outdegree (density)      -1.3141 ( 0.1742    )   
+  3. eval reciprocity               2.0097 ( 0.4204    )   
+  4. eval transitive triplets       0.5336 ( 0.2192    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   6.200    2.821 
+  2. Number of ties                                             6.400    4.326 
+  3. Number of reciprocated ties                                4.000    3.771 
+  4. Number of transitive triplets                              4.100    7.608 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[4]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  2.5758 ( 0.4698    )   
+  2. eval outdegree (density)      -1.4760 ( 0.3035    )   
+  3. eval reciprocity               1.4197 ( 0.5919    )   
+  4. eval transitive triplets       1.0647 ( 0.1719    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   5.300    2.214 
+  2. Number of ties                                             7.100    4.332 
+  3. Number of reciprocated ties                                4.600    3.777 
+  4. Number of transitive triplets                              5.800    8.135 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[5]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  3.9740 ( 0.2600    )   
+  2. eval outdegree (density)      -1.6220 ( 0.1161    )   
+  3. eval reciprocity               1.6748 ( 0.4474    )   
+  4. eval transitive triplets       0.6228 ( 0.2047    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   5.900    2.079 
+  2. Number of ties                                             4.100    2.726 
+  3. Number of reciprocated ties                                2.400    2.459 
+  4. Number of transitive triplets                              1.200    2.098 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[6]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  0.9408 ( 0.2926    )   
+  2. eval outdegree (density)      -1.5148 ( 0.1937    )   
+  3. eval reciprocity               1.4942 ( 0.3763    )   
+  4. eval transitive triplets       0.5355 ( 0.5079    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   2.200    1.033 
+  2. Number of ties                                             4.200    0.919 
+  3. Number of reciprocated ties                                2.000    0.943 
+  4. Number of transitive triplets                              0.100    0.316 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[7]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  1.5868 ( 0.4720    )   
+  2. eval outdegree (density)      -1.4403 ( 0.1897    )   
+  3. eval reciprocity               1.7160 ( 0.2725    )   
+  4. eval transitive triplets       0.5355 ( 0.1318    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   3.700    1.160 
+  2. Number of ties                                             4.500    2.550 
+  3. Number of reciprocated ties                                2.200    1.751 
+  4. Number of transitive triplets                              0.700    1.252 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[8]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  3.2555 ( 0.3628    )   
+  2. eval outdegree (density)      -1.5109 ( 0.3217    )   
+  3. eval reciprocity               1.4882 ( 0.2618    )   
+  4. eval transitive triplets       0.6163 ( 0.3091    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   5.800    2.486 
+  2. Number of ties                                             4.000    2.789 
+  3. Number of reciprocated ties                                1.600    2.459 
+  4. Number of transitive triplets                              1.400    3.134 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[9]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  4.3338 ( 0.3413    )   
+  2. eval outdegree (density)      -1.4838 ( 0.2616    )   
+  3. eval reciprocity               1.7019 ( 0.2619    )   
+  4. eval transitive triplets       0.7363 ( 0.0998    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   8.000    3.333 
+  2. Number of ties                                             8.000    5.354 
+  3. Number of reciprocated ties                                5.800    5.371 
+  4. Number of transitive triplets                             10.500   13.778 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+[[10]]
+Parameter values used for simulations
+
+                                   Mean      Standard      
+                                     value   Deviation     
+  1. rate basic rate parameter net  1.3693 ( 0.2767    )   
+  2. eval outdegree (density)      -1.5343 ( 0.2705    )   
+  3. eval reciprocity               1.7326 ( 0.4454    )   
+  4. eval transitive triplets       0.6155 ( 0.3131    )   
+
+Simulated means and standard deviations
+  1. Amount of network change                                   3.700    1.494 
+  2. Number of ties                                             4.700    2.497 
+  3. Number of reciprocated ties                                2.800    2.150 
+  4. Number of transitive triplets                              0.800    1.751 
+
+
+Simulated statistics are in x$sf
+and simulated dependent variables in x$sims, where x is the created object.
+
+Total of 10 iteration steps.
+
+
+> simdat[[4]]$sims[[10]]
+$Data1
+$Data1$net
+$Data1$net$`1`
+      [,1] [,2] [,3]
+ [1,]    1    2    1
+ [2,]    1    5    1
+ [3,]    2    1    1
+ [4,]    2    3    1
+ [5,]    2    4    1
+ [6,]    2    5    1
+ [7,]    3    4    1
+ [8,]    3    5    1
+ [9,]    4    1    1
+[10,]    4    3    1
+[11,]    4    5    1
+[12,]    5    1    1
+[13,]    5    2    1
+[14,]    5    4    1
+
+
+
+> ## delete output file
+> if (file.exists('Siena.txt')){unlink('Siena.txt')}
+> 
+> proc.time()
+   user  system elapsed 
+   3.65    0.23    4.01 
