@@ -26,6 +26,7 @@
 #include <atomic>
 #include <mutex>
 #include <thread>
+#include <functional>
 #include "utils/Profiler.h"
 #include "siena07models.h"
 #include "siena07internals.h"
@@ -164,6 +165,149 @@ SEXP simulatedValuesToSexp(const SimulatedValues & v)
 	UNPROTECT(1);
 	return ans;
 }
+
+// ----------------------------------------------------------------------------
+// Shared by the serial and the threaded entry points
+// ----------------------------------------------------------------------------
+
+// Runs one period of a forward simulation and computes its statistics and
+// scores (forwardModel, forwardModelThreaded).
+void simulatePeriod(EpochSimulation * pSimulation, Data * pData,
+	Model * pModel, const vector<StatisticSpec> & rSpecs, int group,
+	int period, vector<double> * pStatistic, vector<double> * pScore)
+{
+	pSimulation->runEpoch(period);
+	State state(pSimulation);
+	StatisticCalculator calculator(pData, pModel, &state, period);
+	computeStatistics(rSpecs, &calculator, period, group, pData, pSimulation,
+		pStatistic, pScore);
+}
+
+// Settings of an ML simulation for one period, and its starting chain (a
+// copy of pStart) (mlPeriod, mlChainsThreaded).
+void setUpMLSimulation(MLSimulation * pSimulation, const Model * pModel,
+	int groupPeriod, double permutationLength, Chain * pStart)
+{
+	pSimulation->simpleRates(pModel->simpleRates());
+	pSimulation->currentPermutationLength(permutationLength);
+	pSimulation->missingNetworkProbability(
+		pModel->missingNetworkProbability(groupPeriod));
+	pSimulation->missingBehaviorProbability(
+		pModel->missingBehaviorProbability(groupPeriod));
+	pSimulation->pChain(pStart->copyChain());
+}
+
+// nrunMH Metropolis-Hastings steps without scores and derivatives, then the
+// probabilities of the resulting chain with the scores and derivatives asked
+// for (mlPeriod, mlChainsThreaded).
+void runMLSteps(MLSimulation * pSimulation, int period, int nrunMH,
+	bool scores, bool derivatives)
+{
+	pSimulation->overrideModelFlags(false, false);
+	pSimulation->numberMLSteps(nrunMH);
+	pSimulation->runEpoch(period);
+	pSimulation->overrideModelFlags(scores, derivatives);
+	pSimulation->updateProbabilities(pSimulation->pChain(),
+		pSimulation->pChain()->pFirst()->pNext(),
+		pSimulation->pChain()->pLast()->pPrevious());
+}
+
+// Prepares the chain of an ML simulation for storing (mlPeriod,
+// mlChainsThreaded).
+void finishMLChain(MLSimulation * pSimulation)
+{
+	pSimulation->pChain()->createInitialStateDifferences();
+	pSimulation->createEndStateDifferences();
+}
+
+// Acceptances and rejections (variables x NBRTYPES, column-major as the R
+// matrices) and aborts (NBRTYPES) of the MH steps of an ML simulation.
+void copyMLCounts(const MLSimulation * pSimulation, int * pAccepts,
+	int * pRejects, int * pAborts)
+{
+	const vector<DependentVariable *> & rVariables =
+		pSimulation->rVariables();
+	int numberVariables = rVariables.size();
+	for (int i = 0; i < NBRTYPES; i++)
+	{
+		pAborts[i] = pSimulation->aborts(i);
+		for (int j = 0; j < numberVariables; j++)
+		{
+			pAccepts[i + NBRTYPES * j] = rVariables[j]->acceptances(i);
+			pRejects[i + NBRTYPES * j] = rVariables[j]->rejections(i);
+		}
+	}
+}
+
+// Runs worker() on nThreads threads (this one included; fewer if no more can
+// be started). An exception in a worker stops the others at their next task
+// (they test failed()); the first message is thrown by rethrowFirst().
+class WorkerPool
+{
+public:
+	void run(int nThreads, const std::function<void()> & worker)
+	{
+		auto guarded = [&]()
+		{
+			try
+			{
+				worker();
+			}
+			catch (const std::exception & e)
+			{
+				this->record(e.what());
+			}
+			catch (...)
+			{
+				this->record("unknown error in a simulation thread");
+			}
+		};
+		vector<std::thread> pool;
+		try
+		{
+			for (int i = 1; i < nThreads; i++)
+			{
+				pool.emplace_back(guarded);
+			}
+		}
+		catch (...)
+		{
+			// fewer threads could be started: the others share the work
+		}
+		guarded();
+		for (unsigned i = 0; i < pool.size(); i++)
+		{
+			pool[i].join();
+		}
+	}
+
+	bool failed() const
+	{
+		return this->lfailed.load();
+	}
+
+	void rethrowFirst() const
+	{
+		if (this->failed())
+		{
+			throw std::runtime_error(this->lfirstError);
+		}
+	}
+
+private:
+	void record(const char * message)
+	{
+		std::lock_guard<std::mutex> lock(this->lmutex);
+		if (!this->lfailed.exchange(true))
+		{
+			this->lfirstError = message;
+		}
+	}
+
+	std::atomic<bool> lfailed {false};
+	std::mutex lmutex;
+	string lfirstError;
+};
 }
 
 extern "C"
@@ -460,16 +604,10 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 				pEpochSimulation->clearChain();
 			}
 			/* run the epoch simulation for this period */
-			pEpochSimulation->runEpoch(period);
-
-			State State(pEpochSimulation.get());
-			StatisticCalculator Calculator(pData, pModel, &State,
-				period);
 			vector<double> statistic(dim);
 			vector<double> score(dim);
-			computeStatistics(statisticSpecs, &Calculator,
-				period, group, pData, pEpochSimulation.get(),
-				&statistic, &score);  // ABC
+			simulatePeriod(pEpochSimulation.get(), pData, pModel,
+				statisticSpecs, group, period, &statistic, &score);
 			/* fill up matrices for  return value list */
 			int iii = (periodFromStart - 1) * dim;
 			for (unsigned effectNo = 0; effectNo < statistic.size();
@@ -481,6 +619,7 @@ SEXP forwardModel(SEXP DERIV, SEXP DATAPTR, SEXP SEEDS,
 
 			if(returnActorStatistics)
 			{
+				State State(pEpochSimulation.get());
 				StatisticCalculator Calculator(pData, pModel, &State, period, returnActorStatistics);
 				vector<double *> actorStatistics;
 				getActorStatistics(EFFECTSLIST, &Calculator, &actorStatistics);
@@ -710,80 +849,54 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	vector<vector<SimulatedValues> > taskValues(returnDeps ? tasks.size() : 0);
 
 	std::atomic<size_t> nextTask(0);
-	std::atomic<bool> failed(false);
-	std::mutex errorMutex;
-	string firstError;
+	WorkerPool workers;
 
 	auto worker = [&]()
 	{
-		try
+		// One simulation object per group, reused for all tasks of this
+		// thread (as forwardModel reuses it for the periods of a group).
+		vector<std::unique_ptr<EpochSimulation> > simulations(nGroups);
+		ThreadRandomStream stream(0);
+		vector<double> statistic(dim);
+		vector<double> score(dim);
+		for (;;)
 		{
-			// One simulation object per group, reused for all tasks of this
-			// thread (as forwardModel reuses it for the periods of a group).
-			vector<std::unique_ptr<EpochSimulation> > simulations(nGroups);
-			ThreadRandomStream stream(0);
-			vector<double> statistic(dim);
-			vector<double> score(dim);
-			for (;;)
+			if (workers.failed())
 			{
-				if (failed.load())
-				{
-					break;
-				}
-				size_t k = nextTask++;
-				if (k >= tasks.size())
-				{
-					break;
-				}
-				const Task & task = tasks[k];
-				Data * pData = (*pGroupData)[task.group];
-				if (!simulations[task.group])
-				{
-					simulations[task.group].reset(
-						new EpochSimulation(pData, pModel));
-				}
-				EpochSimulation * pSimulation =
-					simulations[task.group].get();
-				stream.reseed(task.seed);
-				pSimulation->runEpoch(task.period);
-
-				State state(pSimulation);
-				StatisticCalculator calculator(pData, pModel, &state,
-					task.period);
-				computeStatistics(specs, &calculator, task.period,
-					task.group, pData, pSimulation, &statistic, &score);
-				size_t offset = (size_t) task.column * dim;
-				std::copy(statistic.begin(), statistic.end(),
-					rfra[task.sim] + offset);
-				if (deriv)
-				{
-					std::copy(score.begin(), score.end(),
-						rscores[task.sim] + offset);
-				}
-				if (conditional)
-				{
-					rntim[task.sim][task.column] = pSimulation->time();
-				}
-				if (returnDeps)
-				{
-					copySimulatedValues(pSimulation, &taskValues[k]);
-				}
+				break;
 			}
-		}
-		catch (const std::exception & e)
-		{
-			std::lock_guard<std::mutex> lock(errorMutex);
-			if (!failed.exchange(true))
+			size_t k = nextTask++;
+			if (k >= tasks.size())
 			{
-				firstError = e.what();
+				break;
 			}
-		}
-		catch (...)
-		{
-			std::lock_guard<std::mutex> lock(errorMutex);
-			if (!failed.exchange(true))
+			const Task & task = tasks[k];
+			Data * pData = (*pGroupData)[task.group];
+			if (!simulations[task.group])
 			{
-				firstError = "unknown error in a simulation thread";
+				simulations[task.group].reset(
+					new EpochSimulation(pData, pModel));
+			}
+			EpochSimulation * pSimulation =
+				simulations[task.group].get();
+			stream.reseed(task.seed);
+			simulatePeriod(pSimulation, pData, pModel, specs, task.group,
+				task.period, &statistic, &score);
+			size_t offset = (size_t) task.column * dim;
+			std::copy(statistic.begin(), statistic.end(),
+				rfra[task.sim] + offset);
+			if (deriv)
+			{
+				std::copy(score.begin(), score.end(),
+					rscores[task.sim] + offset);
+			}
+			if (conditional)
+			{
+				rntim[task.sim][task.column] = pSimulation->time();
+			}
+			if (returnDeps)
+			{
+				copySimulatedValues(pSimulation, &taskValues[k]);
 			}
 		}
 	};
@@ -792,27 +905,11 @@ SEXP forwardModelThreaded(SEXP NSIMS, SEXP THREADS, SEXP DERIV,
 	{
 		nThreads = tasks.size();
 	}
-	vector<std::thread> pool;
-	try
-	{
-		for (int i = 1; i < nThreads; i++)
-		{
-			pool.emplace_back(worker);
-		}
-	}
-	catch (const std::system_error &)
-	{
-		// fewer threads than asked for: the ones started (and this one) do it
-	}
-	worker();
-	for (unsigned i = 0; i < pool.size(); i++)
-	{
-		pool[i].join();
-	}
-	if (failed.load())
+	workers.run(nThreads, worker);
+	if (workers.failed())
 	{
 		UNPROTECT(1);
-		throw std::runtime_error(firstError);
+		workers.rethrowFirst();
 	}
 	if (returnDeps)
 	{
@@ -884,32 +981,13 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	/* update the parameters */
 	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
 
-	/* create the ML simulation object (freed also on exceptions) */
+	/* create the ML simulation object (freed also on exceptions), with the
+	   settings from the model and a copy of the period's last stored chain */
 	std::unique_ptr<MLSimulation> pMLSimulation(
 		new MLSimulation(pData, pModel));
-
-	/* initialize some data from model */
-	pMLSimulation->simpleRates(pModel->simpleRates());
-
-	pMLSimulation->currentPermutationLength(
-		pModel->currentPermutationLength(period));
-
-	// next calls are ambiguous unless I use a const pModel
-	const Model * pConstModel = pModel;
-
-	pMLSimulation->
-		missingNetworkProbability(pConstModel->
-			missingNetworkProbability(groupPeriod));
-	pMLSimulation->
-		missingBehaviorProbability(pConstModel->
-			missingBehaviorProbability(groupPeriod));
-
-	// get chain for this period from model
 	Chain * pChain = pModel->rChainStore(groupPeriod).back();
-
-	// then copy the chain to the MLSimulation object. (deleting new one first)
-	pMLSimulation->pChain(pChain->copyChain());
-	//	Rprintf(" %d\n", pMLSimulation->pChain()->ministepCount());
+	setUpMLSimulation(pMLSimulation.get(), pModel, groupPeriod,
+		pModel->currentPermutationLength(period), pChain);
 
 	int addChainToStore = 0;
 	if (!Rf_isNull(ADDCHAINTOSTORE))
@@ -953,23 +1031,13 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	// get the value from .Random.seed into memory
 	GetRNGstate();
 
-	pModel->needScores(false);
-	pModel->needDerivatives(false);
-
+	/* nrunMH MH steps, then the scores and derivatives of the chain; the
+	   flags are also left on the model, as before */
 	int nrunMH = Rf_asInteger(NRUNMH);
 	pModel->numberMLSteps(nrunMH);
-
-	/* run the epoch simulation for this period */
-	pMLSimulation->runEpoch(period);
-
-	/* run through current state of chain and calculate
-	   scores and derivatives */
 	pModel->needScores(!onlyLoglik);
 	pModel->needDerivatives(deriv);
-
-	pMLSimulation->updateProbabilities(pMLSimulation->pChain(),
-		pMLSimulation->pChain()->pFirst()->pNext(),
-		pMLSimulation->pChain()->pLast()->pPrevious());
+	runMLSteps(pMLSimulation.get(), period, nrunMH, !onlyLoglik, deriv);
 
 	double loglik = 0;
 	if (returnLoglik)
@@ -979,10 +1047,8 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	}
 
  	/* store chain on Model */
-	pChain = pMLSimulation->pChain();
-	pChain->createInitialStateDifferences();
-	pMLSimulation->createEndStateDifferences();
-	pModel->chainStore(*pChain, groupPeriod);
+	finishMLChain(pMLSimulation.get());
+	pModel->chainStore(*pMLSimulation->pChain(), groupPeriod);
 
 	/* and current permutation length */
 	pModel->currentPermutationLength(period,
@@ -999,18 +1065,8 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	PROTECT(rejects = Rf_allocMatrix(INTSXP, numberVariables, NBRTYPES));
 	SEXP aborts;
 	PROTECT(aborts = Rf_allocVector(INTSXP, NBRTYPES));
-	int * iaccepts = INTEGER(accepts);
-	int * irejects = INTEGER(rejects);
-	int * iaborts = INTEGER(aborts);
-	for (int i = 0; i < NBRTYPES; i++)
-	{
-		iaborts[i] = pMLSimulation->aborts(i);
-		for (int j = 0; j < numberVariables; j++)
-		{
-			iaccepts[i + NBRTYPES * j] = rVariables[j]->acceptances(i);
-			irejects[i + NBRTYPES * j] = rVariables[j]->rejections(i);
-		}
-	}
+	copyMLCounts(pMLSimulation.get(), INTEGER(accepts), INTEGER(rejects),
+		INTEGER(aborts));
 
 	/* sims will be the returned chain */
 	SEXP sims = PROTECT(Rf_allocVector(VECSXP, 1));
@@ -1215,8 +1271,6 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 		int period;
 		int groupPeriod;
 		Data * pData;
-		double missingNetwork;
-		double missingBehavior;
 		double permutationLength;
 		vector<Chain *> chains;
 	};
@@ -1229,11 +1283,6 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 		row.period = callGrid[nRows + r] - 1;
 		row.groupPeriod = periodFromStart(*pGroupData, row.group, row.period);
 		row.pData = (*pGroupData)[row.group];
-		const Model * pConstModel = pModel;
-		row.missingNetwork =
-			pConstModel->missingNetworkProbability(row.groupPeriod);
-		row.missingBehavior =
-			pConstModel->missingBehaviorProbability(row.groupPeriod);
 		row.permutationLength = pModel->currentPermutationLength(row.period);
 		variableCounts[r] = row.pData->rDependentVariableData().size();
 		vector<Chain *> & store = pModel->rChainStore(row.groupPeriod);
@@ -1291,109 +1340,67 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	vector<vector<SimulatedValues> > values(returnDeps ? nResults : 0);
 
 	std::atomic<size_t> nextTask(0);
-	std::atomic<bool> failed(false);
-	std::mutex errorMutex;
-	string firstError;
+	WorkerPool workers;
 
 	auto worker = [&]()
 	{
-		try
+		ThreadRandomStream stream(0);
+		vector<double> derivs(dim * dim);
+		vector<double> score(dim);
+		for (;;)
 		{
-			ThreadRandomStream stream(0);
-			vector<double> derivs(dim * dim);
-			vector<double> score(dim);
-			for (;;)
+			if (workers.failed())
 			{
-				if (failed.load())
+				break;
+			}
+			size_t t = nextTask++;
+			if (t >= tasks.size())
+			{
+				break;
+			}
+			Task & task = tasks[t];
+			Row & row = rows[task.row];
+			Chain *& pCurrent = row.chains[task.chain];
+			stream.reseed(task.seed);
+			for (int b = task.chain; b < nsims; b += nChains)
+			{
+				if (workers.failed())
 				{
 					break;
 				}
-				size_t t = nextTask++;
-				if (t >= tasks.size())
-				{
-					break;
-				}
-				Task & task = tasks[t];
-				Row & row = rows[task.row];
-				Chain *& pCurrent = row.chains[task.chain];
-				stream.reseed(task.seed);
-				for (int b = task.chain; b < nsims; b += nChains)
-				{
-					if (failed.load())
-					{
-						break;
-					}
-					// as mlPeriod
-					std::unique_ptr<MLSimulation> pSim(
-						new MLSimulation(row.pData, pModel));
-					pSim->overrideModelFlags(false, false);
-					pSim->numberMLSteps(nrunMH[task.row]);
-					pSim->simpleRates(pModel->simpleRates());
-					pSim->currentPermutationLength(task.permutationLength);
-					pSim->missingNetworkProbability(row.missingNetwork);
-					pSim->missingBehaviorProbability(row.missingBehavior);
-					pSim->pChain(pCurrent->copyChain());
-					pSim->runEpoch(row.period);
-					pSim->overrideModelFlags(true, deriv);
-					pSim->updateProbabilities(pSim->pChain(),
-						pSim->pChain()->pFirst()->pNext(),
-						pSim->pChain()->pLast()->pPrevious());
-					Chain * pChain = pSim->pChain();
-					pChain->createInitialStateDifferences();
-					pSim->createEndStateDifferences();
-					delete pCurrent;
-					pCurrent = pChain->copyChain();
-					task.permutationLength = pSim->currentPermutationLength();
+				// as mlPeriod
+				std::unique_ptr<MLSimulation> pSim(
+					new MLSimulation(row.pData, pModel));
+				setUpMLSimulation(pSim.get(), pModel, row.groupPeriod,
+					task.permutationLength, pCurrent);
+				runMLSteps(pSim.get(), row.period, nrunMH[task.row], true,
+					deriv);
+				finishMLChain(pSim.get());
+				delete pCurrent;
+				pCurrent = pSim->pChain()->copyChain();
+				task.permutationLength = pSim->currentPermutationLength();
 
-					size_t res = (size_t) b * nRows + task.row;
-					const vector<DependentVariable *> & rVariables =
-						pSim->rVariables();
-					int nv = rVariables.size();
-					accepts[res].assign(nv * NBRTYPES, 0);
-					rejects[res].assign(nv * NBRTYPES, 0);
-					aborts[res].assign(NBRTYPES, 0);
-					for (int i = 0; i < NBRTYPES; i++)
-					{
-						aborts[res][i] = pSim->aborts(i);
-						for (int j = 0; j < nv; j++)
-						{
-							accepts[res][i + NBRTYPES * j] =
-								rVariables[j]->acceptances(i);
-							rejects[res][i + NBRTYPES * j] =
-								rVariables[j]->rejections(i);
-						}
-					}
-					if (returnDeps)
-					{
-						pSim->gotoLastState();
-						copySimulatedValues(pSim.get(), &values[res]);
-					}
-					std::fill(derivs.begin(), derivs.end(), 0.0);
-					std::fill(score.begin(), score.end(), 0.0);
-					computeMLScores(specs, row.period, row.group, pSim.get(),
-						&derivs, &score);
-					scores[res] = score;
-					if (deriv)
-					{
-						derivatives[res] = derivs;
-					}
+				size_t res = (size_t) b * nRows + task.row;
+				int nv = pSim->rVariables().size();
+				accepts[res].assign(nv * NBRTYPES, 0);
+				rejects[res].assign(nv * NBRTYPES, 0);
+				aborts[res].assign(NBRTYPES, 0);
+				copyMLCounts(pSim.get(), accepts[res].data(),
+					rejects[res].data(), aborts[res].data());
+				if (returnDeps)
+				{
+					pSim->gotoLastState();
+					copySimulatedValues(pSim.get(), &values[res]);
 				}
-			}
-		}
-		catch (const std::exception & e)
-		{
-			std::lock_guard<std::mutex> lock(errorMutex);
-			if (!failed.exchange(true))
-			{
-				firstError = e.what();
-			}
-		}
-		catch (...)
-		{
-			std::lock_guard<std::mutex> lock(errorMutex);
-			if (!failed.exchange(true))
-			{
-				firstError = "unknown error in a simulation thread";
+				std::fill(derivs.begin(), derivs.end(), 0.0);
+				std::fill(score.begin(), score.end(), 0.0);
+				computeMLScores(specs, row.period, row.group, pSim.get(),
+					&derivs, &score);
+				scores[res] = score;
+				if (deriv)
+				{
+					derivatives[res] = derivs;
+				}
 			}
 		}
 	};
@@ -1402,23 +1409,7 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	{
 		nThreads = tasks.size();
 	}
-	vector<std::thread> pool;
-	try
-	{
-		for (int i = 1; i < nThreads; i++)
-		{
-			pool.emplace_back(worker);
-		}
-	}
-	catch (...)
-	{
-		// fewer threads could be started: the others share the work
-	}
-	worker();
-	for (unsigned i = 0; i < pool.size(); i++)
-	{
-		pool[i].join();
-	}
+	workers.run(nThreads, worker);
 
 	// store the chains (also after an error, so the model stays usable) and
 	// the mean of the adapted permutation lengths
@@ -1444,10 +1435,7 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 			pModel->currentPermutationLength(rows[r].period, sum / count);
 		}
 	}
-	if (failed.load())
-	{
-		throw std::runtime_error(firstError);
-	}
+	workers.rethrowFirst();
 
 	for (int r = 0; r < nRows; r++)
 	{

@@ -19,6 +19,7 @@
 #include "utils/FastMath.h"
 #include "data/ActorSet.h"
 #include "utils/Random.h"
+#include "utils/Utils.h"
 #include <Rinternals.h>
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
@@ -824,7 +825,7 @@ void BehaviorVariable::accumulateDerivatives() const
 				product[effect1] +=
 					this->levaluationEffectContribution[2][effect1] *
 					this->lprobabilities[2];
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("eval up effect 1 %d %f %f \n", effect1,
 						this->levaluationEffectContribution[2][effect1],
@@ -837,7 +838,7 @@ void BehaviorVariable::accumulateDerivatives() const
 					this->lcreationEffectContribution[2][creation1] *
 					this->lprobabilities[2];
 
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("creation up effect 1 %d %f %f \n",
 						effect1,
@@ -853,7 +854,7 @@ void BehaviorVariable::accumulateDerivatives() const
 				product[effect1] +=
 					this->levaluationEffectContribution[0][effect1] *
 					this->lprobabilities[0];
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("eval down effect 1 %d %f %f \n", effect1,
 						this->levaluationEffectContribution[0][effect1],
@@ -865,7 +866,7 @@ void BehaviorVariable::accumulateDerivatives() const
 				product[effect1] +=
 					this->lendowmentEffectContribution[0][endowment1] *
 					this->lprobabilities[0];
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("endow down effect 1 %d %d%f %f \n", effect1,
 						endowment1,
@@ -997,11 +998,11 @@ void BehaviorVariable::accumulateDerivatives() const
 				pEffect2 = this->pCreationFunction()->rEffects()[creation2];
 			}
 
-			if (R_IsNaN(product[effect1]))
+			if (R_IsNaN(product[effect1]) && onRThread())
 			{
 				Rprintf("effect 1 %d \n", effect1);
 			}
-			if (R_IsNaN(product[effect2]))
+			if (R_IsNaN(product[effect2]) && onRThread())
 			{
 				Rprintf("effect2 %d \n", effect2);
 			}

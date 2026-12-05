@@ -3,6 +3,72 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
+## Current state (after Step 21)
+
+The steps below are in the order they were made; some were later changed or
+taken back. This is what the package does now.
+
+**Default call (no `nbrNodes`, or `useCluster = FALSE`).** Serial, with the
+same random numbers as the original package. The results are those of the
+original package, with two exceptions:
+- Step 13 fixed two bugs, and that changes results for these effects only:
+  `avDeg`, and the `sameXTransTrip` / `diffXTransTrip` / `sameXTransRecTrip` /
+  `diffXTransRecTrip` family with non-integer covariates.
+- The continuous behaviour model (ex4) differs in the last bits (≤ 7e-12),
+  because of the fast `exp` of Step 6.
+
+It is faster: s50 by ×2.2 (network), ×2.7 (network + behaviour) and ×2.6 (ML)
+(Benchmark B.2). The speed-ups come from these steps, all bit-identical:
+- Steps 1, 3: exception-safe entry points, the type-B loop guard.
+- Steps 4–8, 11, 12: hot-path and batched effect contributions, covariate
+  access.
+- Steps 15, 18.2, 18.3: incremental ML `setStateBefore`, the ML probability of
+  one alter, fewer copies.
+- Step 19: `reformatDerivs` in base matrices, `getScores` through the parsed
+  specs.
+- Step 21: shared helpers, no `Rprintf` off R's thread.
+
+**With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
+The work runs in k threads in the same process. There are no options, no
+arguments and no messages about threads (Step 20).
+- Method of moments: the simulations of a phase 2 step / phase 1 and 3
+  iteration are run in k threads, one random stream per simulated period
+  (Steps 9, 10). Phase 2 uses the Step 10 scaling of gain and subphase
+  lengths. The old rule did not converge for larger k (Step 10.3).
+- ML: the periods of every ML iteration run in threads, and phase 3 runs k
+  independent chains per period (Steps 17, 18).
+- The results are reproducible for a given seed and k. Compared with the
+  original package's PSOCK run, the random numbers differ, so the results
+  agree within Monte Carlo error.
+- s50 with k = 4: ×4.5 (network), ×4.4 (network + behaviour), ×5.1 (ML)
+  against the original serial run (20.3).
+- Cases the threads do not cover still use a PSOCK cluster, as before (Steps
+  10, 18): finite differences, chains, change contributions, `phase2imp`, the
+  chain store.
+
+**With a cluster in `cl`.** PSOCK as in the original package. Phase 3 is sent
+in chunks (Step 2), and phase 2 uses the Step 10 scaling.
+
+**Taken back or superseded:**
+- Step 9's `options(RSiena.threads)`, Step 10's `RSiena.nodeThreads` and
+  `RSiena.nodeScaling = "legacy"`, and the hidden `x$parallelChunkSize` /
+  `x$mlBatchSize`: all removed (Step 20).
+- Step 16's threads by default, and Step 17's 8 ML chains by default: taken
+  back in Steps 18 and 19. There is no parallelization without `nbrNodes`.
+- Compiler flags / PGO: an experiment only; the Makevars are unchanged.
+- `man/siena.Rd` and `tests/newparallel.*` are as in the original package.
+
+**Not changed:**
+- The "Potential bugs" below. They are left for the maintainers, except the
+  two fixed in Step 13.
+- The commented-out settings code in
+  `NetworkVariable::calculateTieFlipProbabilities`.
+
+**Verification references:** `dev/verify/baseline_v2.rds` (original package)
+and `dev/verify/dev_step14_v2.rds`. Every step since 14 is IDENTICAL to the
+latter. The libraries are `dev/verify/lib_baseline` (original) and
+`dev/verify/lib_dev` (current).
+
 ## How results are verified
 
 * `dev/verify/run_examples.R <lib> <out.rds>` runs the examples of `?siena07`
@@ -55,8 +121,9 @@ baseline library: identical.
 | 17 (**ML phase 3 with 8 independent chains in threads**: other random numbers) | with `RSiena.threads = 1`: IDENTICAL (`ml_check.R`, run_examples); default: theta unchanged (phase 3 does not change it), se within Monte Carlo error (see 17.4) |
 | 18 (ML: chains = `nbrNodes`, all ML iterations threaded by period; single-alter ML probability; fewer network copies in the statistics) | with `RSiena.threads = 1`: all 10 runs, `ml_check.R`, `effects_identity.R` and the new `missing_check.R` IDENTICAL to step 17; default ML: theta and se within Monte Carlo error (see 18.4) |
 | Benchmark (s50, default `siena07()`; no code change) | serial theta identical to the original; default within Monte Carlo error; speed-up × 4.4–5.5 (see "Benchmark" at the end) |
-| 20 (**no thread options**: threads exactly when nbrNodes >= 2; options `RSiena.threads`, `RSiena.nodeThreads`, `RSiena.nodeScaling`, the hidden `x$parallelChunkSize`/`x$mlBatchSize`, the Report lines and the Rd paragraph removed) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL; ML `nbrNodes = 4` IDENTICAL to Step 18/19; s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 19 (see 20.3) |
 | 19 (**no threads unless the user asks**: default serial again; `reformatDerivs` in base matrices; `getScores` through the parsed specs) | default: run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL to the serial references; ML with `nbrNodes = 4` IDENTICAL to Step 18 (see 19.4) |
+| 20 (**no thread options**: threads exactly when nbrNodes >= 2; options `RSiena.threads`, `RSiena.nodeThreads`, `RSiena.nodeScaling`, the hidden `x$parallelChunkSize`/`x$mlBatchSize`, the Report lines and the Rd paragraph removed) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL; ML `nbrNodes = 4` IDENTICAL to Step 18/19; s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 19 (see 20.3) |
+| 21 (no `Rprintf` off R's thread; one per-period core for the serial and threaded entry points; dev/verify cleaned) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R`, ML `nbrNodes = 4`, s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 20; PSOCK via `cl` and `tests/newparallel.R` OK (see 21.4) |
 
 ---
 
@@ -2173,3 +2240,87 @@ phase2imp, the chain store, as since Step 10/18).
 - A PSOCK cluster given in `cl` (`nbrNodes = 2`) still works. (`siena07`
   stops a cluster given in `cl` itself, as in the original package; the dev
   scripts therefore do not stop it again.)
+
+---
+
+## Step 21 — no `Rprintf` off R's thread; one per-period core; dev/verify cleaned
+
+### 21.1 No R API calls from worker threads
+`Rprintf` (like every R API function) may only be called from R's main
+thread. Some diagnostics on paths that also run in the worker threads
+(Steps 9, 10, 17, 18) still called it. Results do not change.
+- `src/utils/Utils.h:127-131`, `Utils.cpp:66-77`: new `setRThread()`, which
+  records the calling thread's id, and `onRThread()`.
+- `src/init.cpp:99`: `R_init_RSiena` calls `setRThread()`, so R's thread is
+  the one that loads the package.
+- `src/model/variables/NetworkVariable.cpp:1636, 1675, 1745, 1752`: these
+  four places printed details with `Rprintf` and then threw. The details are
+  now in the exception's message (helper `nanScoreMessage`, line 60), so
+  nothing is printed off R's thread. The entry point turns the message into
+  an R error on R's thread; in the threaded paths `WorkerPool` rethrows it
+  there (21.2).
+- `src/model/variables/BehaviorVariable.cpp:828, 841, 857, 869, 1001, 1005`
+  (NaN in the score products) and `src/model/EpochSimulation.cpp:896` (loglik
+  not finite): these print only and do not throw. They now print only on R's
+  thread, so serial runs show exactly what they showed before.
+
+### 21.2 One per-period core for the serial and threaded entry points (`src/siena07models.cpp`)
+`forwardModel` / `forwardModelThreaded` and `mlPeriod` / `mlChainsThreaded`
+each repeated the work for one period and the thread handling. The shared
+code is now in helpers in the anonymous namespace:
+- `simulatePeriod` (line 175): `runEpoch`, then `State`, then
+  `StatisticCalculator`, then statistics and scores. Used at lines 609 and
+  883. The `returnActorStatistics` block of `forwardModel` builds its own
+  `State`, as it did before.
+- `setUpMLSimulation` (188): simple rates, permutation length, the
+  probabilities for missing networks / behaviour, and the copy of the start
+  chain.
+- `runMLSteps` (203): the MH steps without scores, then the last
+  `runEpoch` with the scores and derivatives asked for, then
+  `updateProbabilities`.
+- `finishMLChain` (217) and `copyMLCounts` (225): the state differences, and
+  the accept / reject / abort counts.
+- `class WorkerPool` (245): starts the threads, catches an exception in each
+  thread (and a failure to start a thread), and rethrows the first one on
+  R's thread (`rethrowFirst`). It replaces two copies of the
+  mutex / first-error / atomic-flag code (`forwardModelThreaded` line 852,
+  `mlChainsThreaded` line 1343). In the ML function the exception is rethrown
+  after the chains are stored, as before.
+- `mlPeriod` (957) uses `setUpMLSimulation` (989) and `runMLSteps` (1040).
+  `mlChainsThreaded` (1228) uses the same helpers (1374, 1376). The `Row`
+  fields `missingNetwork` / `missingBehavior` and `pConstModel`, used only
+  by the removed code, are gone.
+- `getChainProbabilities` is not changed. It does not set the permutation
+  length or the missing-data probabilities (0 MH steps), so
+  `setUpMLSimulation` would change what it does.
+
+The order of the operations and of the random draws is unchanged.
+
+### 21.3 dev/verify cleaned
+Removed:
+- the untracked `.rds` outputs of earlier steps: `dev_step3` … `dev_step13`,
+  `dev_step10_psock`, `dev_step9_serial`, `bench_*`, `bench2_*`;
+- their logs;
+- the `lib_native` and `lib_pgo` libraries of the compiler experiment.
+
+The files named in the earlier steps are therefore no longer there; their
+results are recorded here.
+
+Kept:
+- `baseline.rds` (tracked);
+- `baseline_v2.rds` and `dev_step14_v2.rds`, the current references;
+- `lib_baseline` and `lib_dev`;
+- all scripts.
+
+### 21.4 Verification
+- run_examples, all 10 runs: every stored component IDENTICAL to
+  `dev_step14_v2.rds`.
+- `ml_check.R`, `effects_identity.R`, `missing_check.R`: IDENTICAL to the
+  serial references.
+- ML, s50, `nbrNodes = 4`: theta, se, sf IDENTICAL to Steps 18–20.
+- `bench_s50.R` with `nbrNodes = 4`: theta, se, tconv.max of all three models
+  IDENTICAL to Step 19/20. Times are unchanged (net 1.15 s, netbeh 3.28 s,
+  ML 78.3 s, 1 rep).
+- A PSOCK cluster given in `cl`: OK.
+- `tests/newparallel.R`: output equals `.Rout.save` apart from the R version
+  and timing lines.

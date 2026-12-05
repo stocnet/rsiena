@@ -119,6 +119,17 @@ public:
 	InvalidIteratorException();
 };
 
+// ----------------------------------------------------------------------------
+// Section: R's thread
+// ----------------------------------------------------------------------------
+
+// Records the calling thread as R's main thread (called when the DLL loads).
+void setRThread();
+
+// Whether the calling thread is R's main thread: R API calls such as Rprintf
+// are only allowed there, not on the worker threads used with nbrNodes.
+bool onRThread();
+
 }
 
 #endif /*UTILS_H_*/

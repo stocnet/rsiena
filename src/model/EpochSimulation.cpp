@@ -893,7 +893,7 @@ double EpochSimulation::calculateLikelihood() const {
 	loglik += sumLogChoiceProbabilities;
 	// Previously this tested pMiniStep->logChoiceProbability(), but here
 	// pMiniStep is the last (dummy) ministep, not the accumulated sum.
-	if (!R_finite(loglik)) {
+	if (!R_finite(loglik) && onRThread()) {
 		Rprintf("sum choice %f\n", loglik);
 	}
 	if (this->lsimpleRates) {

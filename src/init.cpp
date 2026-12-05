@@ -4,6 +4,7 @@
 #include <exception>
 #include "siena07setup.h"
 #include "siena07models.h"
+#include "utils/Utils.h"
 
 // R stuff last redefine length macro
 #include <R.h>
@@ -95,6 +96,7 @@ static const R_CallMethodDef CallEntries[] = {
 
 void R_init_RSiena(DllInfo *dll)
 {
+    siena::setRThread();
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
     R_forceSymbols(dll, TRUE);
