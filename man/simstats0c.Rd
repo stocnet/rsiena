@@ -34,8 +34,9 @@ terminateFRAN(z, x)
     returned by \code{\link{make_specification}}.}
   \item{fromFiniteDiff}{Boolean used during calculation of derivatives
     by finite differences. Not for user use.}
-  \item{returnDeps}{Boolean. Whether to return the simulated networks in
-    Phase 3.}
+  \item{returnDeps}{Whether to return the simulated networks in
+    Phase 3: \code{TRUE}, \code{FALSE} or the number to keep
+    (see \code{\link{siena07}}).}
   \item{returnChains}{Boolean. Whether to return the chains.}
   \item{returnChangeContributions}{Boolean. Whether to return the change contributions.}
   \item{byWave}{Boolean. Whether to return the finite difference or

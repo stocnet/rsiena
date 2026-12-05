@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 21)
+## Current state (after Step 23)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -27,6 +27,12 @@ It is faster: s50 by ×2.2 (network), ×2.7 (network + behaviour) and ×2.6 (ML)
 - Step 19: `reformatDerivs` in base matrices, `getScores` through the parsed
   specs.
 - Step 21: shared helpers, no `Rprintf` off R's thread.
+- Step 22: less duplicated code (one helper for the two-step path loops,
+  `WorkerPool::runTasks`), and the profiler removed.
+
+**New argument value.** `returnDeps` also takes a whole number k: only k
+evenly spaced phase 3 simulations are kept, with estimates identical to
+`returnDeps = TRUE` (Step 23). `TRUE` and `FALSE` work as before.
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -56,7 +62,9 @@ in chunks (Step 2), and phase 2 uses the Step 10 scaling.
 - Step 16's threads by default, and Step 17's 8 ML chains by default: taken
   back in Steps 18 and 19. There is no parallelization without `nbrNodes`.
 - Compiler flags / PGO: an experiment only; the Makevars are unchanged.
-- `man/siena.Rd` and `tests/newparallel.*` are as in the original package.
+- `tests/newparallel.*` are as in the original package; `man/siena.Rd`
+  differs only in the `returnDeps` documentation (Step 23).
+- Step 4's built-in profiler (`Profiler.h`): removed in Step 22.
 
 **Not changed:**
 - The "Potential bugs" below. They are left for the maintainers, except the
@@ -125,6 +133,7 @@ baseline library: identical.
 | 20 (**no thread options**: threads exactly when nbrNodes >= 2; options `RSiena.threads`, `RSiena.nodeThreads`, `RSiena.nodeScaling`, the hidden `x$parallelChunkSize`/`x$mlBatchSize`, the Report lines and the Rd paragraph removed) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R` IDENTICAL; ML `nbrNodes = 4` IDENTICAL to Step 18/19; s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 19 (see 20.3) |
 | 21 (no `Rprintf` off R's thread; one per-period core for the serial and threaded entry points; dev/verify cleaned) | run_examples (10 runs), `ml_check.R`, `effects_identity.R`, `missing_check.R`, ML `nbrNodes = 4`, s50 benchmark with `nbrNodes = 4` IDENTICAL to Step 20; PSOCK via `cl` and `tests/newparallel.R` OK (see 21.4) |
 | 22 (two-step path helper for 12 batched functions; `WorkerPool::runTasks`; one node scaling factor; profiler removed) | run_examples, `ml_check.R`, `effects_identity.R` (all 25 affected effects), `missing_check.R`, ML `nbrNodes = 4`, s50 `nbrNodes = 4` IDENTICAL to Step 21 (see 22.5) |
+| 23 (`returnDeps = k`: keep k evenly spaced phase 3 simulations) | `TRUE`/`FALSE` paths: run_examples, `ml_check.R`, `missing_check.R` IDENTICAL; `returndeps_check.R`: estimates with k IDENTICAL to `TRUE`, kept sims IDENTICAL to the corresponding ones of `TRUE`, in all five ways of running (see 23.3) |
 
 ---
 
@@ -199,6 +208,22 @@ effect as defined in the manual. Line numbers are those of the current
    every size ≥ 1. (The contributions at lines 64, 88 use a double and are
    fine.) Settings model only; found by a static scan.
    *Suggested fix:* `1.0/(size+1)`.
+
+5a. **Maximum likelihood with `returnDeps = TRUE`: the rate scores are 0.**
+   (Found in Step 23; also in the original package.) `mlPeriod`
+   (`src/siena07models.cpp:1100`) calls `pMLSimulation->gotoLastState()` for
+   the returned dependent variables *before* `getScores` (line 1153). Going
+   to the last state resets the variables, and with them the rate scores,
+   so the scores of the basic rate parameters in `sf` are exactly 0 in every
+   iteration, phases 1 and 3. The scores of the other effects are not
+   changed. `mlChainsThreaded` (line 1394, before `computeMLScores` at 1399)
+   has the same order.
+   *Consequence:* with `maxlike = TRUE`, `returnDeps = TRUE` gives other rate
+   estimates and standard errors than `returnDeps = FALSE`. On s50 (3 waves,
+   transTrip, n3 = 200, seed 77), max |Δθ| is 1.41. The phase 3 `sf` have
+   mean 0 and sd 0 for the rates, against sd ≈ 2.6 with `FALSE`.
+   *Suggested fix:* compute the scores before `gotoLastState` (move the
+   `returnDeps` block after `getScores` / `computeMLScores`).
 
 ### B. Questions of definition (code and manual differ; possibly by design)
 
@@ -2405,3 +2430,62 @@ Build with `--preclean`, no compiler warnings.
 - PSOCK via `cl`: OK.
 - `tests/newparallel.R`: as `.Rout.save` apart from the version and timing
   lines.
+
+---
+
+## Step 23 — `returnDeps = k`: keep only k simulations
+
+### 23.1 What
+`returnDeps` (of `siena07` and `siena`) now takes:
+- `FALSE`: no simulated dependent variables (as before);
+- `TRUE`: those of all `n3` phase 3 iterations (as before);
+- a whole number k ≥ 0: those of only k iterations, evenly spaced over
+  phase 3. `k = 0` is `FALSE`; `k ≥ n3` is `TRUE`.
+
+This makes it possible to estimate with many simulations (for example
+`n3 = 5000`) but keep only, say, 1000 for `sienaGOF`. Memory then grows
+with k and not with n3, which matters for large networks.
+
+### 23.2 How
+- `R/initializeFRAN.r:20-35`: a number is turned into `returnDeps = k > 0`
+  and `returnDepsMax = k`; anything other than `TRUE`, `FALSE` or a whole
+  number ≥ 0 is an error. `z$returnDepsMax` is set at line 1003.
+  `z$returnDeps` stays logical, so all code that tests it is unchanged.
+- `R/phase3.r:48-58`: with k < n3 (after n3 is rounded up to a multiple of
+  `nbrNodes`), `z$depsKeep` marks the iterations `ceiling(i * n3 / k)`,
+  i = 1..k. Spacing is ≥ 1, so these are exactly k different iterations,
+  the last being n3. Evenly spaced rather than the first k: with ML the
+  states then come from all along the chains, not k neighbouring ones.
+- The simulations run exactly as with `returnDeps = TRUE`. The C++ code
+  still returns the variables of every simulation, but phase 3 stores them
+  only for kept iterations (`phase3.r:905, 933`); the others are dropped as
+  their batch is consumed. Extra memory is therefore at most one batch (a
+  chunk of up to 25 × `nbrNodes` simulations, 8 × `nbrNodes` with threads,
+  or one ML batch). At the end the unused list slots are removed
+  (`phase3.r:100-105`), so `sims` has exactly k elements, in order, and
+  `sienaGOF` uses all k (`length(sims)`).
+- Why not ask C++ for the variables of kept iterations only: with maximum
+  likelihood the request itself changes the rate scores (Potential bugs
+  5a). Asking only sometimes would mix the two and give estimates equal to
+  neither `TRUE` nor `FALSE`. With the method of moments the request
+  changes nothing.
+- Phase 1 behaves as with `TRUE` (as before; it is short).
+- `man/siena.Rd:56` (argument), `:305` (`sims` value) and
+  `man/simstats0c.Rd` are documented.
+
+### 23.3 Verification (`dev/verify/returndeps_check.R`, new)
+s50 (network + behaviour for MoM, network for ML), n3 = 200, k = 30, same
+seed, for serial, `nbrNodes = 4` (threads), a PSOCK cluster in `cl`, ML
+serial and ML with `nbrNodes = 4`. In all five:
+- theta, covtheta, sf of `k`, `k ≥ n3` and `TRUE` are IDENTICAL; `0`
+  equals `FALSE`; with MoM `FALSE` also equals `TRUE`;
+- `length(sims)` is k, and `sims` is IDENTICAL to `sims[ceiling(1:k * n3 /
+  k)]` of the `TRUE` run; `k ≥ n3` gives IDENTICAL `sims` to `TRUE`;
+- `sienaGOF` works on the k simulations (MoM; `sienaGOF` refuses ML
+  results);
+- `sims` takes 0.1 MB instead of 1.0 MB (s50; it is proportional to k/n3);
+- `2.5`, `-1`, `NA`, `c(1, 2)` and `"yes"` give an error.
+
+Regression: run_examples (10 runs), `ml_check.R` and `missing_check.R` are
+IDENTICAL to the references, since the `TRUE` and `FALSE` paths are
+unchanged.
