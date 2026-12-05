@@ -708,6 +708,7 @@ makeZsmall <- function(z)
 	zsmall$thetaMat <- z$thetaMat
 	zsmall$byWave <- z$byWave
 	zsmall$mlThreads <- z$mlThreads
+	zsmall$bayesThreads <- z$bayesThreads
 	zsmall
 }
 
