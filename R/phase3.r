@@ -45,6 +45,17 @@ phase3 <- function(z, x, ...)
     }
 	z$n3 <- endNit
     z$Phase3nits <- endNit
+	## returnDeps = k < n3: keep the simulated dependent variables of the k
+	## iterations ceiling(i * n3 / k), i = 1, ..., k (evenly spaced; with
+	## maximum likelihood also spread along the chains). The simulations run
+	## as with returnDeps = TRUE (same results); the others are not stored.
+	z$depsKeep <- NULL
+	if (isTRUE(z$returnDepsStored) && !is.null(z$returnDepsMax) &&
+		z$returnDepsMax < endNit)
+	{
+		k <- z$returnDepsMax
+		z$depsKeep <- seq_len(endNit) %in% ceiling(seq_len(k) * endNit / k)
+	}
 
     ## revert to original requested method for phase 3 unless symmetric
     if (z$FinDiff.method && !x$FinDiff.method &&
@@ -86,6 +97,12 @@ phase3 <- function(z, x, ...)
     }
 	z <- doPhase1or3Iterations(3, z, x, zsmall, xsmall, nits, 0, nits11,
 							   writefreq)
+	if (!is.null(z$depsKeep))
+	{
+		## only the kept iterations, in their order
+		z$sims <- z$sims[!vapply(z$sims, is.null, logical(1))]
+		z$depsKeep <- NULL
+	}
     z <- phase3.2(z,x)
     z
 }
@@ -666,6 +683,9 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 	mlChains <- if (is.null(z$mlChains)) 1L else as.integer(z$mlChains)
 	mlBatch <- max(32L, 4L * mlChains)
 	mlStarted <- FALSE
+	## returnDeps = k (phase 3, z$depsKeep): the simulations run as with
+	## returnDeps = TRUE, but only the kept iterations are stored
+	depsKeep <- if (phase == 3) z$depsKeep else NULL
 	for (nit in nits)
 	{
 		z$nit <- nit
@@ -882,7 +902,10 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 			{
 				z$sf2s <- z$sf2s + zz$fra
 			}
-			z$sims[[z$nit]] <- zz$sims
+			if (is.null(depsKeep) || depsKeep[z$nit])
+			{
+				z$sims[[z$nit]] <- zz$sims
+			}
 			z$chain[[z$nit]] <- zz$chain
 			z$changeContributions[[z$nit]] <- zz$changeContributions
 
@@ -907,7 +930,10 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 				{
 					z$sf2s <- z$sf2s + zz[[i]]$fra
 				}
-				z$sims[[z$nit + (i - 1)]] <- zz[[i]]$sims
+				if (is.null(depsKeep) || depsKeep[z$nit + (i - 1)])
+				{
+					z$sims[[z$nit + (i - 1)]] <- zz[[i]]$sims
+				}
 				## To allow returning chains and changeContributions in parallel?
 				# z$chain[[z$nit + (i - 1)]] <- zz[[i]]$chain
 				# z$changeContributions[[z$nit + (i - 1)]] <- zz[[i]]$changeContributions

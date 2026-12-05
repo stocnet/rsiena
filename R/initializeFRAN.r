@@ -17,6 +17,22 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	returnDataFrame=FALSE, byWave=FALSE,
 	returnLoglik=FALSE, onlyLoglik=FALSE)
 {
+	## returnDeps: TRUE (keep the simulated dependent variables of all phase 3
+	## iterations), FALSE (none) or a number k (k of them, evenly spaced over
+	## phase 3; see phase3). z$returnDeps is then k > 0, z$returnDepsMax k.
+	returnDepsMax <- NULL
+	if (is.numeric(returnDeps) && length(returnDeps) == 1 &&
+		!is.na(returnDeps) && returnDeps >= 0 &&
+		returnDeps == round(returnDeps))
+	{
+		returnDepsMax <- returnDeps
+		returnDeps <- returnDeps > 0
+	}
+	else if (!(is.logical(returnDeps) && length(returnDeps) == 1 &&
+		!is.na(returnDeps)))
+	{
+		stop("returnDeps must be TRUE, FALSE or a whole number >= 0")
+	}
 	##@checkNames used in initializeFRAN for siena07
 	checkNames <- function(xx, types) {
 		# checks whether names of named vectors are in names of dependent variables.
@@ -984,6 +1000,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	FRANstore(f) ## store f in FRANstore
 	z$returnDeps <- returnDeps
 	z$returnDepsStored <- returnDeps
+	z$returnDepsMax <- returnDepsMax
 	z$observations <- f$observations
 	z$returnChains <- returnChains
 	z$returnChangeContributions <- returnChangeContributions

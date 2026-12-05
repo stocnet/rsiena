@@ -53,8 +53,15 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
    a higher number; if non-numeric input is given, estimation stops.
    In non-interactive use, estimation stops anyway.
    The check is turned off by using \code{thetaBound=Inf}.}
-  \item{returnDeps}{Boolean. Whether to return the simulated networks in
-    Phase 3.}
+  \item{returnDeps}{Whether to return the simulated dependent variables
+    (networks, behaviour) of Phase 3, for example for
+    \code{\link{sienaGOF}}: \code{FALSE} (none), \code{TRUE} (all \code{n3}
+    simulations), or a whole number \code{k}: only \code{k} simulations,
+    evenly spaced over Phase 3 (all if \code{k >= n3}).
+    With a number, the estimation can use many simulations
+    (e.g., \code{n3 = 5000}) while only \code{k} (e.g., \code{1000}) are
+    kept, which saves much memory for large networks;
+    the estimates are the same as with \code{TRUE}.}
   \item{batch}{ Desired interface: \code{FALSE} gives a gui
      (graphical user interface implemented as a tcl/tk screen),
      \code{TRUE} gives a small (if \code{verbose=FALSE}) amount of printout
@@ -295,8 +302,9 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
   \item{estMeans}{Estimated means of estimation statistics.}
   \item{estMeans.sem}{If \code{x$simOnly}: Standard errors of the
     estimated means of estimation statistics.}
- \item{sims}{If \code{returnDeps=TRUE}:
-    list of simulated dependent variables (networks, behaviour).
+ \item{sims}{If \code{returnDeps} is \code{TRUE} or a number:
+    list of simulated dependent variables (networks, behaviour), one element
+    per kept simulation run.
     Networks are given as a list of edgelists, one for each period.\cr
     The structure of sims is a nested list:
     \code{sims[[run]][[group]][[dependent variable]][[period]]}.
