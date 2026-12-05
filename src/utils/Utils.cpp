@@ -11,6 +11,7 @@
 #include "Utils.h"
 #include <Rmath.h>
 #include <sstream>
+#include <thread>
 
 namespace siena
 {
@@ -58,6 +59,21 @@ double logarithmer(int x)
 InvalidIteratorException::InvalidIteratorException() :
 	std::logic_error("An attempt to use an invalid iterator")
 {
+}
+
+namespace
+{
+std::thread::id rThreadId;
+}
+
+void setRThread()
+{
+	rThreadId = std::this_thread::get_id();
+}
+
+bool onRThread()
+{
+	return std::this_thread::get_id() == rThreadId;
 }
 
 }

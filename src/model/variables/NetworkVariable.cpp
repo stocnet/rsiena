@@ -53,6 +53,18 @@
 
 using namespace std;
 
+namespace
+{
+// Error text with the details that were printed with Rprintf before (which
+// must not be called on a worker thread).
+string nanScoreMessage(const char * what, int i, int ego, int alter, int m)
+{
+	return string(what) + " (effect " + to_string(i) + ", ego " +
+		to_string(ego) + ", alter " + to_string(alter) + ", m " +
+		to_string(m) + ")";
+}
+}
+
 namespace siena
 {
 
@@ -1620,10 +1632,11 @@ void NetworkVariable::accumulateScores(int alter) const
 		m++;
 	}
 		if (alter >= m) {
-			Rprintf("this->n = %d this->m = %d m = %d alter = %d \n", this->n(),
-					this->m(), m, alter);
-		throw std::runtime_error("alter too large");
-	}
+			// no Rprintf: this may run on a worker thread
+			throw std::runtime_error("alter too large (n = " +
+				std::to_string(this->n()) + ", m = " + std::to_string(this->m()) +
+				", alter = " + std::to_string(alter) + ")");
+		}
 	for (int h = 0; h < m; h++)
 	{
 		if (this->lpermitted[h]) sumPermitted++;
@@ -1659,9 +1672,8 @@ void NetworkVariable::accumulateScores(int alter) const
 			double score = this->levaluationEffectContribution[alter][i];
 			if (R_IsNaN(score))
 			{
-				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
-					i, this->lego, alter, m);
-				throw std::runtime_error("nan score 41");
+				throw std::runtime_error(nanScoreMessage("nan score 41", i,
+					this->lego, alter, m));
 			}
 			evaluationScores[i] = score;
 		}
@@ -1730,17 +1742,15 @@ void NetworkVariable::accumulateScores(int alter) const
 		{
 			if (R_IsNaN(evaluationScores[i]))
 			{
-				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
-					i, this->lego, alter, m);
-				throw std::runtime_error("nan score 1");
+				throw std::runtime_error(nanScoreMessage("nan score 1", i,
+					this->lego, alter, m));
 			}
 			const EffectInfo * pInfo = rEvaluationEffects[i]->pEffectInfo();
 			double current = this->pSimulation()->score(pInfo);
 			if (R_IsNaN(current))
 			{
-				Rprintf("R_IsNaN error: i = %d ego = %d alter = %d m = %d\n",
-					i, this->lego, alter, m);
-				throw std::runtime_error("nan score 0");
+				throw std::runtime_error(nanScoreMessage("nan score 0", i,
+					this->lego, alter, m));
 			}
 			this->pSimulation()->score(pInfo, current + evaluationScores[i]);
 		}
