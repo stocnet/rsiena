@@ -30,7 +30,7 @@ multi_siena(data, effects,
     nbrNodes=1, clusterType=c("PSOCK", "FORK"),
     getDocumentation=FALSE)
 set_algorithm_mcmc(nprewarm=50, nwarm=50, nmain=250, 
-    nrunMHBatches=20, nImproveMH=100, 
+    nrunMHBatches=20, nImproveMH=0, 
     targetMHProb=0.25,
     nSampVarying=1, nSampConst=1, nSampRates=0,
     priorPrecFactor=1,
@@ -178,8 +178,11 @@ multi_glue(z1, z2, nwarm2=0)
      \code{mult} in \code{control_algo},
      see \code{\link{set_algorithm}}. Should be even.}
   \item{nImproveMH}{Number of iterations per \code{improveMH} step.
-        If \code{nImproveMH=0}, no \code{improveMH} steps at all.
-        It is recommended to use the default value.}
+        If \code{nImproveMH=0} (the default), no \code{improveMH} steps at
+        all: the scale factors of the proposal distributions are then
+        adapted during the pre-warming and warming phases (see Details).
+        With \code{nImproveMH > 0} the \code{improveMH} steps are done
+        as well, and their scale factors are used in the main phase.}
   \item{targetMHProb}{Desired proportion of acceptances in MH steps.
        This can be one number, or a vector of two numbers. In the latter case,
        the first number applies to the MH steps per group (for each group),
@@ -303,12 +306,30 @@ multi_glue(z1, z2, nwarm2=0)
   From this basis, \code{nprewarm} Metropolis Hastings steps are taken;
   however, if no acceptances occur in two consecutive steps, the prewarming
   phase is ended.
-  The proposal covariance matrices then are scaled, in the
-  function '\code{improveMH}', to achieve a proportion of accepted MH proposals
-  approximately equal to \code{target}.\cr
-  After initialization and scaling of the proposal covariance matrices,
-  a warming phase is done of \code{nwarm} Bayesian proposals
-  each with a number of MH steps, followed again by the function \code{improveMH}.
+  During the pre-warming and warming phases the scale factors of the
+  proposal distributions (per group, for \code{eta}, and for the joint
+  shift described below) are adapted after every iteration
+  (Robbins-Monro steps on the log scale, with gains decreasing as
+  \code{1/(n+1)^0.6}) so that the proportion of accepted MH proposals
+  approaches \code{targetMHProb}. The draws of the first half of the
+  warming phase give new proposal covariance matrices (as in the adaptive
+  Metropolis algorithm of Haario et al., 2001, combined with the earlier
+  ones with weight decreasing in the number of draws), with scale factors
+  restarted at \code{2.38^2/d}; the second half adapts these further.
+  In the main phase the proposal distributions are fixed.
+  If \code{nImproveMH > 0}, the proposal covariance matrices are also
+  scaled by the function '\code{improveMH}' after the pre-warming and after
+  the warming phase, as before, and its scale factors are used.\cr
+  The basic rate parameters are proposed on the log scale (the random walk
+  is on the log of the rates, with the Jacobian in the acceptance
+  probability), so that they stay positive and their steps are relative to
+  their size. The proposals are drawn with Cholesky factors of the proposal
+  covariance matrices, which are computed once when these change.\cr
+  If there are randomly varying parameters, every iteration has also a
+  joint shift: the same normal change is added to \code{mu} and to the
+  varying parameters of all groups, so that the group-level values and
+  their mean move together, which the separate updates do only slowly when
+  the groupwise parameters are strongly determined by \code{mu}.\cr
   If the \code{prevBayes} object is supplied, the warming phase is skipped.
   \cr
   Finally \code{nmain} repeats of \code{nrunMHBatches} are performed of a
@@ -330,11 +351,11 @@ multi_glue(z1, z2, nwarm2=0)
   it will be possible to use \code{prevAns=zz$initialResults}.
 
   Adaptive direction sampling (\code{adsChains = K >= 4}, as in package
-  Bergm): after the first \code{improveMH} the estimation continues with a
+  Bergm): after the pre-warming phase the estimation continues with a
   population of \code{K} chains, each with its own parameters and its own
   chains of the SAOM likelihood (augmented data), started from
   somewhat overdispersed values: normal perturbations with the covariance
-  matrices of the random walk proposals as tuned by \code{improveMH}, about one
+  matrices of the random walk proposals as tuned so far, about one
   posterior standard deviation (\code{adsStartThetaMat} has them).
   In every iteration each chain makes the usual steps, and then a
   differential evolution proposal (ter Braak, 2006) for the varying
@@ -348,8 +369,9 @@ multi_glue(z1, z2, nwarm2=0)
   so that the chains can be compared to judge convergence, e.g. by R-hat.
   The computing time is about \code{K} times that of the usual algorithm,
   apart from the initialization, which is done only once.
-  The chains are computed one after the other; with \code{nbrNodes >= 2}
-  each chain uses the threads for its groups and periods.
+  The SAOM chains (augmented data) of all chains of the population are
+  simulated in one call; with \code{nbrNodes >= 2} the groups and periods of
+  all chains share the threads.
   The results \code{ThinParameters}, \code{ThinPosteriorMu},
   \code{ThinPosteriorEta}, \code{ThinPosteriorSigma} and
   \code{ThinBayesAcceptances} are those of all chains together: the
@@ -463,6 +485,10 @@ multi_glue(z1, z2, nwarm2=0)
    after the warming phase}
 }
 \references{See \url{http://www.stats.ox.ac.uk/~snijders/siena/}
+
+  Haario, H., E. Saksman, and J. Tamminen (2001).
+  An adaptive Metropolis algorithm.
+  \emph{Bernoulli}, 7, 223-242.
 
   Koskinen, J.H. and T.A.B. Snijders (2007).
   Bayesian inference for dynamic social network data.

@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 26)
+## Current state (after Step 27)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -46,8 +46,15 @@ threads; before, it stopped with an error. `prevBayes` works; before, it
 stopped with an error.
 Optional adaptive direction sampling (`set_algorithm_mcmc(adsChains = K)`,
 K >= 4; Step 26): a population of K chains with differential evolution
-proposals; results over all chains together; also with `prevBayes`. The
-default (`adsChains = 1`) is unchanged.
+proposals; results over all chains together; also with `prevBayes`.
+Step 27 changed the sampler (results within MCMC error, not identical):
+scale factors adapted during prewarming/warming instead of `improveMH`
+(default `nImproveMH = 0`), proposal covariances from the warming draws,
+rates on the log scale, Cholesky draws, a joint shift of mu and all
+theta_j, the chains simulated with the current parameters (bug 12), and the
+ADS chains in one threaded call. ESS per minute ×2.5 (median) and ×3.3 (mu
+of the rate) for the usual algorithm against Step 26 (27.10). Fallback:
+branch `robert-checkpoint-ads`, library `dev/verify/lib_checkpoint`.
 
 **With `nbrNodes = k >= 2` (and `useCluster = TRUE` for `siena07`), no `cl`.**
 The work runs in k threads in the same process. There are no options, no
@@ -338,7 +345,7 @@ on the `robert` branch.
     `z$thetaMat` within the loop. The MH steps for the networks use
     parameters up to `nrunMH - 1` updates old. The log likelihoods use the
     current `z$thetaMat`. This may be intended (it saves copying), but it is
-    not the textbook Gibbs scheme. *Not changed:* it changes results.
+    not the textbook Gibbs scheme. *Fixed in Step 27.6* (user's request).
 13. **`nwarm <<- 5` and `nmain <<- 5 + nwarm`** in `initializeBayes` (lines
     2318-2319) assign into the user's global environment, not into
     `multi_siena`'s variables. The minimum values are therefore never
@@ -347,6 +354,29 @@ on the `robert` branch.
 14. **Minor:** `browser()` calls on error branches (lines 190, 223, 550)
     would stop a batch run in the debugger. `acceptsEta <<-` wrote into the
     global environment; it was fixed in Step 25.3 with no change of results.
+17. **`nSampRates >= 1` doubled the non-rate parameters in the proposal.**
+    In `sampleVaryingParameters` with `onlyRates`, `tmp` kept the current
+    values of the non-rate parameters (only the rate coordinates were
+    replaced by the random change), and `thetaOld + thetaChanges` then added
+    them to themselves. *Fixed in Step 27.5* (by the rewrite of the
+    proposals; affects only `nSampRates >= 1`, default 0).
+18. **mu and Sigma from the wrong rates when groups have more than one
+    period** (`sampleMuSigma`, lines 1406 and 1411; the starting `muTemp`,
+    3274 and 3282). `matrix(z$thetaMat[!is.na(z$thetaMat)], nGroup, ...)`
+    assumes that every block of nGroup non-NA values (taken column by
+    column) is one parameter across the groups. The rate columns are group
+    by group (g1 p1, g1 p2, g2 p1, ...), each with one non-NA value, so with
+    P >= 2 periods per group the first P rows of `Thetas` mix groups and
+    periods. Checked with 4 groups of 3 waves: "rate 1" = (g1p1, g1p2, g2p1,
+    g2p2), "rate 2" = (g3p1, g3p2, g4p1, g4p2); the other parameters are
+    correct (the G·P rate values fill exactly the first P blocks). So mu of
+    the rates reflects halves of the groups rather than periods, Sigma of
+    the rates (variances, and covariances with the other effects, which pair
+    different groups) is wrong, and the groupwise rates are shrunk towards
+    these values. One period per group is not affected. Possible fix:
+    `Thetas <- sapply(1:z$nGroup, function(i) {x <- z$thetaMat[i, ];
+    x[!is.na(x)]})[z$randomParametersInGroup, ]` (the order the prior in
+    `sampleVaryingParameters` uses). *Not changed:* it changes results.
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
 XWX1/2, cl.XWX1/2, gwesp*, the `_ego` effects, inPop_dya, Jin, Jout), and
@@ -3014,3 +3044,153 @@ started from the same initial estimate, which flatters their R-hat.)
    in one threaded call; K times as many rows also evens out the load.
 8. **Thinning**: choose the ML MH steps per batch (`mult`) and
    `nrunMHBatches` by ESS per second rather than fixed values.
+
+## Step 27 — multi_siena: the suggestions of 26.7 (user's request; results change within MCMC error)
+
+Fallback before this step: branch `robert-checkpoint-ads` (= `1678ec3`, the
+Step 26 commit) and its build `dev/verify/lib_checkpoint`. All changes are in
+`R/multi_siena.r` unless another file is named. The random-number paths
+differ from Step 26, so results agree within Monte Carlo error only (the
+user's tolerance for MCMC).
+
+### 27.1 Scale factors tuned during prewarming and warming, not by `improveMH` (item 1)
+- `adaptScaleFactors` (1161), called in every iteration of `cycleIteration`
+  (after the shift, about line 412) while `adaptScales` (1556; TRUE from 1664
+  to 1902): Robbins–Monro on the log scale, factor × exp(gain × (acceptance
+  probability − `targetMHProb`)), gain 1/(n+1)^0.6, n = `z$adaptSteps`,
+  bounded to [1e-6, 1e3]; for every group (`scaleFactors`), for eta
+  (`scaleFactorEta`) and for the shift (`scaleFactorShift`). The acceptance
+  probabilities are those of the current proposals (`z$accProbVarying`,
+  `z$accProbEta`, `z$accProbShift`), as `improveMH` uses them.
+- `set_algorithm_mcmc` default `nImproveMH = 0` (was 100; `R/set_mcmc.r:14`):
+  `improveMH` runs only if `nImproveMH > 0` (1754, 1896, 2062), and then its
+  scale factors are used, as before. Reason: 57% of the MCMC time was in
+  `improveMH` cycles whose draws are discarded.
+- Fixed in the main phase (`adaptScales <- FALSE`, 1902).
+- prevBayes: 5 unstored adaptation cycles if `nImproveMH <= 0` (2074–2105).
+- `sampleVaryingParameters` sets `z$accProbVarying` only for the full step,
+  not for the extra rate-only steps of `nSampRates` (960).
+
+### 27.2 Proposal covariances from the warming draws (item 2; Haario et al. 2001)
+- `collectDraws` (1193): during the first half of the warming phase
+  (`halfWarm`, 1855) sums and cross products of the draws, in the proposal
+  coordinates (log rates), per group and for eta, **by member** of an ADS
+  population.
+- `updateProposalCov` (1242) at the middle of warming: covariance pooled
+  within the members (the members start apart; pooling all draws let the
+  between-chain spread inflate the proposals: ADS ESS/min of mu rate fell to
+  12.8, with the within-chain version 31.0), shrunk towards the previous
+  matrix with weight n0 = 2(d+1); scale factors restart at 2.38²/d,
+  `adaptSteps` to 0; copied to all members. The second half of warming
+  adapts the scale factors to the new matrices.
+
+### 27.3 Joint shift of mu and all theta_j (item 3)
+- `sampleShift` (1094), called in `cycleIteration` when `shiftPossible()`
+  (1079: random effects, > 1 group, no incidental rates, `priorRatesFromData
+  >= 0`): d ~ N(0, `scaleFactorShift` × SigmaTemp / nGroup); theta_j + d for
+  all groups and mu + d. theta_j − mu is unchanged, so the prior of theta_j
+  given mu, Sigma cancels; the acceptance has the likelihoods of all groups
+  and the kappa prior of mu. Proposals with a rate ≤ 0 are rejected. Counts
+  in `z$shiftProposals`, `z$shiftAccepts`.
+- Reason: mu of the rate mixed worst (lowest ESS everywhere); for small
+  groups theta_j and mu are strongly dependent.
+
+### 27.4 Cholesky draws (item 4)
+- `cholSafe` (3512; ridge on failure) and `rmvnormChol` (3532); factors
+  computed once per change of the proposal matrices (`setProposalChol`, 1323)
+  and used in `sampleVaryingParameters`, `sampleConstantParameters`,
+  `adsStart`, `adsStepMember`. No more `mvrnorm` (eigen): no sign flips of
+  eigenvectors from last-bit differences (25.5), and cheaper.
+
+### 27.5 Rates on the log scale (item 5)
+- The random walk for the basic rates is on log(rate) with the Jacobian
+  sum(d[rates]) in the acceptance (`rateMaskOf` 1050, `moveCoordinates` 1063,
+  `toProposalScale` 1071). Removed: `trafo`/`antitrafo` and the truncation at
+  0.01, which made the step non-symmetric (as its own comment said).
+- `proposalToLogRates` (1333): the existing proposal covariances (for the
+  rates) to the log scale by the delta method, once (`z$proposalLogRates`);
+  `initProposals` (1308) at the start (1662) and for prevBayes (1953); the ADS
+  prevBayes covariances are computed on log rates.
+- **Potential bug 17, fixed by this rewrite:** with `nSampRates >= 1` the
+  rate-only step (`onlyRates`) returned `tmp` with the current values of the
+  non-rate parameters instead of zero change, so these were doubled in the
+  proposal (theta + theta). Now the change outside the proposed coordinates
+  is zero. Only affects `nSampRates >= 1` (default 0).
+
+### 27.6 Potential bug 12 fixed (item 6; user's request)
+- `cycleIteration` (348): `zsmall$thetaMat <<- z$thetaMat` before every
+  `bayesChainSteps`, so the SAOM chains are simulated with the current
+  parameters, not those of the start of the cycle.
+
+### 27.7 ADS chains in one threaded call (item 7)
+- C++: `EpochSimulation::basicRateParameter` / `overrideBasicRate`
+  (`src/model/EpochSimulation.h:111-114, 206-208`,
+  `src/model/EpochSimulation.cpp:997-1014`): a simulation can have its own
+  basic rates; `DependentVariable::initialize`
+  (`src/model/variables/DependentVariable.cpp:632-634`) reads them through
+  the simulation (else the Model's, as before).
+- `buildBayesRows` (`src/siena07models.cpp:421`): every row's simulation
+  keeps the rates of its own parameters (473); an optional third column of
+  CALLGRID (member, 1-based) with THETAMAT stacked member by member
+  (`BayesRow::member`, 389; `bayesMemberCount`, 401; `bayesChainIndex`
+  takes the row, 502). `bayesChainSteps` (1691) and `bayesLoglik` (1814)
+  pass it on.
+- R: `bayesChainStepsAll` (3465); `MCMCcycleADS` (688) makes one call for the
+  chains of all members per iteration and gives each member its rows
+  (`cycleIteration(..., ans=)`). Before: one call per member, and only
+  nGroup × nPeriods rows for the threads.
+- Note: header changes need `R CMD INSTALL --preclean` (stale objects gave
+  an access violation).
+- Test `dev/verify/ads_stacked_check.R` (new): in a patched copy of
+  `multi_siena`, at every iteration the log likelihoods of all members by the
+  stacked call equal those member by member: 144 comparisons, max difference
+  0 (1 and 4 threads).
+
+### 27.8 Thinning (item 8)
+No change of defaults. `nrunMHBatches` only thins what is stored, so it
+cannot raise ESS per unit of computing; the knob is `mult` (ML MH steps per
+parameter update). ESS per minute, mean over 3 seeds (model S, dev):
+
+| | mu rate | median | time | max R-hat |
+|---|---|---|---|---|
+| std, mult 2 | 9.3 | 98 | 109 s | 1.21 |
+| std, mult 5 (default) | 21.9 | 88 | 185 s | 1.05 |
+| std, mult 10 | 12.9 | 56 | 256 s | 1.06 |
+| ADS, mult 5 (default) | 31.1 | 107 | 155 s | 1.04 |
+| ADS, mult 10 | 22.3 | 78 | 251 s | 1.04 |
+
+mult 2 helps the variances of Sigma but the rate (the slowest parameter)
+mixes much worse and R-hat is poor; mult 10 is worse throughout.
+
+### 27.9 Documentation, tests
+- `man/multi_siena.Rd`: `nImproveMH = 0` default and its meaning; the
+  adaptation, the warming covariances, log rates, the shift (Details); ADS
+  starts after prewarming, all chains in one call; reference Haario et al.
+  (2001).
+- `dev/verify/ads_rhat.R`: environment variables `ADS_NIMPROVE`,
+  `ADS_METHODS`, `ADS_BATCHES`, `ADS_MULT`; the original multiSiena library
+  as `<lib1;lib2>`; returns posterior sd; acceptance of the usual runs.
+- `dev/verify/final_benchmark.R` (new): original (multiSiena 1.2.40,
+  serial), this branch serial, checkpoint and this branch with threads; std
+  and ADS; speed, ESS, R-hat, agreement of posterior means.
+- `tests/multiSiena.Rout.save` regenerated (results change within MCMC
+  error; the test sets `nImproveMH`, so `improveMH` output remains).
+- Verification with the final build: `ads_prevbayes.R` ALL OK (4 threads);
+  `ads_stacked_check.R` OK (144 comparisons, difference 0);
+  `multi_baseline.R` runs A-E all complete (results differ from Step 26, as
+  expected); `tests/multiSiena.R` runs without error.
+
+### 27.10 Evaluation against the checkpoint (model S, nmain 150, 3 seeds, 4 threads, 6 runs at once)
+ESS per minute, mean over seeds (mu rate = slowest parameter; median over
+the 9 parameters mu, eta, variances of Sigma):
+
+| | mu rate | median | max R-hat | time |
+|---|---|---|---|---|
+| checkpoint std (4 runs) | 6.7 | 28.9 | 1.08–1.23 | 286 s |
+| new std (4 runs) | 21.9 | 72.2 | 1.03–1.08 | 184 s |
+| checkpoint ADS (K = 4) | 17.6 | 83.0 | 1.02–1.11 | 174 s |
+| new ADS (K = 4) | 31.0 | 97.9 | 1.03–1.05 | 155 s* |
+
+(*different load on the machine for that round.) Acceptance in the main
+phase on target: groups 0.24, eta 0.25–0.28, shift 0.23–0.25 (checkpoint:
+eta about 0.5). Posterior means agree within MC error.

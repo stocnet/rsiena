@@ -11,7 +11,7 @@
 # *****************************************************************************/
 
 ##@set_mcmc algorithm definition
-set_algorithm_mcmc <- function(nprewarm=50, nwarm=50, nmain=250, nrunMHBatches=20, nImproveMH=100, 
+set_algorithm_mcmc <- function(nprewarm=50, nwarm=50, nmain=250, nrunMHBatches=20, nImproveMH=0, 
     targetMHProb=0.25,
     nSampVarying=1, nSampConst=1, nSampRates=0,
     priorPrecFactor=1,
