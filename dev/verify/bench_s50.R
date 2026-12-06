@@ -5,10 +5,12 @@
 ##           reciprocity) + transitive triplets
 ##   netbeh: + drink behavior: egoX, altX, simX for drink, avAlt (influence)
 ##   ml:     net, maximum likelihood (maxlike = TRUE, otherwise default)
-## Usage: Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [nbrNodes] [models]
+## Usage: Rscript dev/verify/bench_s50.R <lib> <out.rds> [reps] [nbrNodes] [models] [firstRep]
 ## (nbrNodes >= 2: useCluster = TRUE; threads in this branch, a PSOCK
-## cluster in the original package. models: comma-separated subset of
-## net,netbeh,ml; default all three)
+## cluster in the original package; set R_LIBS to <lib> so that the PSOCK
+## workers load the same build. models: comma-separated subset of
+## net,netbeh,ml; default all three. Rep r uses seed 1000 + r; firstRep
+## (default 1) lets single reps of two versions be run alternately.)
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[1], winslash = "/")
 library(RSiena, lib.loc = lib)
@@ -18,6 +20,7 @@ reps <- if (length(args) >= 3) as.integer(args[3]) else 3L
 nodes <- if (length(args) >= 4) as.integer(args[4]) else 1L
 models <- if (length(args) >= 5) strsplit(args[5], ",")[[1]] else
 	c("net", "netbeh", "ml")
+firstRep <- if (length(args) >= 6) as.integer(args[6]) else 1L
 setwd(tempdir())
 
 fr <- sienaDependent(array(c(s501, s502, s503), dim = c(50, 50, 3)))
@@ -41,7 +44,7 @@ one <- function(name, alg, data, eff, rep)
 	res[[length(res) + 1]] <<- list(model = name, rep = rep, elapsed = el,
 		theta = a$theta, se = sqrt(diag(a$covtheta)), tconv.max = a$tconv.max)
 }
-for (r in seq_len(reps))
+for (r in firstRep - 1L + seq_len(reps))
 {
 	seed <- 1000 + r
 	if ("net" %in% models)

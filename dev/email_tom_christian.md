@@ -15,7 +15,8 @@ are in `dev/verify/`.
 By default (no `nbrNodes`), `siena()` / `siena07()` give exactly the same
 results as 1.6.14, with the same random numbers, only faster. On s50, `siena07()`
 is about 2.2 times as fast for a network, 2.7 times for network + behaviour,
-and 2.6 times for ML. These gains come from changes in the C++ code: the
+and 2.5 times for ML. On a larger network (300 actors) it is 5.5 to 8.8
+times as fast, more so with more effects. These gains come from changes in the C++ code: the
 frequently used effect calculations, covariate access, the ML probability of
 a ministep, and fewer copies of networks and data. I checked each change
 for bit-identical results on a set of reference runs and on all effects.
@@ -40,7 +41,7 @@ Without `nbrNodes`, nothing runs in parallel.
   change contributions, the chain store, `lrt` and `phase2imp` with their
   likelihoods of stored chains, and `storeScores` in `multi_siena`.
 - Compared with the original at the same number of cores (its PSOCK
-  cluster), on s50 with k = 4 the method of moments is 2.5 to 3.4 times as
+  cluster), on s50 with k = 4 the method of moments is 2.9 to 3.3 times as
   fast. That is despite twice as many phase 2 simulations, which the new
   rule needs for convergence. ML with k = 2 is 2.7 times as fast. (The
   original allows at most k = 2 for ML here, one process per period.)
@@ -67,13 +68,17 @@ that:
   a group does not have are latent parameters without likelihood, so they
   do not affect the posterior of the other parameters.
 - In a benchmark against multiSiena 1.2.40 (25-actor groups, 3 seeds), the
-  serial run is about 2.3 times as fast, with the same single core. With 4
-  threads it is 5.6 times as fast as the original, which could only run
+  serial run is about 2.1 times as fast, with the same single core. With 4
+  threads it is 5.4 times as fast as the original, which could only run
   serially (its `nbrNodes` failed). The effective sample size per minute is
-  5 times as high serially for the slowest parameter, and 18 to 25 times
+  5 times as high serially for the slowest parameter, and 17 to 26 times
   with 4 threads. R-hat improved
   from 1.12 to 1.02-1.05, and the posterior means agree with the original
   within Monte Carlo error.
+
+All timings were measured on one laptop (Intel i7-14650HX) with the CPU
+at full speed, which I monitored during the runs, the two versions
+alternating; section 1.4 of the overview describes the conditions.
 
 4. Bugs
 

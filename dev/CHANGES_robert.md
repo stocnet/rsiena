@@ -609,8 +609,8 @@ and 4 of 5 `effects_identity.R` groups identical).
 - **The chains use the current parameters** (`cycleIteration`, 336;
   potential bug 12): before, the parameters of the start of the cycle, up to
   `nrunMH − 1` updates old.
-- Effect (model S, 4 threads): ESS per minute ×2.5 (median) and ×3.3 (mu of
-  the rate) against the sampler before; posterior means within Monte Carlo
+- Effect (model S, 4 threads): ESS per minute ×1.9 (median) and ×2.2 (the
+  slowest parameter, mostly mu of the rate) against the sampler before; posterior means within Monte Carlo
   error (10.2).
 
 ### 7.4 Adaptive direction sampling, optional (`set_algorithm_mcmc(adsChains = K)`, `R/set_mcmc.r:22-52`)
@@ -809,62 +809,95 @@ and 4 of 5 `effects_identity.R` groups identical).
 
 ## 10. Benchmarks
 
-### 10.1 `siena07` on s50 (`dev/verify/bench_s50.R`; default algorithm, nsub 4, n3 1000; 3 waves; mean of 3 reps, seeds 1001-1003; machine otherwise idle)
+All benchmarks: 6 December 2026, one sequence of runs, the original and
+this branch alternating, on the machine of 10.4 with the CPU speed
+recorded. Times are elapsed (wall clock).
+
+### 10.1 `siena07` on s50 (`dev/verify/bench_s50.R`; default algorithm, nsub 4, n3 1000; 3 waves; mean of 3 reps, seeds 1001-1003)
 - Models: MoM network (default effects + transTrip), MoM network +
   behaviour (drink: egoX, altX, simX, avAlt), ML network.
+- The 3 reps of a configuration differ by at most 4% (range in brackets).
 
 | model | `nbrNodes` | original 1.6.14 | this branch | factor |
 |---|---|---|---|---|
-| MoM network | 1 | 4.41 s | 1.98 s | ×2.2 |
-| MoM network + behaviour | 1 | 12.98 s | 4.76 s | ×2.7 |
-| ML network | 1 | 400.2 s | 155.1 s | ×2.6 |
-| MoM network | 4 | 3.02 s (PSOCK) | 0.89 s | ×3.4 |
-| MoM network + behaviour | 4 | 8.03 s (PSOCK) | 3.16 s | ×2.5 |
-| ML network | 2 | 235.7 s (PSOCK) | 86.6 s | ×2.7 |
-| ML network | 4 | stops ("Not enough observations to use the nodes") | 74.2 s, one chain per period in phases 1-2 | |
+| MoM network | 1 | 4.23 s (4.02-4.37) | 1.93 s (1.84-1.98) | ×2.2 |
+| MoM network + behaviour | 1 | 12.40 s (12.17-12.53) | 4.66 s (4.55-4.78) | ×2.7 |
+| ML network | 1 | 390.6 s (385.7-400.0) | 153.7 s (152.8-155.3) | ×2.5 |
+| MoM network | 4 | 2.96 s (PSOCK) | 0.91 s | ×3.3 |
+| MoM network + behaviour | 4 | 8.22 s (PSOCK) | 2.80 s | ×2.9 |
+| ML network | 2 | 232.3 s (PSOCK) | 86.8 s | ×2.7 |
+| ML network | 4 | stops ("Not enough observations to use the nodes") | 61.2 s (60.7-61.9), 2 chains per period in phases 1-2 (5.5) | |
 
+- Serial theta identical to the original in every rep (3 decimals
+  printed).
 - With 4 nodes the method of moments runs about twice the phase 2
   simulations of the original rule (5.4).
-- ML with 4 nodes and the extra chains of 5.5: ×1.2 faster than with one
-  chain per period (about 320 s against 386 s, both measured in alternating
-  runs on the same machine when it was about 5× slower than for the table).
-- Against the original serial run, 4 nodes are ×4.9 (network), ×4.1
-  (network + behaviour) and ×5.4 (ML) faster; that mixes code speed and
+- ML with 4 nodes and the extra chains of 5.5: 61.2 s against 86.8 s with
+  2 nodes (one chain per period).
+- Against the original serial run, 4 nodes are ×4.6 (network), ×4.4
+  (network + behaviour) and ×6.4 (ML) faster; that mixes code speed and
   cores.
 - Theta with `nbrNodes`: differences of the 3-rep means at most 0.03 (MoM)
-  and 0.15 (ML rates, se ≈ 0.7).
+  and 0.19 (ML rates, se ≈ 0.7).
 - Where the time goes now: `.Call` is 71% (network), 82% (network +
   behaviour) and 98-99% (ML) of the R profile.
 
-### 10.2 `multi_siena` (`dev/verify/final_benchmark.R`; model S: 6 groups of 25 actors, random density, reciprocity, transitive triplets, fixed egoX; nmain 150 per chain; seeds 0, 10, 20; all run at the same time)
+### 10.2 `multi_siena` (`dev/verify/final_benchmark.R`; model S: 6 groups of 25 actors, random density, reciprocity, transitive triplets, fixed egoX; nmain 150 per chain; seeds 0, 10, 20; all run at the same time, at most 24 threads; means over the seeds)
 
 | configuration | threads | time (min) | max R-hat | min ESS/min | median ESS/min |
 |---|---|---|---|---|---|
-| multiSiena 1.2.40 | 1 | 32.3 | 1.12 | 1.0 | 7.9 |
-| this branch, 4 usual runs | 1 | 14.4 | 1.05 | 5.3 | 21.6 |
-| this branch, 4 usual runs | 4 | 5.8 | 1.04 | 18.2 | 57.8 |
-| this branch, ADS K = 4 | 4 | 6.0 | 1.02 | 25.0 | 68.0 |
+| multiSiena 1.2.40 | 1 | 26.1 | 1.12 | 1.2 | 9.7 |
+| this branch, 4 usual runs | 1 | 12.4 | 1.05 | 6.1 | 25.0 |
+| this branch, 4 usual runs | 4 | 4.9 | 1.04 | 21.6 | 68.8 |
+| this branch, ADS K = 4 | 4 | 4.8 | 1.02 | 31.6 | 85.0 |
 
 - multiSiena could not use `nbrNodes` (bug 9), so the equal-core comparison
-  is the serial row: ×2.25 in time, ×5.3 in minimum ESS per minute.
+  is the serial row: ×2.1 in time, ×5.0 in minimum ESS per minute. With 4
+  threads: ×5.4 in time, ×17 (usual runs) and ×26 (ADS) in minimum ESS per
+  minute.
+- Posterior means within 2.2 Monte Carlo standard errors and 0.18
+  posterior sd of the original.
 - ESS is rstan's `ess_bulk`; "min" is the slowest parameter, mostly mu of
   the rate.
 
-### 10.3 Larger networks and specific effects (serial, n = 300, `bench_large.R`, n3 = 200)
+### 10.3 Larger networks and specific effects (serial, n = 300, `bench_large.R`, nsub 1, n3 = 200; mean of 3 reps)
 
-| model | without the change | with it |
-|---|---|---|
-| 14 network + 2 behaviour effects (all of section 3; original against this branch) | 48.4 s | 9.6 s |
-| + covariate degree effects inPopX, outActX, egoXaltX, simRecipX (covariate access and tie sums, 3.4) | 19.8 s | 11.5 s |
-| + triad and distance-2 covariate effects (tables and ego parts, 3.4) | 75.0 s | 15.8 s |
+| model | original 1.6.14 | this branch | factor |
+|---|---|---|---|
+| 14 network + 2 behaviour effects | 50.3 s | 9.1 s | ×5.5 |
+| + covariate degree effects inPopX, outActX, egoXaltX, simRecipX (covariate access and tie sums, 3.4) | 64.8 s | 11.1 s | ×5.9 |
+| + triad and distance-2 covariate effects (tables and ego parts, 3.4) | 137.0 s | 15.6 s | ×8.8 |
 
-- s50 ML with six of the triad / distance-2 effects: 58.5 s → 18.7 s.
+- Theta within 3e-15 and se within 6e-13 of the original; reps within 3%.
 - Compiler flags (an experiment; the Makevars are unchanged):
   `-O3 -march=native` gives a further 8-9%, with profile-guided
   optimisation 12-17%; not usable for CRAN binaries.
 
----
+### 10.4 Test machine and conditions
+- ASUS TUF Gaming F16 laptop: Intel Core i7-14650HX (8 performance and 8
+  efficiency cores, 24 threads, base 2.2 GHz, turbo up to 5.2 GHz), 32 GB
+  RAM, mains power; Windows 11 Home, power plan "Turbo".
+- R 4.6.2 (ucrt), Rtools45 (gcc 14.3.0), the package's default flags
+  (`-O2`), both versions built the same way (`dev/verify/lib_baseline`:
+  RSiena 1.6.14 at `2c36ea4`; `dev/verify/lib_dev`: this branch).
+- CPU speed sampled every 2 s (Windows counter `% Processor Performance`,
+  weighted by the load of each logical core): a single busy core at about
+  5.1 GHz; the busy cores averaged 3.1-4.4 GHz per s50 run, 2.7-3.6 GHz per
+  `bench_large` run and 4.4 GHz over the Bayes benchmark, with no
+  systematic difference between the original and this branch.
+- The same runs in a power-saving state of the machine (every core at
+  about 1.5 GHz, the work on efficiency cores) took 1.5 to 7 times as long,
+  by different amounts for different code; for example the original's s50
+  network run took 31.7 s and this branch's network + behaviour run
+  31.7 s. Such runs are not usable for comparisons. The tables above were
+  measured at full speed and reproduce an earlier measurement
+  (4 December) within 4%.
+- Driver: each run is a separate `Rscript` call with `R_LIBS` set to the
+  library under test (so PSOCK workers load the same build);
+  `bench_s50.R`'s 6th argument `firstRep` lets single reps of the two
+  versions alternate.
 
+---
 ## 11. Development tools in `dev/verify`
 
 ### 11.1 Effect checker (`checkEffectContributions`, `src/siena07models.cpp:2579`; driver `effects_check.R`)
