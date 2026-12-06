@@ -20,11 +20,17 @@ Contents
 
 ## 1. Benchmarks
 
+All times were measured on 6 December 2026 in one sequence of runs, the
+original and the new code alternating, on the machine described in 1.4,
+with the CPU speed recorded during every run. Times are elapsed (wall
+clock) seconds or minutes.
+
 ### 1.1 Method of moments and maximum likelihood (`siena07`, s50 data, 3 waves)
 
 These runs use the default `sienaAlgorithmCreate()` (nsub 4, n3 1000),
-script `dev/verify/bench_s50.R`, with 3 reps each (seeds 1001–1003) on an
-otherwise idle machine. Times are mean elapsed seconds. The models are:
+script `dev/verify/bench_s50.R`, 3 reps each (seeds 1001–1003). Times are
+the mean of the 3 reps; the reps of a configuration differ by at most 4%.
+The models are:
 - MoM network: default effects + transTrip;
 - MoM network + behaviour: also drink with egoX, altX, simX and avAlt;
 - ML network: `maxlike = TRUE`.
@@ -36,9 +42,9 @@ against the new code, serially and in parallel.
 
 | model | original 1.6.14 | now | factor |
 |---|---|---|---|
-| MoM network | 4.41 | 1.98 | ×2.2 |
-| MoM network + behaviour | 12.98 | 4.76 | ×2.7 |
-| ML network | 400.2 | 155.1 | ×2.6 |
+| MoM network | 4.23 | 1.93 | ×2.2 |
+| MoM network + behaviour | 12.40 | 4.66 | ×2.7 |
+| ML network | 390.6 | 153.7 | ×2.5 |
 
 **Parallel (same `nbrNodes` for both versions):**
 - the original uses a PSOCK cluster of `nbrNodes` R processes;
@@ -49,26 +55,28 @@ against the new code, serially and in parallel.
 
 | model | `nbrNodes` | original 1.6.14 | now | factor |
 |---|---|---|---|---|
-| MoM network | 4 | 3.02 | 0.89 | ×3.4 |
-| MoM network + behaviour | 4 | 8.03 | 3.16 | ×2.5 |
-| ML network | 2 | 235.7 | 86.6 | ×2.7 |
-| ML network | 4 | not possible | 74.2 with one chain per period in phases 1–2; ×1.2 less with the extra chains (4.3) | (×3.2 against the original with 2) |
+| MoM network | 4 | 2.96 | 0.91 | ×3.3 |
+| MoM network + behaviour | 4 | 8.22 | 2.80 | ×2.9 |
+| ML network | 2 | 232.3 | 86.8 | ×2.7 |
+| ML network | 4 | not possible | 61.2 (2 chains per period in phases 1–2, 4.3) | (×3.8 against the original with 2) |
 
 **How much `nbrNodes` itself gains** (parallel time against the same
 version's serial time):
 
 | model | original | now |
 |---|---|---|
-| MoM network, 4 nodes | ×1.5 | ×2.2 |
-| MoM network + behaviour, 4 nodes | ×1.6 | ×1.5 |
+| MoM network, 4 nodes | ×1.4 | ×2.1 |
+| MoM network + behaviour, 4 nodes | ×1.5 | ×1.7 |
 | ML, 2 nodes | ×1.7 | ×1.8 |
+| ML, 4 nodes | not possible | ×2.5 |
 
 - **Default (no `nbrNodes`):** results are bit-identical to 1.6.14 (same
-  random numbers, same theta, se and `sf`). The one exception is the
-  continuous-behaviour model (`fastExp`, 2.2), which differs in the last
-  bits (at most 7e-12).
+  random numbers, same theta, se and `sf`); in this benchmark theta of
+  every serial run equals the original's in all printed decimals. The one
+  exception is the continuous-behaviour model (`fastExp`, 2.2), which
+  differs in the last bits (at most 7e-12).
 - **With `nbrNodes`:** results agree within Monte Carlo error (theta
-  differences of the 3-rep means at most 0.03 for MoM, and 0.15 for the ML
+  differences of the 3-rep means at most 0.03 for MoM, and 0.19 for the ML
   rates with se ≈ 0.7). The random numbers differ in each case.
 - **The two versions do not do the same work in parallel.** With m nodes,
   each phase 2 step averages m simulations.
@@ -78,39 +86,55 @@ version's serial time):
   - The new rule (g = min(√m, 2)) divides the lengths only by g, so with 4
     nodes it runs **twice** as many phase 2 simulations.
 
-  So the new code is ×2.5–3.4 faster at equal cores while doing more phase
-  2 work. Part of the network + behaviour gain is spent on that, which is
-  why `nbrNodes = 4` gains only ×1.5 there over its own serial run.
+  So the new code is ×2.9–3.3 faster at equal cores while doing more phase
+  2 work. Part of the gain is spent on that, which is why `nbrNodes = 4`
+  gains only ×1.7 over its own serial run for network + behaviour.
 - **ML with `nbrNodes`:** the periods run in threads. With more nodes than
   periods, the extra nodes run extra chains of the periods in phases 1–2,
   averaged per period, and with at least 2 chains for every period phase 2
-  is shortened (4.3). On s50 with 4 nodes this is ×1.2 faster than one chain
-  per period (measured in alternating runs when the machine was slower than
-  for the table), with theta within Monte Carlo error.
-- **Against the original serial**, the new code with `nbrNodes = 4` is ×4.9
-  (network), ×4.1 (network + behaviour) and ×5.4 (ML) faster. This mixes the
-  faster code with the extra cores. The table above separates the two.
+  is shortened (4.3). On s50, 4 nodes take 61.2 s against 86.8 s with 2
+  nodes (one chain per period), with theta within Monte Carlo error.
+- **Against the original serial**, the new code with `nbrNodes = 4` is ×4.6
+  (network), ×4.4 (network + behaviour) and ×6.4 (ML) faster. This mixes the
+  faster code with the extra cores. The tables above separate the two.
 
-### 1.2 Bayesian estimation (`multi_siena`)
+### 1.2 Larger networks (serial, `dev/verify/bench_large.R`)
+
+A synthetic network of 300 actors, 3 waves, nsub 1, n3 200; 3 reps each
+(the same seed, so the reps differ only in time; they differ by at most
+3%). Theta agrees with the original within 3e-15 and se within 6e-13.
+
+| effects | original 1.6.14 | now | factor |
+|---|---|---|---|
+| 14 network + 2 behaviour effects | 50.3 | 9.1 | ×5.5 |
+| + covariate degree effects (inPopX, outActX, egoXaltX, simRecipX) | 64.8 | 11.1 | ×5.9 |
+| + covariate triad and distance-2 effects (transTripX, simXTransTrip, altDist2, totDist2, altXOutAct, sameXTransTrip, homXOutAct, sameXOutAct) | 137.0 | 15.6 | ×8.8 |
+
+The gain grows with the size of the network and with the number of
+effects, because most of it is in the effect calculations (section 2).
+
+### 1.3 Bayesian estimation (`multi_siena`)
 
 Model S: 6 groups of 25 actors, random density, reciprocity and transitive
 triplets, fixed egoX. nmain 150 per chain, seeds 0, 10 and 20, all runs at
-the same time on the same machine. "std" means 4 independent runs of the
-usual sampler; "ads" means one run with K = 4 ADS chains. Script
-`dev/verify/final_benchmark.R`. ESS is the effective sample size (rstan
-`ess_bulk`); "min" is the slowest parameter, mostly mu of the rate.
+the same time on the same machine (at most 24 threads in use). "std" means
+4 independent runs of the usual sampler; "ads" means one run with K = 4
+ADS chains. Script `dev/verify/final_benchmark.R`. ESS is the effective
+sample size (rstan `ess_bulk`); "min" is the slowest parameter, mostly mu
+of the rate. Means over the 3 seeds.
 
 | configuration | threads | time (min) | max R-hat | min ESS/min | median ESS/min |
 |---|---|---|---|---|---|
-| original (multiSiena 1.2.40) | 1 | 32.3 | 1.12 | 1.0 | 7.9 |
-| now, std | 1 | 14.4 | 1.05 | 5.3 | 21.6 |
-| now, std | 4 | 5.8 | 1.04 | 18.2 | 57.8 |
-| now, ads | 4 | 6.0 | 1.02 | 25.0 | 68.0 |
+| original (multiSiena 1.2.40) | 1 | 26.1 | 1.12 | 1.2 | 9.7 |
+| now, std | 1 | 12.4 | 1.05 | 6.1 | 25.0 |
+| now, std | 4 | 4.9 | 1.04 | 21.6 | 68.8 |
+| now, ads | 4 | 4.8 | 1.02 | 31.6 | 85.0 |
 
 - The original is serial in every row, because its `nbrNodes` stopped with
   an error (bug 9), so no equal-core parallel comparison exists. Equal cores
-  is the serial row: ×2.25 in time, ×5.3 in min ESS/min. The 4-thread rows
-  add the extra cores.
+  is the serial row: ×2.1 in time, ×5.0 in min ESS/min. The 4-thread rows
+  add the extra cores: ×5.4 in time, ×17 (std) and ×26 (ads) in min
+  ESS/min.
 - The posterior means of mu, eta and the variances of Sigma agree with the
   original within Monte Carlo error: at most 2.2 MC standard errors, and at
   most 0.18 posterior sd.
@@ -120,6 +144,28 @@ usual sampler; "ads" means one run with K = 4 ADS chains. Script
 - The data have one period per group, for which the changes of 5.5 and 5.6
   change nothing.
 
+### 1.4 Test machine and conditions
+
+- ASUS TUF Gaming F16 laptop: Intel Core i7-14650HX (8 performance and 8
+  efficiency cores, 24 threads; base clock 2.2 GHz, turbo up to 5.2 GHz),
+  32 GB RAM, on mains power.
+- Windows 11 Home, power plan "Turbo"; R 4.6.2 (ucrt), Rtools45 (gcc
+  14.3.0), the package's own compiler flags (`-O2`); both versions built
+  the same way. The original is RSiena 1.6.14 (commit `2c36ea4`) and
+  multiSiena 1.2.40.
+- Nothing else was running apart from the usual background programs.
+- **CPU speed was measured** every 2 seconds during the runs (Windows
+  counter `% Processor Performance`, weighted by the load of each logical
+  core). A single busy core ran at about 5.1 GHz. Averaged over each run
+  the clock of the busy cores was 3.1–4.4 GHz (s50), 2.7–3.6 GHz (larger
+  networks) and 4.4 GHz (Bayes), with no difference between the original
+  and the new code (the runs alternate).
+- **Why this matters:** on the same machine in power-saving state (all
+  cores held at about 1.5 GHz, work placed on the efficiency cores) the
+  same runs took 1.5 to 7 times as long, by different amounts for
+  different code, so ratios measured in that state are not meaningful. The
+  numbers above were measured with the CPU at full speed; the first runs
+  reproduce an earlier measurement (4 December) within 4%.
 ---
 
 ## 2. Changes that every SAOM estimation uses (C++ simulation core)
