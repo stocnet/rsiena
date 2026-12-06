@@ -1550,6 +1550,18 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
  * R's generator before any thread starts, so the results depend on the R
  * seed, NCHAINS and the iterations per call, not on the number of threads.
  *
+ * CHAINSPERROW (NULL, or an integer vector of length rows; phases 1 and 2
+ * with nbrNodes > number of periods): instead of the above, every iteration
+ * runs all CHAINSPERROW[row] chains of every row, and the result of the row
+ * is the average over its chains of the derivatives and, with AVERAGESCORES
+ * (phase 2), of the scores; without it (phase 1) the scores are those of
+ * chain 0, so that their variance is that of one chain, as phase 2 expects.
+ * The counts, simulated values, log likelihood and returned chain are those
+ * of chain 0. The chains of a row are the last ones stored (as many as there
+ * are, up to CHAINSPERROW[row]), filled up with copies of the last stored
+ * one, and are stored again at the end in the same order. NCHAINS, INIT and
+ * ADDCHAINTOSTORE must be 1, FALSE and FALSE.
+ *
  * Returns list(fra, derivs, accepts, rejects, aborts, sims, logliks, chains),
  * each a list of NSIMS elements; fra[[b]] is a dim x rows matrix, derivs[[b]] (NULL if
  * !DERIV) a list of rows derivative vectors as from mlPeriod, accepts[[b]]
@@ -1561,12 +1573,15 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	SEXP EFFECTSLIST, SEXP THETA, SEXP CALLGRID, SEXP NRUNMH, SEXP NSIMS,
 	SEXP NCHAINS, SEXP THREADS, SEXP INIT, SEXP RETURNDEPS, SEXP RETURNLOGLIK,
-	SEXP RETURNCHAINS, SEXP RETURNDATAFRAME, SEXP ADDCHAINTOSTORE)
+	SEXP RETURNCHAINS, SEXP RETURNDATAFRAME, SEXP ADDCHAINTOSTORE,
+	SEXP CHAINSPERROW, SEXP AVERAGESCORES)
 {
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 	int deriv = Rf_asInteger(DERIV);
 	int nsims = Rf_asInteger(NSIMS);
+	bool averaging = !Rf_isNull(CHAINSPERROW);
+	bool averageScores = averaging && Rf_asLogical(AVERAGESCORES) == TRUE;
 	int nChains = Rf_asInteger(NCHAINS);
 	int nThreads = Rf_asInteger(THREADS);
 	bool init = Rf_asLogical(INIT) == TRUE;
@@ -1591,6 +1606,29 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	if (Rf_length(NRUNMH) < nRows)
 	{
 		throw std::invalid_argument("mlChainsThreaded: nrunMH too short");
+	}
+	// chains per row in the averaging mode; maxChains: results per (b, row)
+	vector<int> chainsPerRow(nRows, 1);
+	int maxChains = 1;
+	if (averaging)
+	{
+		if (Rf_length(CHAINSPERROW) != nRows || nChains != 1 || init ||
+			addChainToStore)
+		{
+			throw std::invalid_argument(
+				"mlChainsThreaded: wrong use of chainsPerRow");
+		}
+		const int * m = INTEGER(CHAINSPERROW);
+		for (int r = 0; r < nRows; r++)
+		{
+			if (m[r] < 1 || m[r] == NA_INTEGER)
+			{
+				throw std::invalid_argument(
+					"mlChainsThreaded: chainsPerRow < 1");
+			}
+			chainsPerRow[r] = m[r];
+			maxChains = std::max(maxChains, m[r]);
+		}
 	}
 
 	updateParameters(EFFECTSLIST, THETA, pGroupData, pModel);
@@ -1624,7 +1662,24 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 		row.permutationLength = pModel->currentPermutationLength(row.period);
 		variableCounts[r] = row.pData->rDependentVariableData().size();
 		vector<Chain *> & store = pModel->rChainStore(row.groupPeriod);
-		if (init)
+		if (averaging)
+		{
+			// the last stored chains (up to chainsPerRow), filled up with
+			// copies of the last one
+			if (store.empty())
+			{
+				throw std::logic_error("mlChainsThreaded: no stored chain");
+			}
+			int have = std::min((int) store.size(), chainsPerRow[r]);
+			row.chains.assign(store.end() - have, store.end());
+			store.erase(store.end() - have, store.end());
+			Chain * pLast = row.chains.back();
+			while ((int) row.chains.size() < chainsPerRow[r])
+			{
+				row.chains.push_back(pLast->copyChain());
+			}
+		}
+		else if (init)
 		{
 			if (store.empty())
 			{
@@ -1673,7 +1728,8 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	GetRNGstate();
 	for (int r = 0; r < nRows; r++)
 	{
-		for (int k = 0; k < nChains && k < nsims; k++)
+		int nTasks = averaging ? chainsPerRow[r] : std::min(nChains, nsims);
+		for (int k = 0; k < nTasks; k++)
 		{
 			Task task = {r, k, drawTaskSeed(), rows[r].permutationLength};
 			tasks.push_back(task);
@@ -1681,8 +1737,13 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 	}
 	PutRNGstate();
 
-	// results per (iteration, row)
-	size_t nResults = (size_t) nsims * nRows;
+	// results per (iteration, row, chain in the averaging mode); the result
+	// of (b, row) is at resultIndex(b, row, 0)
+	auto resultIndex = [&](int b, int r, int k)
+	{
+		return ((size_t) b * nRows + r) * maxChains + (averaging ? k : 0);
+	};
+	size_t nResults = (size_t) nsims * nRows * maxChains;
 	vector<vector<double> > scores(nResults);
 	vector<vector<double> > derivatives(deriv ? nResults : 0);
 	vector<vector<int> > accepts(nResults), rejects(nResults);
@@ -1704,7 +1765,12 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 			Row & row = rows[task.row];
 			Chain *& pCurrent = row.chains[task.chain];
 			stream->reseed(task.seed);
-			for (int b = task.chain; b < nsims; b += nChains)
+			// in the averaging mode every chain runs every iteration, and
+			// only chain 0 gives the counts, values, log likelihood and chain
+			bool first = !averaging || task.chain == 0;
+			int bStart = averaging ? 0 : task.chain;
+			int bStep = averaging ? 1 : nChains;
+			for (int b = bStart; b < nsims; b += bStep)
 			{
 				if (workers.failed())
 				{
@@ -1717,8 +1783,8 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 					task.permutationLength, pCurrent);
 				runMLSteps(pSim.get(), row.period, nrunMH[task.row], true,
 					deriv);
-				size_t res = (size_t) b * nRows + task.row;
-				if (returnLoglik)
+				size_t res = resultIndex(b, task.row, task.chain);
+				if (returnLoglik && first)
 				{
 					logliks[res] = pSim->calculateLikelihood();
 				}
@@ -1728,12 +1794,15 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 				task.permutationLength = pSim->currentPermutationLength();
 
 				int nv = pSim->rVariables().size();
-				accepts[res].assign(nv * NBRTYPES, 0);
-				rejects[res].assign(nv * NBRTYPES, 0);
-				aborts[res].assign(NBRTYPES, 0);
-				copyMLCounts(pSim.get(), accepts[res].data(),
-					rejects[res].data(), aborts[res].data());
-				if (returnDeps)
+				if (first)
+				{
+					accepts[res].assign(nv * NBRTYPES, 0);
+					rejects[res].assign(nv * NBRTYPES, 0);
+					aborts[res].assign(NBRTYPES, 0);
+					copyMLCounts(pSim.get(), accepts[res].data(),
+						rejects[res].data(), aborts[res].data());
+				}
+				if (returnDeps && first)
 				{
 					pSim->gotoLastState();
 					copySimulatedValues(pSim.get(), &values[res]);
@@ -1747,13 +1816,63 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 				{
 					derivatives[res] = derivs;
 				}
-				if (keepChains)
+				if (keepChains && first)
 				{
 					chainsOut[res].reset(pSim->releaseChain());
 				}
 			}
 		};
 	});
+
+	// averaging mode: the result of (b, row) is the mean over the row's
+	// chains of the derivatives and (AVERAGESCORES) of the scores
+	if (averaging && !workers.failed())
+	{
+		for (int b = 0; b < nsims; b++)
+		{
+			for (int r = 0; r < nRows; r++)
+			{
+				int m = chainsPerRow[r];
+				if (m < 2)
+				{
+					continue;
+				}
+				size_t res0 = resultIndex(b, r, 0);
+				for (int k = 1; k < m; k++)
+				{
+					size_t res = resultIndex(b, r, k);
+					if (averageScores)
+					{
+						for (size_t i = 0; i < scores[res0].size(); i++)
+						{
+							scores[res0][i] += scores[res][i];
+						}
+					}
+					if (deriv)
+					{
+						for (size_t i = 0; i < derivatives[res0].size(); i++)
+						{
+							derivatives[res0][i] += derivatives[res][i];
+						}
+					}
+				}
+				if (averageScores)
+				{
+					for (double & s : scores[res0])
+					{
+						s /= m;
+					}
+				}
+				if (deriv)
+				{
+					for (double & d : derivatives[res0])
+					{
+						d /= m;
+					}
+				}
+			}
+		}
+	}
 
 	// store the chains (also after an error, so the model stays usable) and
 	// the mean of the adapted permutation lengths; with addChainToStore the
@@ -1765,14 +1884,14 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 			for (int b = 0; b < nsims; b++)
 			{
 				const std::unique_ptr<Chain> & pChain =
-					chainsOut[(size_t) b * nRows + r];
+					chainsOut[resultIndex(b, r, 0)];
 				if (pChain)
 				{
 					pModel->chainStore(*pChain, rows[r].groupPeriod);
 				}
 			}
 		}
-		for (int k = 0; k < nChains; k++)
+		for (size_t k = 0; k < rows[r].chains.size(); k++)
 		{
 			if (!addChainToStore)
 			{
@@ -1836,8 +1955,10 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 		{
 			SEXP ll = Rf_allocVector(REALSXP, nRows);
 			SET_VECTOR_ELT(lls, b, ll);
-			std::copy(logliks.begin() + (size_t) b * nRows,
-				logliks.begin() + (size_t) (b + 1) * nRows, REAL(ll));
+			for (int r = 0; r < nRows; r++)
+			{
+				REAL(ll)[r] = logliks[resultIndex(b, r, 0)];
+			}
 		}
 		SEXP ch = R_NilValue;
 		if (returnChains)
@@ -1847,7 +1968,7 @@ SEXP mlChainsThreaded(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR,
 		}
 		for (int r = 0; r < nRows; r++)
 		{
-			size_t res = (size_t) b * nRows + r;
+			size_t res = resultIndex(b, r, 0);
 			std::copy(scores[res].begin(), scores[res].end(),
 				REAL(fra) + (size_t) r * dim);
 			int nv = variableCounts[r];

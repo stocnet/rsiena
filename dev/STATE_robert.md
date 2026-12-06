@@ -53,7 +53,7 @@ against the new code, serially and in parallel.
 | MoM network | 4 | 3.02 | 0.89 | ×3.4 |
 | MoM network + behaviour | 4 | 8.03 | 3.16 | ×2.5 |
 | ML network | 2 | 235.7 | 86.6 | ×2.7 |
-| ML network | 4 | not possible | 74.2 | (×3.2 against the original with 2) |
+| ML network | 4 | not possible | 74.2 (Step 31; Step 32 ×1.2 less) | (×3.2 against the original with 2) |
 
 **How much `nbrNodes` itself gains** (parallel time against the same
 version's serial time):
@@ -82,11 +82,15 @@ version's serial time):
   So the new code is ×2.5–3.4 faster at equal cores while doing more phase
   2 work. Part of the network + behaviour gain is spent on that, which is
   why `nbrNodes = 4` gains only ×1.5 there over its own serial run.
-- **ML with `nbrNodes`:** the new code runs the periods in threads, so
-  phases 1–2 can use at most as many cores as there are periods (2 for
-  s50). Going from 2 to 4 nodes adds phase 3 chains only, so the gain from
-  86.6 s to 74.2 s is small. Theta is identical for 2 and 4 nodes (phases
-  1–2 are the same); only the phase 3 standard errors differ.
+- **ML with `nbrNodes`:** the new code runs the periods in threads. Until
+  Step 31, phases 1–2 used at most as many cores as there are periods (2 for
+  s50), so going from 2 to 4 nodes added phase 3 chains only (86.6 s to
+  74.2 s). Since Step 32 the extra nodes run extra chains of the periods in
+  phases 1–2, averaged per period, and with at least 2 chains for every
+  period phase 2 is shortened (4.3). On s50 with 4 nodes this saves a further
+  ×1.2 (measured against Step 31 under the same machine conditions, which
+  were slower than those of the table). θ agrees with Step 31 within Monte
+  Carlo error.
 - **Against the original serial**, the new code with `nbrNodes = 4` is ×4.9
   (network), ×4.1 (network + behaviour) and ×5.4 (ML) faster. This mixes the
   faster code with the extra cores. The table above separates the two.
@@ -321,12 +325,20 @@ exponential of a sum over effects of theta × contribution.
   It uses the same total, so the result is the same.
 - Not used for settings models, or when scores or derivatives are needed.
 
-### 4.3 Periods and chains in threads (Steps 17, 18, 19, 20, 31)
+### 4.3 Periods and chains in threads (Steps 17, 18, 19, 20, 31, 32)
 These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 - **Phases 1–3:** every iteration goes through `mlChainsThreaded`
   (`src/siena07models.cpp`), with the periods running in parallel threads.
   This replaces the per-period PSOCK split, which needed `nbrNodes` =< number
   of periods.
+- **More nodes than periods, phases 1–2** (Step 32; changes results): the
+  `nbrNodes` chains are spread over the periods (each gets
+  `nbrNodes %/% periods`, the rest go to evenly spaced periods, fixed for the
+  run). Per period, the derivatives are averaged over its chains, and in phase
+  2 also the scores. Phase 1 keeps the scores of one chain, because they set
+  the standardization of phase 2. If every period has m >= 2 chains, phase 2
+  is scaled as for the method of moments (gain × g, subphase lengths / g,
+  g = min(√m, 2)). Not with `phase2imp`; phase 3 is unchanged.
 - **Phase 3:** each period runs `nbrNodes` independent chains, and iteration
   b uses chain b mod `nbrNodes`.
   - All chains start from the phase 2 chain, which is already in

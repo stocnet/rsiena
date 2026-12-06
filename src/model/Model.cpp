@@ -778,6 +778,11 @@ vector<Chain *> & Model::rChainStore(int periodFromStart)
 void Model::clearChainStore(int keep, int groupPeriod)
 {
 	int size = this->lchainStore[groupPeriod].size();
+	if (keep >= size)
+	{
+		// nothing to clear (erase with a negative count is undefined)
+		return;
+	}
 	if (keep > 0)
 	{
 		vector<Chain *>::iterator iter = this->lchainStore[groupPeriod].begin();

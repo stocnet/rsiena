@@ -3,7 +3,7 @@
 Base commit: `2c36ea4` (RSiena 1.6.14, "Merge pull request #155").
 Line numbers are those of the **new** file unless marked "old".
 
-## Current state (after Step 31)
+## Current state (after Step 32)
 
 The steps below are in the order they were made; some were later changed or
 taken back. This is what the package does now.
@@ -74,7 +74,10 @@ arguments and no messages about threads (Step 20).
   (Steps 9, 10). Phase 2 uses the Step 10 scaling of gain and subphase
   lengths. The old rule did not converge for larger k (Step 10.3).
 - ML: the periods of every ML iteration run in threads, and phase 3 runs k
-  independent chains per period (Steps 17, 18).
+  independent chains per period (Steps 17, 18). With k > number of periods,
+  phases 1–2 run k chains in all, spread over the periods and averaged per
+  period; with at least 2 chains for every period phase 2 is shortened by
+  the Step 10 scaling (Step 32).
 - The results are reproducible for a given seed and k. Compared with the
   original package's PSOCK run, the random numbers differ, so the results
   agree within Monte Carlo error.
@@ -183,6 +186,7 @@ baseline library: identical.
 | 24 (multiSiena 1.2.40 integrated unchanged) | on the original RSiena: every entry of `multi_baseline.R` IDENTICAL to multiSiena 1.2.40 (see 24.4) |
 | 25 (multi_siena: chain steps and log likelihoods in one `.Call`, cached log likelihoods, threads for `nbrNodes`, `prevBayes` crash fixed) | serial: IDENTICAL to the unchanged integration (Step 24); threads: independent of `nbrNodes` and reproducible; against multiSiena the same chain (paths identical to 1e-14 with rounded proposal covariances; see 25.5); run_examples (10 runs) IDENTICAL to Step 14 |
 | 31 (every option in threads with `nbrNodes`: finite differences, chains, change contributions, chain store, `lrt`, `phase2imp`, `storeScores`; `byGroup`/`onlyLoglik` removed; `lrt` crash fixed) | against Step 30: run_examples 9 IDENTICAL, x9 (finite differences, 2 nodes, now threads) within Monte Carlo error; `ml_check.R`, `missing_check.R`, `effects_identity.R`, `multi_baseline.R` IDENTICAL; new `threads_options.R`: all checks OK (see 31.4) |
+| 32 (ML phases 1-2: extra chains per period with nbrNodes > periods, averaged; phase 2 shortened when every period has >= 2 chains) | serial and nbrNodes <= periods IDENTICAL to Step 31; 4 nodes on s50 within Monte Carlo error, x1.2 faster; 3 nodes, options and two groups run (see 32.4) |
 
 ---
 
@@ -3667,3 +3671,89 @@ all checks OK):
    `getProbabilitiesFromC(z, getScores = TRUE)[[2]]`. The 5-actor groups of
    this check hit potential bug 26 for many seeds (also before this step);
    the check uses seeds that do not.
+
+## Step 32 — ML phases 1–2: the extra nodes run more chains per period, averaged (user's request; changes results with nbrNodes > periods)
+
+### 32.1 Why
+With `nbrNodes = k` ML ran one chain per group-period in phases 1 and 2
+(Step 17), so with more nodes than periods (s50: 2 periods, k = 4) the
+extra threads were idle until phase 3. The user asked that the extra nodes
+also simulate periods with the same parameters, and that the results be
+averaged with those of the "main" chain: more precise steps per iteration.
+When every period gets at least two chains, phase 2 is shortened as for the
+method of moments with that many simulations per step (user's choice:
+"Shorten phase 2 but only when nbrNodes = 2x periods"; implemented as
+"every period has >= 2 chains", that is k >= 2 x the number of periods).
+
+### 32.2 Design
+- **Chains per period:** `mlChainsPerRow(k, R)` (R = rows of the call grid,
+  group-periods): NULL if k <= R (nothing changes); otherwise every row gets
+  k %/% R chains and the k %% R remaining ones go to evenly spaced rows
+  (fixed for the whole estimation, so every chain stays in equilibrium for
+  its period; no random choice of periods, which would leave the chains of
+  the other periods behind). Example: 10 periods, 12 nodes: rows 1 and 10
+  get 2 chains.
+- **What is averaged:** per iteration and row, the derivatives (`dff`, the
+  information matrix of phase 1) over the row's chains, and in phase 2 also
+  the scores. In phase 1 the scores stay those of chain 0, because phase 1's
+  scores give the standardization and `sf.invcov` of phase 2 (they must have
+  the variance of one chain). Phase 3 is not changed: its covariance of the
+  scores enters the ML information (mean dff - cov sf), so averaging there
+  would bias the standard errors; phase 3 already uses k chains (Step 17).
+- **Phase 2 length:** if min(chains per row) = m >= 2, `nodeScaling(m)` =
+  min(sqrt(m), 2) is used as for MoM (Step 10.3): gain x g, the minimum
+  subphase lengths and the 200 extra iterations / g. With 4 nodes and 2
+  periods g = sqrt(2). With 3 nodes and 2 periods (2 and 1 chains) the
+  chains are averaged but phase 2 is not shortened.
+- Not with `phase2imp`, which keeps the history of one chain per period, or
+  with `addChainToStore` (`returnChains`, `lrt`) in phases 1–2.
+- The extra chains start as copies of the stored chain of their period at
+  the start of phase 1 and are stored with it; at the start of phase 3 the
+  store is cut back to one chain per period (`mlTrimChains`), from which
+  phase 3 makes its k chains as before.
+
+### 32.3 Code
+- `mlChainsThreaded` (`src/siena07models.cpp:1573`; 18 arguments, was 16):
+  `CHAINSPERROW` (NULL or integer per row) and `AVERAGESCORES`. Header
+  comment 1553-1563. Checks 1610-1632 (requires NCHAINS = 1, no INIT, no
+  ADDCHAINTOSTORE). The row's chains: the last stored ones, filled up with
+  copies (1665-1681). One task per (row, chain); the results are indexed by
+  (iteration, row, chain); only chain 0 records counts, simulated values,
+  log likelihood and the returned chain. The averaging after the threads:
+  1827-1875. All chains of a row go back to the store in their order.
+- `Model::clearChainStore` (`src/model/Model.cpp:781`): returns when `keep`
+  >= the number of stored chains; before, `erase` got a negative count
+  (undefined behaviour; not reached by the old callers).
+- `src/init.cpp:94`, `src/siena07models.h:54`: 18 arguments.
+- `R/maxlikec.r`: `maxlikec` (25) passes `z$mlChainsPerRow` in phases 1 and
+  2 (not with `addChainToStore`) and `averageScores` in phase 2;
+  `mlChainsPerRow` (144), `mlTrimChains` (163); `maxlikecThreaded` (186)
+  passes the two arguments.
+- `R/robmon.r:95-110`: sets `z$mlChainsPerRow` and, with m >= 2,
+  `z$nodeScale`, `x$firstg` and `z$gain`. `AnnouncePhase` (`R/siena07.r:631,
+  641`) already uses `z$nodeScale`; for ML it was NULL until now.
+- `R/phase1.r:718` (`makeZsmall`): passes `mlChainsPerRow` to the finite
+  difference / phase 1 copies of z.
+- `R/phase3.r:34`: `mlTrimChains(z)` at the start of ML phase 3.
+
+### 32.4 Verification
+- **Unchanged where nothing is averaged** (Step 31 library against this
+  one): `ml_check.R` (serial) IDENTICAL apart from the elapsed times;
+  `bench_s50.R` ML with `nbrNodes = 2` (2 periods, one chain each): theta
+  IDENTICAL.
+- **4 nodes on s50** (2 chains per period, phase 2 shortened by sqrt(2); 5
+  seeds, Step 31 against this step): mean theta 6.109 / 6.055, 5.077 /
+  5.118, -2.660 / -2.660, 2.248 / 2.242, 0.701 / 0.703 (differences within
+  Monte Carlo error, rate se about 0.7); across-seed sd 0.158 / 0.102,
+  0.091 / 0.113, 0.005 / 0.011, 0.027 / 0.007, 0.005 / 0.011 (5 seeds do
+  not separate these); tconv.max 0.08-0.42 / 0.19-0.35. Time: 386 s / 320 s
+  (x1.2), alternating runs, both deterministic; the machine was about 5x
+  slower than for the Step 30 table (Step 31 took 72 s there).
+- **3 nodes** (2 and 1 chains, no shortening): runs (2 seeds).
+- **Options with 4 nodes:** `returnChains` (60 iterations), `lrt` and
+  `phase2imp` run to the end.
+- **Two groups, 4 group-periods** (n3 = 60, nsub = 2): 6 nodes (chains
+  2, 1, 1, 2) and 4 nodes (one chain each) both run; theta agrees (rates
+  within 0.4, others within 0.03). A first version of this check renamed
+  `depvars` after `sienaDataCreate` and crashed R, also with the original
+  1.6.14 serially; built in the usual way, the original runs.
