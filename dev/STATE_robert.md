@@ -1,11 +1,10 @@
 # RSiena on branch `robert`: what is different from 1.6.14
 
-This document describes the package as it is now compared
-with the original (RSiena 1.6.14, base commit `2c36ea4`, and multiSiena
-1.2.40). It lists only net changes.
-
-`dev/CHANGES_robert.md` has the full history, with the reasons and checks
-for each step. Line numbers here refer to the current files.
+This document describes the package as it is now compared with the
+original (RSiena 1.6.14, base commit `2c36ea4`, and multiSiena 1.2.40).
+`dev/CHANGES_robert.md` has the details of every change: the place in the
+code, the reason, the effect on results and the checks. Line numbers here
+refer to the current files.
 
 Contents
 1. Benchmarks (method of moments, ML, Bayes)
@@ -53,7 +52,7 @@ against the new code, serially and in parallel.
 | MoM network | 4 | 3.02 | 0.89 | ×3.4 |
 | MoM network + behaviour | 4 | 8.03 | 3.16 | ×2.5 |
 | ML network | 2 | 235.7 | 86.6 | ×2.7 |
-| ML network | 4 | not possible | 74.2 (Step 31; Step 32 ×1.2 less) | (×3.2 against the original with 2) |
+| ML network | 4 | not possible | 74.2 with one chain per period in phases 1–2; ×1.2 less with the extra chains (4.3) | (×3.2 against the original with 2) |
 
 **How much `nbrNodes` itself gains** (parallel time against the same
 version's serial time):
@@ -66,7 +65,7 @@ version's serial time):
 
 - **Default (no `nbrNodes`):** results are bit-identical to 1.6.14 (same
   random numbers, same theta, se and `sf`). The one exception is the
-  continuous-behaviour model (`fastExp`, Step 6), which differs in the last
+  continuous-behaviour model (`fastExp`, 2.2), which differs in the last
   bits (at most 7e-12).
 - **With `nbrNodes`:** results agree within Monte Carlo error (theta
   differences of the 3-rep means at most 0.03 for MoM, and 0.15 for the ML
@@ -82,21 +81,15 @@ version's serial time):
   So the new code is ×2.5–3.4 faster at equal cores while doing more phase
   2 work. Part of the network + behaviour gain is spent on that, which is
   why `nbrNodes = 4` gains only ×1.5 there over its own serial run.
-- **ML with `nbrNodes`:** the new code runs the periods in threads. Until
-  Step 31, phases 1–2 used at most as many cores as there are periods (2 for
-  s50), so going from 2 to 4 nodes added phase 3 chains only (86.6 s to
-  74.2 s). Since Step 32 the extra nodes run extra chains of the periods in
-  phases 1–2, averaged per period, and with at least 2 chains for every
-  period phase 2 is shortened (4.3). On s50 with 4 nodes this saves a further
-  ×1.2 (measured against Step 31 under the same machine conditions, which
-  were slower than those of the table). θ agrees with Step 31 within Monte
-  Carlo error.
+- **ML with `nbrNodes`:** the periods run in threads. With more nodes than
+  periods, the extra nodes run extra chains of the periods in phases 1–2,
+  averaged per period, and with at least 2 chains for every period phase 2
+  is shortened (4.3). On s50 with 4 nodes this is ×1.2 faster than one chain
+  per period (measured in alternating runs when the machine was slower than
+  for the table), with theta within Monte Carlo error.
 - **Against the original serial**, the new code with `nbrNodes = 4` is ×4.9
   (network), ×4.1 (network + behaviour) and ×5.4 (ML) faster. This mixes the
   faster code with the extra cores. The table above separates the two.
-- The serial times come from the earlier benchmark (Benchmark B.2 in
-  CHANGES); the parallel ones from a later run on the same machine
-  (CHANGES, Step 30).
 
 ### 1.2 Bayesian estimation (`multi_siena`)
 
@@ -104,9 +97,8 @@ Model S: 6 groups of 25 actors, random density, reciprocity and transitive
 triplets, fixed egoX. nmain 150 per chain, seeds 0, 10 and 20, all runs at
 the same time on the same machine. "std" means 4 independent runs of the
 usual sampler; "ads" means one run with K = 4 ADS chains. Script
-`dev/verify/final_benchmark.R` (Step 27.11). ESS is the effective sample
-size (rstan `ess_bulk`); "min" is the slowest parameter, mostly mu of the
-rate.
+`dev/verify/final_benchmark.R`. ESS is the effective sample size (rstan
+`ess_bulk`); "min" is the slowest parameter, mostly mu of the rate.
 
 | configuration | threads | time (min) | max R-hat | min ESS/min | median ESS/min |
 |---|---|---|---|---|---|
@@ -123,10 +115,10 @@ rate.
   original within Monte Carlo error: at most 2.2 MC standard errors, and at
   most 0.18 posterior sd.
 - The results are not identical to multiSiena 1.2.40, because the sampler
-  was revised (section 5.4). Before that revision, Step 25 showed that the
-  code computed the same Markov chain as multiSiena.
-- These numbers still hold after Steps 28 and 29: for one period per group
-  those steps change nothing (checked to be identical).
+  is revised (5.4). With the original sampler the code computes the same
+  Markov chain as multiSiena (5.2).
+- The data have one period per group, for which the changes of 5.5 and 5.6
+  change nothing.
 
 ---
 
@@ -140,7 +132,7 @@ The method of moments, ML and Bayes all simulate through the same C++ code:
 The changes below are inside this code, so all three methods use them. All
 are bit-identical unless stated otherwise.
 
-### 2.1 Errors and memory (Step 1, Step 21)
+### 2.1 Errors and memory
 - **Exception-safe entry points** (`src/init.cpp`, the `SafeCall` template):
   - about 240 `throw` statements in the C++ code were not caught at any
     `.Call` entry point; the package relied on a terminate handler that
@@ -162,7 +154,7 @@ are bit-identical unless stated otherwise.
     the exception message;
   - diagnostics that only print do so only on R's thread.
 
-### 2.2 Tie-flip probabilities: the main hot path (Steps 4, 5, 6, 8, 12, 22)
+### 2.2 Tie-flip probabilities: the main hot path
 For every ministep the probability of each possible tie change is the
 exponential of a sum over effects of theta × contribution.
 
@@ -182,18 +174,18 @@ exponential of a sum over effects of theta × contribution.
   - a faster exp for the logits;
   - normalisation by multiplying with the reciprocal of the total;
   - logits fused into one pass.
-  - This is the one step that is **not bit-identical**: the continuous model
-    differs by up to 7e-12, and other models are identical in the stored
-    output.
+  - This is the one change that is **not bit-identical**: the continuous
+    model differs by up to 7e-12, and other models are identical in the
+    stored output.
 - **Less work per ministep:**
   - `Network` range checks no longer build a `std::string` on the fast path;
   - `Cache` uses a map reference instead of a copy;
   - `permissibleChanges` invariants are moved out of the loop;
   - `Network::operator=` reuses its storage.
-- **Contribution rows are stored only when they are read** (Step 8): only
-  for scores, derivatives or change contributions.
+- **Contribution rows are stored only when they are read:** only for
+  scores, derivatives or change contributions.
 
-### 2.3 Behaviour and covariates (Steps 7, 11, 12)
+### 2.3 Behaviour and covariates
 - **`NetworkDependentBehaviorEffect`** (avAlt, avSim, totSim, ... ): the
   per-ego alter statistics are memoised and computed only when needed. A
   behaviour ministep probability went from 35 µs to 0.66 µs.
@@ -205,36 +197,36 @@ exponential of a sum over effects of theta × contribution.
   ego.
 - **Covariate triad effects** use per-ministep tables.
 
-### 2.4 Scores, derivatives and statistics (Steps 1, 7, 9, 18)
+### 2.4 Scores, derivatives and statistics
 - `accumulateScores` makes a single pass.
 - Each derivative lookup did a full map copy; now it is a reference
   (`EpochSimulation::derivative`). `addDerivative` does one lookup instead
   of two.
 - `evaluationStatistics` loops with ego outermost.
 - `StatisticCalculator` no longer copies the network when there are no
-  missing or structural ties, which is the usual case (Step 18.3). The basic
-  rate distance is counted (`symmetricDifferenceCount`) instead of building
-  the difference network.
+  missing or structural ties, which is the usual case. The basic rate
+  distance is counted (`symmetricDifferenceCount`) instead of building the
+  difference network.
 - `getStatistics` and `getScores` first parse the R effects list into C++
   structures (`parseStatisticSpecs` / `parseMLScoreSpecs`) and then compute
   without touching R objects. This is what makes the threads possible.
 
-### 2.5 Two result-changing effect fixes (Step 13)
+### 2.5 Two result-changing effect fixes
 - avDeg and the sameXTransTrip family; see section 6.1.
 - Models without these effects are unaffected.
 
-### 2.6 Threads (Steps 9, 10, 20, 21, 22, 31)
+### 2.6 Threads
 - **Threads only with `nbrNodes`:** with `nbrNodes >= 2` (and
   `useCluster = TRUE` for `siena07`, which `siena()` sets itself) and no
   cluster in `cl`, the work runs in `nbrNodes` threads inside the R process.
   Without `nbrNodes` everything is serial, exactly as in 1.6.14. There are
   no new options or arguments.
 - **A cluster given in `cl`** is used as before (PSOCK).
-- **Every option runs in threads** (Step 31): finite differences, chains,
-  change contributions, actor statistics, log likelihoods, the chain store,
-  `lrt`, `phase2imp` and importance sampling, and `storeScores` in
-  `multi_siena`. Only the parallel-testing seed (`randomseed2`) and a FRAN
-  other than `simstats0c` / `maxlikec` still use PSOCK.
+- **Every option runs in threads:** finite differences, chains, change
+  contributions, actor statistics, log likelihoods, the chain store, `lrt`,
+  `phase2imp` and importance sampling, and `storeScores` in `multi_siena`.
+  Only the parallel-testing seed (`randomseed2`) and a FRAN other than
+  `simstats0c` / `maxlikec` still use PSOCK.
 - **Chains from threads:** a thread takes over the chain of its simulation
   (`EpochSimulation::releaseChain`), with the probabilities and change
   contributions of its ministeps. The R objects (chains, change
@@ -253,7 +245,7 @@ exponential of a sum over effects of theta × contribution.
   (`simulatePeriod`, `setUpMLSimulation`, `runMLSteps`, `finishMLChain`).
 
 ### 2.7 Other
-- **Model type B:** an endless loop is now guarded (Step 3, section 6.3).
+- **Model type B:** an endless loop is now guarded (section 6.3).
 - **Build hygiene:** the stale `src/Makevars.win` is untracked; `^dev$` is
   in `.Rbuildignore`.
 
@@ -261,7 +253,7 @@ exponential of a sum over effects of theta × contribution.
 
 ## 3. Method of moments only
 
-### 3.1 `nbrNodes` runs in threads (Steps 10, 20, 31)
+### 3.1 `nbrNodes` runs in threads
 - Phases 1 and 3 (`simstatsNodes`, `R/simstatsc.r`): the `nbrNodes`
   simulations of an iteration run as threads (`forwardModelThreaded`), with
   one stream per simulated period.
@@ -269,25 +261,23 @@ exponential of a sum over effects of theta × contribution.
   threads and are averaged.
 - `returnDeps` works from threads: the variables are copied into plain C++
   vectors and converted to R objects on R's thread.
-- **Finite differences** (Step 31): each simulation of an iteration returns
-  the seeds of its periods, and for each parameter the same simulations are
-  repeated in threads with those seeds (`FiniteDifferences`,
-  `R/phase1.r:527`). Before, the PSOCK cluster was used.
-- **`returnChains`, `returnChangeContributions`, the chain store** (Step 31)
-  also come from the threads. With several simulations per iteration the
-  chains and change contributions of all of them are now kept
-  (`R/phase3.r:943`; this was commented out), so for example
-  `sienaRIDynamics` works on a run with `nbrNodes`.
+- **Finite differences:** each simulation of an iteration returns the seeds
+  of its periods, and for each parameter the same simulations are repeated
+  in threads with those seeds (`FiniteDifferences`, `R/phase1.r:493`).
+- **`returnChains`, `returnChangeContributions`, the chain store** also come
+  from the threads. With several simulations per iteration the chains and
+  change contributions of all of them are kept (`R/phase3.r`), so for
+  example `sienaRIDynamics` works on a run with `nbrNodes`.
 
-### 3.2 Phase 2 scaling with several simulations per step (Step 10.3; changes results with `nbrNodes >= 2`)
-- `nodeScaling()` (`R/siena07.r:972`) gives g = min(√nbrNodes, 2), stored
+### 3.2 Phase 2 scaling with several simulations per step (changes results with `nbrNodes >= 2`)
+- `nodeScaling()` (`R/siena07.r:973`) gives g = min(√nbrNodes, 2), stored
   once as `z$nodeScale`.
 - The initial gain is multiplied by g, and the minimum subphase lengths and
   `n2maximum` are divided by g.
 - The old rule (gain × √m, lengths ÷ m) did not converge with 16 nodes; see
   bug F6. This applies to PSOCK clusters as well.
 
-### 3.3 Chunked PSOCK phase 3 (Step 2; bit-identical)
+### 3.3 Chunked PSOCK phase 3 (bit-identical)
 - With a PSOCK cluster, each worker now runs up to 25 phase 3 simulations
   per `clusterCall` (`simstats0cChunk`) instead of one.
 - On s50 with 4 nodes: 1066 round trips became 106, and phase 3 is 29%
@@ -295,7 +285,7 @@ exponential of a sum over effects of theta × contribution.
 - Chunking is not used for finite differences, ML, `thetaFromFile`, `lrt` or
   phase 1.
 
-### 3.4 `returnDeps = k` (Step 23)
+### 3.4 `returnDeps = k`
 - `returnDeps` also takes a whole number k: only k evenly spaced phase 3
   simulations (`ceiling(i * n3 / k)`) are kept. This works for both MoM and
   ML.
@@ -311,34 +301,35 @@ exponential of a sum over effects of theta × contribution.
 
 ## 4. Maximum likelihood only
 
-### 4.1 Incremental chain state (Step 15; bit-identical)
+### 4.1 Incremental chain state (bit-identical)
 - Each Metropolis–Hastings step evaluates the probability of a ministep in
   the state just before it (`setStateBefore`).
 - That state used to be rebuilt from the start of the chain. Now an undo
   log and change tracking on the chain move it incrementally.
 - The logits of the alters are stored contiguously.
 
-### 4.2 Probability of one alter only (Step 18.2; bit-identical)
+### 4.2 Probability of one alter only (bit-identical)
 - In the MH steps, `NetworkVariable::probability` needs only the probability
   of the ministep's own alter, and no scores or derivatives.
 - `calculateTieFlipProbabilities(onlyAlter)` now normalises only that entry.
   It uses the same total, so the result is the same.
 - Not used for settings models, or when scores or derivatives are needed.
 
-### 4.3 Periods and chains in threads (Steps 17, 18, 19, 20, 31, 32)
+### 4.3 Periods and chains in threads
 These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 - **Phases 1–3:** every iteration goes through `mlChainsThreaded`
   (`src/siena07models.cpp`), with the periods running in parallel threads.
-  This replaces the per-period PSOCK split, which needed `nbrNodes` =< number
-  of periods.
-- **More nodes than periods, phases 1–2** (Step 32; changes results): the
+  This replaces the per-period PSOCK split, which needed `nbrNodes` < number
+  of observations.
+- **More nodes than periods, phases 1–2** (changes results): the
   `nbrNodes` chains are spread over the periods (each gets
   `nbrNodes %/% periods`, the rest go to evenly spaced periods, fixed for the
-  run). Per period, the derivatives are averaged over its chains, and in phase
-  2 also the scores. Phase 1 keeps the scores of one chain, because they set
-  the standardization of phase 2. If every period has m >= 2 chains, phase 2
-  is scaled as for the method of moments (gain × g, subphase lengths / g,
-  g = min(√m, 2)). Not with `phase2imp`; phase 3 is unchanged.
+  run). Per period, the derivatives are averaged over its chains, and in
+  phase 2 also the scores. Phase 1 keeps the scores of one chain, because
+  they set the standardization of phase 2. If every period has m >= 2
+  chains, phase 2 is scaled as for the method of moments (gain × g,
+  subphase lengths / g, g = min(√m, 2)). Not with `phase2imp`; phase 3 is
+  unchanged. With `nbrNodes` ≤ periods nothing changes.
 - **Phase 3:** each period runs `nbrNodes` independent chains, and iteration
   b uses chain b mod `nbrNodes`.
   - All chains start from the phase 2 chain, which is already in
@@ -346,11 +337,11 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
   - Lag-1 autocorrelation of the phase 3 scores fell from 0.4 to about 0.05,
     and the standard errors agree with serial ones within their (large)
     Monte Carlo noise.
-- **Chains, likelihoods and the chain store** (Step 31): `mlChainsThreaded`
-  also returns the chain and the log likelihood of every iteration, and
-  with `addChainToStore` it stores every chain in the order of the
-  iterations. So `returnChains`, `lrt` (in phase 3 with the K chains) and
-  `phase2imp` run in threads too.
+- **Chains, likelihoods and the chain store:** `mlChainsThreaded` also
+  returns the chain and the log likelihood of every iteration, and with
+  `addChainToStore` it stores every chain in the order of the iterations.
+  So `returnChains`, `lrt` (in phase 3 with the K chains) and `phase2imp`
+  run in threads too.
 - **Likelihoods of stored chains** (importance sampling, `lrt`,
   `phase2imp`): `getLikelihoods` makes one call for all stored chains
   (`chainLoglikThreaded`), in threads. The results are identical to the
@@ -358,24 +349,23 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 - Serially (no `nbrNodes`) all of this runs through `mlPeriod` and
   `getChainProbabilities` as before, with the C++ speed-ups of sections 2
   and 4.1–4.2.
-- **Dead code removed** (Step 31): the `byGroup` / `onlyLoglik` branches of
-  `maxlikec`, `mlPeriod` and `initializeFRAN`. Only multiSiena's old MCMC
-  code used them; Bayes has its own entry points (5.2).
 
-### 4.4 R side (Step 19)
-- **`reformatDerivs`** (`R/maxlikec.r:266-337`): it now does its sums in
-  base matrices with one Matrix conversion at the end. The result is
-  identical, including the Matrix class, and it is about 3× faster. This
-  also removes the "implicit list embedding of S4 objects" warning with
-  `byWave`.
+### 4.4 R side
+- **`reformatDerivs`** (`R/maxlikec.r:267`): it now does its sums in base
+  matrices with one Matrix conversion at the end. The result is identical,
+  including the Matrix class, and it is about 3× faster. This also removes
+  the "implicit list embedding of S4 objects" warning with `byWave`.
 - **`getScores`** is now parse + compute (`parseMLScoreSpecs` /
   `computeMLScores`), the same code the threads use; about 100 lines less.
+- **Dead code removed:** the `byGroup` / `onlyLoglik` branches of
+  `maxlikec`, `mlPeriod` and `initializeFRAN`. Only multiSiena's old MCMC
+  code used them; Bayes has its own entry points (5.2).
 
 ---
 
 ## 5. Bayesian estimation (`multi_siena`)
 
-### 5.1 multiSiena integrated (Step 24)
+### 5.1 multiSiena integrated
 - multiSiena 1.2.40's R code (`multi_siena.r`, `bayesTest.r`,
   `multiprint.r`, `multiGOF.r`, `set_mcmc.r`), its documentation and the
   `smallNetworks` data are part of RSiena. `library(RSiena)` is enough.
@@ -388,22 +378,24 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 - With the original RSiena C++ code, the integrated version gives results
   identical to multiSiena 1.2.40 for every test case.
 
-### 5.2 Speed (Step 25; identical results to the integration)
+### 5.2 Speed (results identical to the integration)
 - Two C++ entry points do all groups and periods in one call:
   - `bayesChainSteps`: the MH steps of all chains;
   - `bayesLoglik`: all log likelihoods.
 - Before, there was one `.Call` per group and period, and the MH steps also
   computed unused scores and derivatives.
 - Log likelihoods are cached: 3 instead of 4 calls per MCMC step.
+- With the original sampler, this computes the same Markov chain as
+  multiSiena: with rounded proposal covariances the paths agree to 1e-14.
 - **`nbrNodes >= 2`** runs the rows (group × period) in threads, with one
   stream per row; reproducible for a seed. In multiSiena it stopped with an
   error (bug 9).
 - **`storeScores`** takes the scores from `bayesLoglik` too (in threads with
-  `nbrNodes`); they are identical to those of the former serial
-  `getProbabilitiesFromC` (Step 31).
+  `nbrNodes`); they are identical to those of the serial
+  `getProbabilitiesFromC`.
 - **`prevBayes`** works; it used to stop with an error (bug 10).
 
-### 5.3 Adaptive direction sampling, optional (Step 26)
+### 5.3 Adaptive direction sampling, optional
 - `set_algorithm_mcmc(adsChains = K)` with K ≥ 4 runs a population of K
   chains. Each also makes a differential-evolution proposal
   theta + γ(theta_a − theta_b) + e, with a and b from the other half of the
@@ -417,7 +409,7 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
   rate (`EpochSimulation::overrideBasicRate`).
 - The default `adsChains = 1` is the usual sampler.
 
-### 5.4 Revised sampler (Step 27; results change within MCMC error)
+### 5.4 Revised sampler (results change within MCMC error)
 - **Scale factors** are tuned by Robbins–Monro during prewarming and
   warming, and fixed in the main phase. The default is now
   `nImproveMH = 0`; `improveMH` had taken 57% of the time with discarded
@@ -433,7 +425,7 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
   truncating them at 0.01 (which was not a symmetric MH step).
 - **The chains use the current parameters** (bug 12).
 
-### 5.5 Groups with different numbers of periods (Step 28)
+### 5.5 Groups with different numbers of periods
 - Before, `multi_siena` stopped with "Not all groups have the same number of
   periods".
 - **How it works:**
@@ -448,15 +440,15 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 - Print, summary, `extract_posteriorMeans`, `test_parameter`, `simulate`,
   ADS, `prevBayes` and `multi_glue` handle it.
 
-### 5.6 Read of all Bayesian functions (Step 29)
-- Bugs 19–24 fixed (section 6.4).
-- Bugs 11, 13, 14 and 25 noted (section 7.4).
+### 5.6 Other fixes
+- Bugs 18–24 fixed (section 6.4).
+- Bugs 11, 13, 14, 25 and 26 noted (section 7.3).
 
 ---
 
 ## 6. Bugs that were fixed
 
-### 6.1 Effects (change results only for models that use them; Step 13)
+### 6.1 Effects (change results only for models that use them)
 
 #### F1. avDeg — average out-degree
 - **Description (manual):** the out-degree of i multiplied by the average
@@ -522,7 +514,7 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
   checked to be identical. For a non-integer covariate the targets change,
   for example 120 → 4 same-z triplets.
 
-### 6.2 C++ infrastructure (Step 1; no change of results)
+### 6.2 C++ infrastructure (no change of results)
 | id | what was wrong | fix |
 |---|---|---|
 | B1 | C++ exceptions were not caught at the `.Call` boundary; the terminate handler called `Rf_error` (undefined behaviour, could crash R) | `SafeCall` wrapper on all entry points |
@@ -535,7 +527,7 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 | B6 | with `STANDALONE`, `nextExponential` etc. had no return statement | dead code removed |
 | B7 | `getChainProbabilities`: dead `if (deriv)` branches with a possibly uninitialised pointer | removed |
 | B8 | `mlPeriod` duplicated freshly allocated R objects | removed |
-| 18.2 | the "total probability non-positive" path leaked an iterator | deleted before the throw |
+| — | the "total probability non-positive" path leaked an iterator | deleted before the throw |
 
 ### 6.3 Algorithm
 - **F5. Endless loop with model type B** (`NetworkVariable.cpp:2196-2223`):
@@ -554,8 +546,8 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
     up its deterministic progress, which goes with gain × number of steps.
   - Now gain × g and lengths ÷ g, with g = min(√m, 2). This changes results
     with `nbrNodes >= 2` within MC error.
-- **ML with `lrt = TRUE` always stopped** at the end of phase 3 (Step 31):
-  `R/phase3.r:480` called `"clearStoredChains"` by its name, which
+- **ML with `lrt = TRUE` always stopped** at the end of phase 3:
+  `R/phase3.r:486` called `"clearStoredChains"` by its name, which
   `R_forceSymbols` does not allow. Now `C_clearStoredChains`; a crash only.
 - **`effectsDocumentation.r:124`:** `class(x) == "character"` was used to
   test an `all.equal` result; now `!isTRUE(x)`.
@@ -794,7 +786,7 @@ Notation for the behaviour effects:
   ...
   getScores(EFFECTSLIST, period, group, pMLSimulation.get(), &derivs, &score);   // line 1474
   ```
-  `mlChainsThreaded` has the same order (lines 1736-1743).
+  `mlChainsThreaded` has the same order (lines 1807, 1812).
 - **Why it is wrong:** `gotoLastState` resets the variables, and with them
   the accumulated rate scores, before the scores are read.
 - **Consequence:** with `maxlike = TRUE`, `returnDeps = TRUE` gives
