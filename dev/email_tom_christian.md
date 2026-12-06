@@ -4,9 +4,11 @@ Dear Tom and Christian,
 
 I have been working on a branch of RSiena (`robert`, based on 1.6.14) on
 speed, parallel computing and some bugs, and I would like to give you an
-overview before I suggest merging any of it. Every change is described in
-`dev/CHANGES_robert.md`, with the reasons, line numbers and how it was
-checked. The scripts used for checking are in `dev/verify/`.
+overview before I suggest merging any of it. `dev/STATE_robert.md` is a
+short overview of what is different from 1.6.14. `dev/CHANGES_robert.md`
+describes every change, grouped by area, with the reasons, line numbers,
+effect on results and how it was checked. The scripts used for checking
+are in `dev/verify/`.
 
 1. Speed, with identical results
 
@@ -15,8 +17,8 @@ results as 1.6.14, with the same random numbers, only faster. On s50, `siena07()
 is about 2.2 times as fast for a network, 2.7 times for network + behaviour,
 and 2.6 times for ML. These gains come from changes in the C++ code: the
 frequently used effect calculations, covariate access, the ML probability of
-a ministep, and fewer copies of networks and data. I checked every step for
-bit-identical results on a set of reference runs and on all effects.
+a ministep, and fewer copies of networks and data. I checked each change
+for bit-identical results on a set of reference runs and on all effects.
 The one exception is the continuous behaviour model, which differs in the
 last bits (at most 7e-12).
 
@@ -90,7 +92,8 @@ issues that do change results:
   and periods.
 
 Many other possible bugs I did not change, because fixing them would change
-results. They are listed under "Potential bugs" in the change log, and
+results. They are listed in section 7 of the overview and section 12 of
+the change log, and
 `dev/verify/bugs_repro.R` reproduces them with the unchanged RSiena 1.6.14.
 Examples are the change contributions of totSim / totSimPopAlt, avAltPop /
 totAltPop for down steps, the avXAltDist2 family and quad_cc, and the
