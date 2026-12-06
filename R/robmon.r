@@ -92,6 +92,22 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 		z$mlThreads <- as.integer(nbrNodes)
 		z$int2 <- 1
 		useCluster <- FALSE
+		## With more nodes than periods, phases 1 and 2 run nbrNodes chains in
+		## all, spread over the periods, and average them per period
+		## (mlChainsPerRow; not with phase2imp, which stores the history of one
+		## chain per period). If every period has at least m >= 2 chains, phase
+		## 2 is scaled as for the method of moments with m simulations per step
+		## (nodeScaling: gain * g, subphase lengths / g, g = min(sqrt(m), 2)).
+		if (!isTRUE(x$phase2imp))
+		{
+			z$mlChainsPerRow <- mlChainsPerRow(nbrNodes, nrow(z$callGrid))
+		}
+		if (!is.null(z$mlChainsPerRow) && min(z$mlChainsPerRow) >= 2)
+		{
+			z$nodeScale <- nodeScaling(min(z$mlChainsPerRow))
+			x$firstg <- x$firstg * z$nodeScale
+			z$gain <- x$firstg
+		}
     }
     ##
     ##if conditional, FRAN changes z$theta etc

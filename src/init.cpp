@@ -91,7 +91,7 @@ static const R_CallMethodDef CallEntries[] = {
    CALLDEF(mlInitializeSubProcesses, 10),
    CALLDEF(mlMakeChains, 9),
    CALLDEF(mlPeriod, 13),
-   CALLDEF(mlChainsThreaded, 16),
+   CALLDEF(mlChainsThreaded, 18),
    CALLDEF(OneMode, 2),
    CALLDEF(setupData, 2),
    CALLDEF(setupModelOptions, 12),

@@ -30,6 +30,10 @@ Without `nbrNodes`, nothing runs in parallel.
   given seed and k. Phase 2 scales its gain and subphase lengths with k;
   the old rule did not converge for larger k.
 - ML: the periods run in threads, and phase 3 runs k independent chains.
+  With more nodes than periods, the extra nodes run extra chains of the
+  periods in phases 1 and 2, and their results are averaged per period. When
+  every period has at least two chains, phase 2 is shortened as for the
+  method of moments.
 - Every option works in the threads: finite differences, `returnChains`,
   change contributions, the chain store, `lrt` and `phase2imp` with their
   likelihoods of stored chains, and `storeScores` in `multi_siena`.

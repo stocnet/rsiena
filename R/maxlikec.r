@@ -18,11 +18,15 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 # note: parameter x is not used. Just for consistency with other possibilities for FRAN.
 	## With nbrNodes >= 2 run as threads: one iteration, the periods in
 	## parallel threads, each continuing its single stored chain (as mlPeriod
-	## does).
+	## does). With more nodes than periods (z$mlChainsPerRow, set in robmon),
+	## phases 1 and 2 run several chains per period and average them.
 	if (mlThreadable(z))
 	{
+		perRow <- if (isTRUE(z$Phase %in% c(1, 2)) &&
+			!isTRUE(as.logical(z$addChainToStore))) z$mlChainsPerRow else NULL
 		return(maxlikecThreaded(z, 1L, 1L, init = FALSE,
-			returnLoglik = returnLoglik)[[1]])
+			returnLoglik = returnLoglik, chainsPerRow = perRow,
+			averageScores = identical(z$Phase, 2))[[1]])
 	}
     ## retrieve stored information
     f <- FRANstore()
@@ -132,14 +136,61 @@ mlThreadable <- function(z)
 	!is.null(z$mlThreads) && is.null(z$cl) && isTRUE(z$int2 == 1)
 }
 
+##@mlChainsPerRow siena07 Chains per period in ML phases 1 and 2
+## With nbrNodes > number of periods (rows of callGrid), the extra nodes run
+## extra chains: every period gets nbrNodes %/% rows chains, and the
+## nbrNodes %% rows remaining ones go to evenly spaced periods. NULL if every
+## period would get one chain (then nothing changes).
+mlChainsPerRow <- function(nbrNodes, nRows)
+{
+	if (nbrNodes <= nRows)
+	{
+		return(NULL)
+	}
+	m <- rep(nbrNodes %/% nRows, nRows)
+	extra <- nbrNodes %% nRows
+	if (extra > 0)
+	{
+		rowsExtra <- unique(round(seq(1, nRows, length.out = extra)))
+		m[rowsExtra] <- m[rowsExtra] + 1L
+	}
+	as.integer(m)
+}
+
+##@mlTrimChains siena07 Keep one stored chain per period before phase 3
+## Phases 1 and 2 leave mlChainsPerRow chains per period in the store; phase 3
+## starts from the last one, as with one chain per period.
+mlTrimChains <- function(z)
+{
+	if (!is.null(z$mlChainsPerRow))
+	{
+		f <- FRANstore()
+		for (r in which(z$mlChainsPerRow > 1))
+		{
+			## row r of callGrid is group period r
+			.Call(C_clearStoredChains, PACKAGE=pkgname, f$pModel, 1L,
+				as.integer(r))
+		}
+	}
+	invisible(NULL)
+}
+
 ##@maxlikecThreaded siena07 nsims ML iterations in threads
 ## Iteration b of the call uses chain (b - 1) %% nchains + 1 of each period
 ## (see mlChainsThreaded); init: start the chains from the stored one.
 ## Returns a list of nsims results, each as maxlikec(z) returns it; with
 ## z$addChainToStore the chain of every iteration is stored, as by maxlikec.
+## chainsPerRow (phases 1 and 2, see mlChainsPerRow): every iteration runs
+## chainsPerRow[r] chains of row r and averages their derivatives and, with
+## averageScores (phase 2), their scores; nchains must then be 1.
 maxlikecThreaded <- function(z, nsims, nchains, init,
-	threads=z$mlThreads, returnLoglik=FALSE)
+	threads=z$mlThreads, returnLoglik=FALSE, chainsPerRow=NULL,
+	averageScores=FALSE)
 {
+	if (!is.null(chainsPerRow))
+	{
+		chainsPerRow <- as.integer(chainsPerRow)
+	}
 	f <- FRANstore()
 	callGrid <- z$callGrid
 	storage.mode(callGrid) <- "integer"
@@ -151,7 +202,8 @@ maxlikecThreaded <- function(z, nsims, nchains, init,
 		f$pModel, f$myeffects, z$theta, callGrid, as.integer(z$nrunMH),
 		as.integer(nsims), as.integer(nchains), as.integer(threads),
 		isTRUE(init), returnDeps, returnLoglik, returnChains,
-		isTRUE(z$returnDataFrame), isTRUE(as.logical(z$addChainToStore)))
+		isTRUE(z$returnDataFrame), isTRUE(as.logical(z$addChainToStore)),
+		chainsPerRow, isTRUE(averageScores))
 	single <- nrow(callGrid) == 1
 	lapply(seq_len(nsims), function(b)
 	{

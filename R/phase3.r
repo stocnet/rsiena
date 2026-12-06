@@ -27,6 +27,12 @@ phase3 <- function(z, x, ...)
 	
     ## initialize phase 3
     f <- FRANstore()
+	## ML: one stored chain per period again (phases 1 and 2 may have run
+	## several, z$mlChainsPerRow)
+	if (isTRUE(x$maxlike))
+	{
+		mlTrimChains(z)
+	}
     DisplayTheta(z)
     z$Phase <-  3
     int <- z$int
