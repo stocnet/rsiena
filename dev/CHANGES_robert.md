@@ -653,6 +653,32 @@ and 4 of 5 `effects_identity.R` groups identical).
 | 23 | `getNames`: `length(x <= 1)` dropped " (period 1)" | `length(x) <= 1` (labels only) |
 | 24 | `priorMu` length check used group 2, prior positions group 1 | the reference group |
 | — | `acceptsEta <<-` wrote into the global environment | local |
+| — | with `incidentalBasicRates = TRUE` no `priorMu` / `priorSigma` was accepted: the first check (`R/multi_siena.r:2491`) counted the rates, the second (`p1`) did not | the first check leaves out the rates (2498); error only |
+| — | `print(effects, includeRandoms = TRUE)` gave the number of rates of group 2 for the dimensions of `priorMu` | the group with the most rates, as `multi_siena` (`R/effectsMethods.r:295`); message only |
+
+### 7.7 `get_priors(effects, incidentalBasicRates = FALSE)` (`R/get_priors.r:60`; `man/get_priors.Rd`; exported)
+- Returns the prior arguments of `multi_siena` as a list (`priorMu`,
+  `priorSigma`, `priorDf`, `priorKappa`, `priorMeanEta`, `priorSigEta`,
+  `priorRatesFromData`), each with the dimensions `multi_siena` requires for
+  the effects object and every element named after its effect, filled with
+  the defaults, so that the user can change them by name and pass the list
+  with `do.call(multi_siena, c(list(...), priors))`.
+- Where each effect goes follows `initializeBayes`: `priorMu` /
+  `priorSigma` hold the basic rates of the group with the most periods
+  (unless fixed or incidental) and the included `random = TRUE` effects, in
+  the order of the effects object; `priorMeanEta` / `priorSigEta` the
+  included non-random non-rate effects; `fix = TRUE` effects have no prior.
+- Names (`priorLabels`, 17): variable . shortName [. interaction1]
+  [. interaction2] [. parm if not 0] [. type if not eval]; rates
+  variable.Rate.period<k>; interactions by their components joined by
+  `:` (looked up in the whole effects object, as they need not be
+  included). Only the included rows are labelled.
+- Defaults are `multi_siena`'s own (`priorSigEta` `NA`: the constant prior),
+  so the unchanged list gives the same chains as no prior arguments
+  (checked: `ThinParameters` and `ThinPosteriorMu` identical). Changed
+  priors by name are accepted; two dependent variables with groups of 2, 1
+  and 2 periods give 7 randomly varying and 5 eta entries, as
+  `multi_siena` requires; `incidentalBasicRates = TRUE` runs.
 
 ---
 

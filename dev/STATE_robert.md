@@ -489,6 +489,23 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
 ### 5.6 Other fixes
 - Bugs 18–24 fixed (section 6.4).
 - Bugs 11, 13, 14, 25 and 26 noted (section 7.3).
+- With `incidentalBasicRates = TRUE`, `priorMu` / `priorSigma` could not be
+  given (two checks required different lengths); fixed.
+
+### 5.7 `get_priors(effects)`: the prior arguments, named
+- New exported function. It returns a list with `priorMu`, `priorSigma`,
+  `priorDf`, `priorKappa`, `priorMeanEta`, `priorSigEta` and
+  `priorRatesFromData`, with the dimensions `multi_siena` requires for the
+  effects object and with the defaults `multi_siena` uses.
+- Every element is named after its effect: variable, short name,
+  covariates or variables, `parm` if not 0, type if not eval (e.g.
+  `friendship.egoX.sex`, `friendship.recip.endow`,
+  `friendship.Rate.period1`; interactions `friendship.egoX.sex:recip`).
+  So users change priors by name instead of working out which position
+  belongs to which random, fixed or rate parameter.
+- Use: `priors <- get_priors(eff)`, change by name, then
+  `do.call(multi_siena, c(list(data = ..., effects = eff, ...), priors))`.
+  Unchanged, it gives the same chains as no prior arguments.
 
 ---
 

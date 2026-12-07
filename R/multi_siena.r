@@ -2490,6 +2490,13 @@ initializeBayes <- function(data, effects, algo,
 		effects$group, sum)
 	numberRandom <- sum(effects$randomEffects & effects$include & (!effects$fix)) +
 		max(ratesPerGroup)
+	# with incidentalBasicRates the rates are not in priorMu / priorSigma (as
+	# p1 below); before, these checks counted them, so that no priorMu could
+	# pass both
+	if (incidentalBasicRates)
+	{
+		numberRandom <- numberRandom - max(ratesPerGroup)
+	}
 	if (!is.null(priorSigEta))
 	{
 		if (any(priorSigEta[!is.na(priorSigEta)] == 0))
