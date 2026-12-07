@@ -27,7 +27,7 @@ export(
    update_theta, update_specification, 
 	test_parameter, write_result, test_time, test_gof,
 	interpret_selection, interpret_influence, transformScript,
-	multi_siena, multi_glue, set_algorithm_mcmc,
+	multi_siena, multi_glue, set_algorithm_mcmc, get_priors,
 	extract_sienaBayesFit, extract_posteriorMeans, plotPostMeansMDS,
 	multi_siena_table, shortBayesResults)
 importFrom("Matrix", "Matrix", "sparseMatrix", "spMatrix", "drop0", 

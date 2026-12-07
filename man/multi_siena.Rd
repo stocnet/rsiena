@@ -283,7 +283,10 @@ multi_glue(z1, z2, nwarm2=0)
   The required dimensions of the prior parameters \code{priorSigEta},
   \code{priorMu} and \code{priorSigma} depend on the number of groupwise varying
   parameters and are given in the output for \code{\link{print.sienaEffects}}
-  when using the keyword \code{includeRandoms} .\cr
+  when using the keyword \code{includeRandoms} .
+  \code{\link{get_priors}} returns all prior arguments for an effects object,
+  with these dimensions, every element named after its effect, and the
+  default values; they can be changed by name.\cr
   If \code{priorRatesFromData} is 1 or 2,
   the prior distribution for the basic rate parameters is determined
   in a data-dependent way.  For the non-varying parameters,
@@ -526,7 +529,7 @@ multi_glue(z1, z2, nwarm2=0)
   \emph{Bayesian Analysis}, 16, 667-718.
 }
 \author{Ruth Ripley, Johan Koskinen, Tom Snijders }
-\seealso{\code{\link{extract_sienaBayesFit}},
+\seealso{\code{\link{get_priors}}, \code{\link{extract_sienaBayesFit}},
    \code{\link{plotPostMeansMDS}}, \code{\link{smallNetworks}}\cr
   There are print and summary methods for sienaBayesFit objects, see
   \code{\link{print.sienaBayesFit}}.}
