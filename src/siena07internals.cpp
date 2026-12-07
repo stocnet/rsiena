@@ -981,6 +981,8 @@ void setupConstantCovariateGroup(SEXP COCOVARGROUP, Data *pData)
 		PROTECT(cn = Rf_install("centered"));
 		SEXP ans = Rf_getAttrib(VECTOR_ELT(COCOVARGROUP, constantCovariate), cn);
 		bool centered = LOGICAL(ans)[0];
+		pConstantCovariate->obsmean(REAL(obsmean)[0]);
+		pConstantCovariate->centered(centered);
 		if (centered)
 		{
 			pConstantCovariate->mean(0);
@@ -1135,6 +1137,8 @@ void setupChangingCovariateGroup(SEXP VARCOVARGROUP, Data *pData)
 		PROTECT(cn = Rf_install("centered"));
 		SEXP ans = Rf_getAttrib(VECTOR_ELT(VARCOVARGROUP, changingCovariate), cn);
 		bool centered = LOGICAL(ans)[0];
+		pChangingCovariate->obsmean(REAL(obsmean)[0]);
+		pChangingCovariate->centered(centered);
 		if (centered)
 		{
 			pChangingCovariate->mean(0);
@@ -1778,7 +1782,12 @@ void parseStatisticSpecs(SEXP EFFECTSLIST, vector<StatisticSpec> * rSpecs)
 	static const char * diffusionNames[] = {"avExposure", "totExposure",
 		"susceptAvIn", "infectIn", "infectDeg", "infectOut", "susceptAvCovar",
 		"infectCovar", "anyInExposureDist2", "totInExposureDist2",
-		"avTinExposureDist2", "totAInExposureDist2"};
+		"avTinExposureDist2", "totAInExposureDist2",
+		// lessLocal: geometrically weighted exposure effects
+		"gwdspFBExposure", "gwdspFFExposure", "gwdist2FBExposure",
+		"gwdist2FFExposure"};
+	const int nDiffusionNames =
+		sizeof(diffusionNames) / sizeof(diffusionNames[0]);
 
 	rSpecs->clear();
 	for (int ii = 0; ii < Rf_length(EFFECTSLIST); ii++)
@@ -1844,7 +1853,7 @@ void parseStatisticSpecs(SEXP EFFECTSLIST, vector<StatisticSpec> * rSpecs)
 				else if (strcmp(rateType, "diffusion") == 0)
 				{
 					spec.kind = StatisticSpec::DIFFUSION_RATE;
-					for (int k = 0; k < 12; k++)
+					for (int k = 0; k < nDiffusionNames; k++)
 					{
 						if (strcmp(effectName, diffusionNames[k]) == 0)
 						{
