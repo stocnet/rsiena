@@ -45,5 +45,7 @@ LazyData: yes
 Biarch: yes
 NeedsCompilation: yes
 BuildResaveData: no
-URL: https://www.stats.ox.ac.uk/~snijders/siena/
+URL: https://www.stats.ox.ac.uk/~snijders/siena/, https://stocnet.github.io/rsiena/
 BugReports: https://github.com/stocnet/rsiena/issues
+Config/Needs/website: pkgdown, manynet, autograph
+Config/roxygen2/version: 8.1.1
