@@ -1,11 +1,13 @@
 
-R version 4.6.1 (2026-06-24 ucrt) -- "Happy Hop"
+R version 4.6.2 (2026-10-29 ucrt) -- "Diversified Portfolio"
 Copyright (C) 2026 The R Foundation for Statistical Computing
 Platform: x86_64-w64-mingw32/x64
 
 R is free software and comes with ABSOLUTELY NO WARRANTY.
 You are welcome to redistribute it under certain conditions.
 Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
 
 R is a collaborative project with many contributors.
 Type 'contributors()' for more information and
@@ -350,12 +352,12 @@ Total of 322 iteration steps.
 > myeff <- make_specification(mydata)
 > myeff <- set_effect(myeff, linear, depvar="mynet2", initialValue=0.34699930338)
   effectNumber effectName          shortName include fix   test  initialValue
-1 501          mynet2 linear shape linear    TRUE    FALSE FALSE      0.347  
+1 538          mynet2 linear shape linear    TRUE    FALSE FALSE      0.347  
   parm
 1 0   
 > myeff <- set_effect(myeff, avAlt, depvar="mynet2", covar1="mynet1")
   effectNumber effectName           shortName include fix   test  initialValue
-1 590          mynet2 average alter avAlt     TRUE    FALSE FALSE          0  
+1 687          mynet2 average alter avAlt     TRUE    FALSE FALSE          0  
   parm
 1 0   
 > ##test10
@@ -604,8 +606,8 @@ Total of 266 iteration steps.
 9 mynet2 mynet2 quadratic shape          TRUE    FALSE FALSE    0.00000   0   
 > (myeff <- set_effect(myeff, list(egoX, simX), covar1="mynet2"))
   effectNumber effectName        shortName include fix   test  initialValue
-1 278          mynet2 ego        egoX      TRUE    FALSE FALSE          0  
-2 324          mynet2 similarity simX      TRUE    FALSE FALSE          0  
+1 281          mynet2 ego        egoX      TRUE    FALSE FALSE          0  
+2 330          mynet2 similarity simX      TRUE    FALSE FALSE          0  
   parm
 1 0   
 2 0   
@@ -623,7 +625,7 @@ Total of 266 iteration steps.
 11 mynet2 mynet2 quadratic shape          TRUE    FALSE FALSE    0.00000   0   
 > (myeff <- set_effect(myeff, avSim, depvar="mynet2", covar1="mynet1"))
   effectNumber effectName                shortName include fix   test 
-1 534          mynet2 average similarity avSim     TRUE    FALSE FALSE
+1 589          mynet2 average similarity avSim     TRUE    FALSE FALSE
   initialValue parm
 1          0   0   
    name   effectName                      include fix   test  initialValue parm
@@ -821,7 +823,7 @@ Range              0 - 1
 > (myeff <- set_effect(myeff, avExposure, type="rate", depvar="mybeh",
 +          covar1="mynet", parameter=2))
   effectNumber effectName                            shortName  include fix  
-1 489          average exposure effect on rate mybeh avExposure TRUE    FALSE
+1 522          average exposure effect on rate mybeh avExposure TRUE    FALSE
   test  initialValue parm
 1 FALSE          0   2   
   name  effectName                            include fix   test  initialValue
@@ -869,7 +871,7 @@ Total of 290 iteration steps.
 > myeff <- make_specification(mygroup)
 > myeff <- set_effect(myeff, simX, covar1="cova")
   effectNumber effectName      shortName include fix   test  initialValue parm
-1 324          cova similarity simX      TRUE    FALSE FALSE          0   0   
+1 330          cova similarity simX      TRUE    FALSE FALSE          0   0   
 > alg_alg <- set_algorithm_saom(seed=1293, n3=10, nsub=1)
 > (ans  <- siena(data=mygroup, effects=myeff, batch=TRUE, silent=TRUE,
 +          control_algo=alg_alg))
@@ -919,14 +921,14 @@ Total of 285 iteration steps.
 +          "smoke", "alc"))
   effectNumber effectName                               shortName include fix  
 1 132          outdegree-trunc(2)                       outTrunc  FALSE   FALSE
-2 278          alc ego                                  egoX      FALSE   FALSE
-3 462          smoke ego                                egoX      FALSE   FALSE
-4 631          smoke ego x alc ego x outdegree-trunc(2) unspInt   TRUE    FALSE
+2 281          alc ego                                  egoX      FALSE   FALSE
+3 498          smoke ego                                egoX      FALSE   FALSE
+4 697          smoke ego x alc ego x outdegree-trunc(2) unspInt   TRUE    FALSE
   test  initialValue parm effect1 effect2 effect3
 1 FALSE          0   2      0       0       0    
 2 FALSE          0   0      0       0       0    
 3 FALSE          0   0      0       0       0    
-4 FALSE          0   0    132     462     278    
+4 FALSE          0   0    132     498     281    
 > alg_alg <- set_algorithm_saom(seed=1943, n3=20, nsub=1)
 > (ans  <- siena(data=mydata, effects=myeff, batch=TRUE, silent=TRUE,
 +          control_algo=alg_alg))
@@ -1850,4 +1852,4 @@ Total of 307 iteration steps.
 > 
 > proc.time()
    user  system elapsed 
-  41.06    1.31   43.21 
+  37.06    1.59   39.28 
