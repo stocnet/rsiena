@@ -1150,6 +1150,32 @@ of the model without those periods.</li>
 <ul>
 <li>Bugs 18–24 fixed (section 6.4).</li>
 <li>Bugs 11, 13, 14, 25 and 26 noted (section 7.3).</li>
+<li>With <code>incidentalBasicRates = TRUE</code>, <code>priorMu</code>
+/ <code>priorSigma</code> could not be given (two checks required
+different lengths); fixed.</li>
+</ul>
+</div>
+<div id="get_priorseffects-the-prior-arguments-named" class="section level3">
+<h3>5.7 <code>get_priors(effects)</code>: the prior arguments,
+named</h3>
+<ul>
+<li>New exported function. It returns a list with <code>priorMu</code>,
+<code>priorSigma</code>, <code>priorDf</code>, <code>priorKappa</code>,
+<code>priorMeanEta</code>, <code>priorSigEta</code> and
+<code>priorRatesFromData</code>, with the dimensions
+<code>multi_siena</code> requires for the effects object and with the
+defaults <code>multi_siena</code> uses.</li>
+<li>Every element is named after its effect: variable, short name,
+covariates or variables, <code>parm</code> if not 0, type if not eval
+(e.g. <code>friendship.egoX.sex</code>,
+<code>friendship.recip.endow</code>,
+<code>friendship.Rate.period1</code>; interactions
+<code>friendship.egoX.sex:recip</code>). So users change priors by name
+instead of working out which position belongs to which random, fixed or
+rate parameter.</li>
+<li>Use: <code>priors &lt;- get_priors(eff)</code>, change by name, then
+<code>do.call(multi_siena, c(list(data = ..., effects = eff, ...), priors))</code>.
+Unchanged, it gives the same chains as no prior arguments.</li>
 </ul>
 <hr />
 </div>

@@ -1506,8 +1506,58 @@ group 1</td>
 environment</td>
 <td>local</td>
 </tr>
+<tr class="even">
+<td>—</td>
+<td>with <code>incidentalBasicRates = TRUE</code> no
+<code>priorMu</code> / <code>priorSigma</code> was accepted: the first
+check (<code>R/multi_siena.r:2491</code>) counted the rates, the second
+(<code>p1</code>) did not</td>
+<td>the first check leaves out the rates (2498); error only</td>
+</tr>
+<tr class="odd">
+<td>—</td>
+<td><code>print(effects, includeRandoms = TRUE)</code> gave the number
+of rates of group 2 for the dimensions of <code>priorMu</code></td>
+<td>the group with the most rates, as <code>multi_siena</code>
+(<code>R/effectsMethods.r:295</code>); message only</td>
+</tr>
 </tbody>
 </table>
+</div>
+<div id="get_priorseffects-incidentalbasicrates-false-rget_priors.r60-manget_priors.rd-exported" class="section level3">
+<h3>7.7 <code>get_priors(effects, incidentalBasicRates = FALSE)</code>
+(<code>R/get_priors.r:60</code>; <code>man/get_priors.Rd</code>;
+exported)</h3>
+<ul>
+<li>Returns the prior arguments of <code>multi_siena</code> as a list
+(<code>priorMu</code>, <code>priorSigma</code>, <code>priorDf</code>,
+<code>priorKappa</code>, <code>priorMeanEta</code>,
+<code>priorSigEta</code>, <code>priorRatesFromData</code>), each with
+the dimensions <code>multi_siena</code> requires for the effects object
+and every element named after its effect, filled with the defaults, so
+that the user can change them by name and pass the list with
+<code>do.call(multi_siena, c(list(...), priors))</code>.</li>
+<li>Where each effect goes follows <code>initializeBayes</code>:
+<code>priorMu</code> / <code>priorSigma</code> hold the basic rates of
+the group with the most periods (unless fixed or incidental) and the
+included <code>random = TRUE</code> effects, in the order of the effects
+object; <code>priorMeanEta</code> / <code>priorSigEta</code> the
+included non-random non-rate effects; <code>fix = TRUE</code> effects
+have no prior.</li>
+<li>Names (<code>priorLabels</code>, 17): variable . shortName [.
+interaction1] [. interaction2] [. parm if not 0] [. type if not eval];
+rates variable.Rate.period<k>; interactions by their components joined
+by <code>:</code> (looked up in the whole effects object, as they need
+not be included). Only the included rows are labelled.</li>
+<li>Defaults are <code>multi_siena</code>’s own
+(<code>priorSigEta</code> <code>NA</code>: the constant prior), so the
+unchanged list gives the same chains as no prior arguments (checked:
+<code>ThinParameters</code> and <code>ThinPosteriorMu</code> identical).
+Changed priors by name are accepted; two dependent variables with groups
+of 2, 1 and 2 periods give 7 randomly varying and 5 eta entries, as
+<code>multi_siena</code> requires;
+<code>incidentalBasicRates = TRUE</code> runs.</li>
+</ul>
 <hr />
 </div>
 </div>
