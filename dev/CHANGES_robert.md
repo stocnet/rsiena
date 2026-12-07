@@ -587,6 +587,16 @@ and 4 of 5 `effects_identity.R` groups identical).
   stream per row, reproducible. In multiSiena it stopped with "subscript out
   of bounds" (bug 9).
 - Serially ×1.45 faster than multiSiena with the same Markov chain (9.5).
+- **Groupwise initialization with `nbrNodes`** (`initializeBayes`,
+  `R/multi_siena.r:3112-3129`): the per-group `siena()` calls (the
+  Robbins–Monro subphase with `initgainGroupwise > 0`, and phase 3 with
+  n3 = 500 for every group, in both the default and the `initML` branch)
+  now get `nbrNodes` and `clusterType`, as the global start-up calls
+  (2706, 2725) already did. Before, this step ran single-threaded and took
+  most of the initialization time with many or large groups (about 20–40
+  min per group of 200–400 actors with an ML model). Results change only
+  within the Monte Carlo error of phase 3 (other random streams), which
+  feeds only the proposal covariances.
 
 ### 7.3 Sampler (results change within MCMC error)
 - **Scale factors** adapted by Robbins–Monro during prewarming and warming
