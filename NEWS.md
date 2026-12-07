@@ -1,3 +1,30 @@
+2026-12-07
+
+# RSiena 1.7
+
+## Changes in RSiena (branch `robert`; details in `dev/STATE_robert.md`
+## and `dev/CHANGES_robert.md`):
+### Speed
+  * Faster simulation (C++): about 2.2 to 2.7 times as fast for the method
+    of moments and ML on s50, 5.5 to 8.8 times on a network of 300 actors;
+    results identical to 1.6.14 without `nbrNodes`.
+### Parallel computing
+  * `nbrNodes >= 2` runs threads within the R process instead of a PSOCK
+    cluster, for the method of moments, ML and `multi_siena`; phase 2 scales
+    gain and subphase lengths with `nbrNodes`. ML with more nodes than
+    periods runs extra chains per period.
+### Bayesian estimation
+  * `multi_siena` (multiSiena 1.2.40) is part of RSiena, faster, with
+    `nbrNodes`, optional adaptive direction sampling (`adsChains`), a revised
+    sampler and groups with different numbers of periods.
+  * New function `get_priors()`: the prior arguments of `multi_siena`, with
+    the right dimensions, named after the effects, with default values.
+### Bug corrections
+  * avDeg; sameXTransTrip and related effects with non-integer covariates;
+    ML with `lrt = TRUE`; several errors in `multi_siena`; the `thetaBound`
+    table marked only large positive parameters; and others listed in
+    `dev/CHANGES_robert.md`.
+
 2026-10-22
 
 # RSiena 1.6.14
