@@ -22,6 +22,7 @@ Contents
 10. Benchmarks
 11. Development tools in `dev/verify`
 12. Potential bugs (found, not changed)
+13. Upstream branches merged into `robert`
 
 ---
 
@@ -37,6 +38,7 @@ Contents
 | `multi_siena` sampler (7.3, 7.5) | within MCMC error of multiSiena 1.2.40; groups with 2 or more periods change through the fix of potential bug 18 |
 | Crash fixes (`lrt`, `prevBayes`, `summary` with `priorSigEta`, ...) | no result changes where the code worked |
 | `returnDeps = k` (6.1) | new argument value; `TRUE` / `FALSE` unchanged |
+| Merged upstream branches (13): `develop`, `lessLocal-pr` | identical for all test models; the group-level effects corrected in `lessLocal-pr` (indegAvGroup, indegTotGroup and others) change for models that use them |
 
 ---
 
@@ -1035,9 +1037,10 @@ them); the bugs that were fixed are in sections 4, 6.3 and 7.6.
 7. **Only part of the change counted** (like transTrip1, but documented as
    evaluation effects): simXTransTrip, crossXOutAct, sameXTransRecTrip,
    diffXTransRecTrip, sameXWClosure, diffXWClosure, from.w.ind.
-8. **Small approximations:** quad_cc (besides 16), avAlt_cc, totAlt_cc,
-   indegAvGroup, indegTotGroup ignore that the current mean or group value
-   moves with z_i (order 1/n); `constant`: contribution −1 for any change,
+8. **Small approximations:** quad_cc (besides 16), avAlt_cc, totAlt_cc
+   ignore that the current mean moves with z_i (order 1/n); indegAvGroup and
+   indegTotGroup did so too, corrected by the merge of `lessLocal-pr` (13.4);
+   `constant`: contribution −1 for any change,
    statistic −|z_i − z_i(start)|.
 
 Not bugs (checked): the documented elementary effects (transTrip1/2,
@@ -1071,3 +1074,96 @@ cycle3 counts each cycle once).
 - Harmless: `z$priorMu[z$ratesInVarying] <- 2` (2911) runs before
   `ratesInVarying` exists; `multi_glue` tests `z1$anyPriorEta` twice
   (4008).
+
+---
+
+## 13. Upstream branches merged into `robert`
+
+All branches of `stocnet/rsiena` (remote `upstream`) and `RWKrause/rsiena`
+(`origin`) were compared with `robert`, so that merging `robert` back
+needs no further merges of these branches. A backup of `robert` before
+the merges is the local branch `robert-before-upstream-merges`.
+
+### 13.1 `upstream/develop` (RSiena 1.6.15, merge `db4bdd9`)
+
+- Brings the pkgdown website (`pkgdown/`, `vignettes/articles`, README),
+  NEWS in the new format and the fixes of 1.6.15.
+- Conflicts: `DESCRIPTION` (kept version 1.7), `NEWS.md` (the 1.7 entry in
+  the new format, above 1.6.15).
+- `pkgdown/_pkgdown.yml`: new section "Bayesian estimation" (multi_siena,
+  get_priors, print.sienaBayesFit, extract_sienaBayesFit, bayesTest,
+  print.bayesTest, simulate.sienaBayesFit) and `smallNetworks` under Data,
+  so that the reference index covers all exported help pages.
+- Results: the s50 estimate is identical to before the merge; the tests
+  `set_effect.R` and `varcovar.R` pass.
+
+### 13.2 `upstream/lessLocal-pr` (new effects, merge `bb9ffa0`)
+
+The new effects are listed in `NEWS.md` (1.7, "Effects (branch
+`lessLocal-pr`, merged)"): `actAlt` (+ `_nc`), `_nc` variants of `altX`,
+`egoX`, `egoXaltX`, popularity alter, `totInDist2`, `gwInAltDist2`;
+`totGwdspFF/FB` (+ `_nc`), `gwdspFFX/FBX` (+ `_nc`), `gwdist2XFF_nc` /
+`gwdist2XFB_nc`, `TotalGwInAltDist2NC`, the diffusion-rate effects
+`gwdspFFExposure`, `gwdspFBExposure`, `gwdist2FFExposure`,
+`gwdist2FBExposure`, and corrected group-level effects. The build now
+takes its source files from `src/sources.list` (one file per line;
+`configure` / `configure.win` write `Makevars` / `Makevars.win`).
+
+Conflicts, and how they were resolved (keep both: our speed-ups and their
+non-centred values):
+
+| file | resolution |
+|---|---|
+| `src/model/effects/CovariateDependentNetworkEffect.h/.cpp` | our per-period covariate cache (`cacheCovariate`, 143) and inline `value()`; their `uncenteredValue` (214) and `resolvedValue` (253) added |
+| `src/model/effects/generic/CovariateNetworkAlterFunction.h/.cpp` | our inline `covvalue()`; their `uncenteredCovvalue` (125) and `resolvedCovvalue` (214) added |
+| `src/model/effects/generic/CovariateDistance2NetworkFunction.cpp` | our incremental `computeOutActor` / `computeInActor` (216, 261), which now add `uncenteredCovvalue(j)` when their flag `lnc` is set (233, 278) |
+| `src/siena07internals.cpp` | their four new diffusion-rate names (they extended a `strcmp` chain) added to our `diffusionNames` array; the loop bound `nDiffusionNames` (1789) is now computed from the array size, so the list can grow without changing the loop |
+| `src/sources.list` | theirs plus `model/effects/WXZXClosureEffect.cpp` (our file); `init.cpp` stays outside the list on purpose (`Makevars.in`: `SOURCES = init.cpp @PKG_SOURCES@`) |
+| `DESCRIPTION`, `man/RSiena-package.Rd` | version 1.7, date 2026-12-07 (the help page said 1.6.15) |
+| `NEWS.md` | their items under the 1.7 entry |
+| `checkEffects.R` | theirs for `indegAvGroup`; both for the `XWX` / `WXX` and `actAlt` lines |
+| `.Rbuildignore`, `.gitignore` | union of both |
+| `tests/newparallel.Rout.save` | regenerated with the merged build: only the effect numbers shift (new effects) |
+| `src/Makevars`, `src/Makevars.win`, `src/src/Makevars` | not tracked: generated by `configure`, and `src/src/Makevars` was committed by mistake upstream |
+| `docs/manual/RSiena_Manual.pdf` | ours; the merged `.tex` (their new effects) is fine but the PDF was not rebuilt (TinyTeX here lacks `threeparttablex.sty`) |
+
+**Fixed in their code (crash only):** `EffectFactory.cpp:3111`,
+`totDist2_nc`, took the network and covariate names as in the two-network
+effect `totDist2W` and stopped R with an access violation (0xC0000005) as
+soon as the effect was included. It now uses `variableName()` and
+`interactionName1()`, as `totDist2`.
+
+Checks, merged build against the build just before the merge (scripts in
+`dev/verify`): `run_examples` (10 runs), `effects_identity`,
+`cov_effects_check`, `missing_check`, `ml_check`: all identical.
+`tests/newparallel.R`: output equal apart from the effect numbers.
+Effect checker (11.1) on all 1433 evaluation effects: see 13.4.
+
+### 13.3 Not merged
+
+| branch | why |
+|---|---|
+| `upstream/sienaMargins` | work in progress of another developer (sienaMargins, predict, sienaEntropy, sienaRI rewrite; last commit 2026-10-25); based on 1.6.11, not synchronised with `develop` since February; adds Rcpp to Imports / LinkingTo and about 100 MB of test-cache `.rds` files; 19 files conflict (R: `robmon.r`, `siena07.r`, `phase3.r`, `sienaRI.r`; C++: `init.cpp`, `siena07utilities.cpp`). Left for a decision |
+| `upstream/lessLocal` | its commits are all in `lessLocal-pr` |
+| `origin/patch-1` | 2024 reformatting of `sienaprint.r`, superseded |
+| `origin/tidymodels` | 2021 unfinished `tidy()` stub with tibble / generics dependencies |
+| `gh-pages`, `extract-contributions`, `nynke`, `temp-patch`, dependabot branches | nothing that `robert` does not have |
+
+### 13.4 Effect checker after the merges
+
+`effects_check.R` (11.1) on the merged build, all 1433 evaluation effects
+of the test data (fr, w2, drink, smoke with covariates x, xu, z, sm, dyad,
+vd), compared with the run before the merges (1306 effects):
+
+- No crash (after the `totDist2_nc` fix) and no batch mismatch.
+- The 124 new effects (`_nc` variants, `gwdspFFX/FBX`, `gwdist2XFF/FB_nc`,
+  group-level `_noEgo` / `_nc` / `outdeg*Group`, `actAlt`, `totActAlt`,
+  `totGwdspFF/FB`, `totGwdist2FF/FBAlt_nc`) are all change statistics:
+  their contributions equal the change of their actor statistic.
+- No effect checked before is flagged now that was not flagged before.
+- indegAvGroup and indegTotGroup (fr and w2), flagged before as small
+  approximations (12, B.8), are now exact: their correction in
+  `lessLocal-pr` changes their results.
+- 11 effects cannot run with this data (outXMore and
+  homXOutAct2 need a parameter or covariate that the test data do not
+  give; avAlt.2M.tie with parameter 3).

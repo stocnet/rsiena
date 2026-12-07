@@ -15,6 +15,7 @@ Contents
 6. Bugs that were fixed
 7. Bugs that are suggested but not fixed
 8. What `dev/verify/bugs_repro.R` does, and how to read it
+9. Upstream branches merged
 
 ---
 
@@ -905,8 +906,9 @@ documented elementary effect transTrip1, but these are documented as
 ordinary evaluation effects.
 
 #### 8. Small approximations
-- quad_cc, avAlt_cc, totAlt_cc, indegAvGroup and indegTotGroup ignore that
-  the current mean or group value changes with z_i itself (order 1/n).
+- quad_cc, avAlt_cc and totAlt_cc ignore that the current mean changes
+  with z_i itself (order 1/n). indegAvGroup and indegTotGroup did so too;
+  the merged branch `lessLocal-pr` corrected them (section 9).
 - `constant`: the contribution is −1 for every change, while the statistic
   is −|z_i − z_i(start)|.
 
@@ -999,3 +1001,24 @@ itself is sound.
 In short, every "BUG REPRODUCED" line means: in the original package, the
 number the simulation uses for a change is not the change of the statistic
 that the manual (and the package's own statistic) defines.
+
+---
+
+## 9. Upstream branches merged
+
+`robert` now contains every branch of `stocnet/rsiena` with new features,
+except `sienaMargins`, so merging `robert` needs no further merges of
+these branches. Details and conflict resolutions: `dev/CHANGES_robert.md`
+section 13. Backup of `robert` before the merges: local branch
+`robert-before-upstream-merges`.
+
+| branch | status |
+|---|---|
+| `develop` (RSiena 1.6.15: pkgdown site, NEWS format) | merged; s50 results identical |
+| `lessLocal-pr` (new effects: `actAlt`, `_nc` variants, GW distance-2 and GWDSP covariate effects, GW exposure rate effects, corrected group-level effects; build from `src/sources.list`) | merged, keeping our speed-ups in the covariate classes; all identity checks equal to the pre-merge build; one crash in their `totDist2_nc` fixed |
+| `lessLocal` | contained in `lessLocal-pr` |
+| `sienaMargins` (marginal effects, predict, entropy, sienaRI rewrite) | not merged: unfinished work of another developer, based on 1.6.11, adds Rcpp and about 100 MB of test-cache files |
+| `origin/patch-1`, `origin/tidymodels` | not merged: superseded reformatting; unfinished 2021 stub |
+
+The manual PDF (`docs/manual/RSiena_Manual.pdf`) still has to be rebuilt
+from the merged `.tex` (the new effects).

@@ -70,6 +70,8 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
     `DoubleMixedStarEffect`, `StarMixedStarEffect` and the generic
     helpers `MixedOnlyTwoPathFunction`, `SameCovariateInTiesFunction2`.
   * Cleanup of other diffusion rate effects.
+  * `totDist2_nc` no longer crashes R: `EffectFactory` took its network and
+    covariate names as for the two-network effect `totDist2W`.
 ## Coding
   * Added `BehaviorEffect::resolvedValue(actor, nc)` and
     `CovariateDependentNetworkEffect::resolvedValue(actor, nc)`, helpers
