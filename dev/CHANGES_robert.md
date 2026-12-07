@@ -540,6 +540,11 @@ and 4 of 5 `effects_identity.R` groups identical).
   by multiSiena's old MCMC code, which has its own entry points now, 7.2);
   `doMLModel` (`R/maxlikec.r:251`) without `byGroup`, `thetaMat`,
   `onlyLoglik`; `man/simstats0c.Rd` accordingly.
+- `R/phase2.r:543`: the table printed when a parameter leaves `thetaBound`
+  marked the parameters with `abs(z$theta > z$thetaBound)`, i.e. only large
+  positive ones; now `abs(z$theta) > z$thetaBound`. Message only (the stop
+  itself already used `abs`). Checked: s50, density −2.44 with bound 2.3
+  is now marked, unmarked in 1.6.14.
 
 ---
 
