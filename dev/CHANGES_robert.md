@@ -1143,11 +1143,42 @@ Effect checker (11.1) on all 1433 evaluation effects: see 13.4.
 
 | branch | why |
 |---|---|
-| `upstream/sienaMargins` | work in progress of another developer (sienaMargins, predict, sienaEntropy, sienaRI rewrite; last commit 2026-10-25); based on 1.6.11, not synchronised with `develop` since February; adds Rcpp to Imports / LinkingTo and about 100 MB of test-cache `.rds` files; 19 files conflict (R: `robmon.r`, `siena07.r`, `phase3.r`, `sienaRI.r`; C++: `init.cpp`, `siena07utilities.cpp`). Left for a decision |
+| `upstream/sienaMargins` | work in progress of another developer (sienaMargins, predict, sienaEntropy, sienaRI rewrite; last commit 2026-10-25); based on 1.6.11, not synchronised with `develop` since February; adds Rcpp to Imports / LinkingTo and about 100 MB of test-cache `.rds` files; 19 files conflict (R: `robmon.r`, `siena07.r`, `phase3.r`, `sienaRI.r`; C++: `init.cpp`, `siena07utilities.cpp`). Left to its authors (Christian Steglich, Daniel Gotthardt) to finish first; points for that merge below |
 | `upstream/lessLocal` | its commits are all in `lessLocal-pr` |
 | `origin/patch-1` | 2024 reformatting of `sienaprint.r`, superseded |
 | `origin/tidymodels` | 2021 unfinished `tidy()` stub with tibble / generics dependencies |
 | `gh-pages`, `extract-contributions`, `nynke`, `temp-patch`, dependabot branches | nothing that `robert` does not have |
+
+Points found in a trial merge of `sienaMargins` (undone), for its later
+merge:
+
+- `interpret_size`: RSiena 1.6.15 (Tom Snijders, September 2026) returns
+  class `siena_sizes` with semi-standardised estimates and keeps
+  `interpret_size_dynamics` in `sienaRIDynamics.r`; `sienaMargins` rewrote
+  `sienaRI.r` around `relativeImportance()` (class `sienaRI`), moved
+  `interpret_size` to `interpret_size.R`, deprecated
+  `interpret_size_dynamics` and deleted `sienaRIDynamics.r`. The two
+  designs have to be reconciled by their authors.
+- `coef.sienaFit` / `vcov.sienaFit`: 1.6.15 names by `effectName` and
+  returns class `coef_siena`; the post-estimation code
+  (`postestimateutils.R`, `test-perturbation.R`) looks parameters up by
+  `getNamesFromEffects()` names through `coef()` / `vcov()`.
+- `entropy`: `sienaMargins` exports a generic `entropy()`; `sienaRI.r` of
+  1.6.15 has an internal `entropy()` with a slightly different count of
+  choices (zero probabilities).
+- `.Rbuildignore` excludes `^tests/testthat$` (since 1.6.15) but
+  `tests/testthat.R` would then run `test_check` without tests.
+- `tests/testthat/cache/*.rds` (about 95 MB) and a copy under
+  `tests/testthat/tests/` are regenerable fixtures;
+  `data/marginal_paper_model_elementary.Rdata` is used nowhere and
+  undocumented.
+- `src/sources.list` there is in the old one-line format; it needs
+  `RcppExports.cpp` and `rcppUtilities.cpp` added to the new list. The
+  Rcpp routines need `useDynLib` without `.fixes` and `"C_"#name`
+  registration in `init.cpp`, as in that branch.
+- `phase3.r`: our version already keeps chains and change contributions
+  with several nodes (threads); `robmon.r` there names `theta`, `se`,
+  `covtheta` and `rate` by `getNamesFromEffects()`.
 
 ### 13.4 Effect checker after the merges
 
