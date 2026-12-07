@@ -6,7 +6,7 @@ Bayesian code, multiSiena 1.2.40.
 This document lists what is different from the base, grouped by where the
 change is and what it does. For each change it gives the place (file,
 function, line), the reason, the effect on results and how it was checked.
-Line numbers are those of the current files. `dev/STATE_robert.md` is the
+Line numbers are those of the current files. dev/STATE_robert.md is the
 short overview of the same changes.
 
 Contents
@@ -898,6 +898,7 @@ recorded. Times are elapsed (wall clock).
   versions alternate.
 
 ---
+
 ## 11. Development tools in `dev/verify`
 
 ### 11.1 Effect checker (`checkEffectContributions`, `src/siena07models.cpp:2579`; driver `effects_check.R`)
