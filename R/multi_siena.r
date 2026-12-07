@@ -3109,18 +3109,23 @@ initializeBayes <- function(data, effects, algo,
 			# and fixes non-random effects.
 			effects0 <- projectEffects(effects0,effects,startupGlobal,i)
 			cat("Estimate initial parameters group", i, "\n")
+			# nbrNodes as in the global estimation above; without it this
+			# groupwise step (phase 3 with n3=500 for every group) runs
+			# single-threaded and dominates the initialization time
 			startup1 <- siena(data=data[[i]], effects=effects0,
-							control_model=startup1_model, 
-							control_algo=startup1_algo, 
+							control_model=startup1_model,
+							control_algo=startup1_algo,
 							control_out=startup1_out,
-							thetaBound=Inf, batch=TRUE, silent=silentstart)	
+							thetaBound=Inf, batch=TRUE, silent=silentstart,
+							nbrNodes=nbrNodes, clusterType=clusterType)
 			if (initML)
 			{	# hybrid procedure: phase1 ML, phase3 MoM.
-			startup1 <- siena(data=data[[i]], effects=effects0,					
-						control_model=startup1_model, 
-						control_algo=startup1_algo3, 
+			startup1 <- siena(data=data[[i]], effects=effects0,
+						control_model=startup1_model,
+						control_algo=startup1_algo3,
 						control_out=startup1_out,
 						thetaBound=Inf, batch=TRUE, silent=silentstart,
+						nbrNodes=nbrNodes, clusterType=clusterType,
 						prevAns=startup1)
 			}
 			cat("\nInitial estimate obtained\n",
