@@ -1,0 +1,35 @@
+Encoding: UTF-8
+Package: multiSiena
+Type: Package
+Title: multiSiena - Simulation Investigation for Multilevel Empirical
+        Network Analysis
+Version: 1.2.40
+Date: 2026-10-03
+Authors@R: c(person("Tom", "Snijders", role = c("cre", "aut"), email = "tom.snijders@nuffield.ox.ac.uk", comment = c(ORCID = "0000-0003-3157-4157")),
+              person("Johan", "Koskinen", role = c("aut","ctb"), comment = c(ORCID = "0000-0002-6860-325X")),
+              person("Ruth", "Ripley", role = "aut"))
+Maintainer: Tom A.B. Snijders <tom.snijders@nuffield.ox.ac.uk>
+Depends: R (>= 3.5.0), RSiena (>= 1.6.6)
+Imports: Matrix, parallel, MASS, methods, xtable
+Suggests: codetools
+SystemRequirements: GNU make
+Description: This package is a multilevel extension of the RSiena package for 
+   simulation-based estimation of stochastic actor-oriented models for 
+   longitudinal network data collected as panel data. 
+   The extension consists of the function sienaBayes and associated functions.
+   The purpose is to fit hierarchical Bayesian models with random effects
+   to sienaGroup data objects. 
+   An extensive manual, scripts, and much further information is at the Siena 
+   website http://www.stats.ox.ac.uk/~snijders/siena.
+License: GPL-3
+LazyData: yes
+BuildResaveData: no
+Biarch: yes
+NeedsCompilation: yes
+URL: http://www.stats.ox.ac.uk/~snijders/siena
+Packaged: 2026-10-03 13:46:49 UTC; TomSnijders
+Author: Tom Snijders [cre, aut] (ORCID:
+    <https://orcid.org/0000-0003-3157-4157>),
+  Johan Koskinen [aut, ctb] (ORCID:
+    <https://orcid.org/0000-0002-6860-325X>),
+  Ruth Ripley [aut]

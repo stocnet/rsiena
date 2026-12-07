@@ -6,7 +6,7 @@ Bayesian code, multiSiena 1.2.40.
 This document lists what is different from the base, grouped by where the
 change is and what it does. For each change it gives the place (file,
 function, line), the reason, the effect on results and how it was checked.
-Line numbers are those of the current files. dev/STATE_robert.md is the
+Line numbers are those of the current files. `dev/STATE_robert.md` is the
 short overview of the same changes.
 
 Contents
@@ -563,8 +563,6 @@ and 4 of 5 `effects_identity.R` groups identical).
   `print.bayesTest.Rd`, `print.sienaBayesFit.Rd`, `smallNetworks.Rd`,
   `simulate.sienaBayesFit.Rd`; `data/smallNetworks.rda`;
   `tests/multiSiena.R` and its `.Rout.save`.
-- With the original RSiena C++ code the integrated version gives results
-  identical to multiSiena 1.2.40 in every test case (9.5).
 
 ### 7.2 Speed and threads (identical results to the integration)
 - **C++** (`src/siena07models.cpp`): `bayesChainSteps` (2055) does the MH

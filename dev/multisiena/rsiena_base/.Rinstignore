@@ -1,0 +1,12 @@
+inst/.*[.]tex
+inst/.*[.]txt
+inst/.*[.]png
+inst/.*[.]jpg
+inst/.*[.]bib
+inst/.*[.]log
+inst/.*[.]bbl
+inst/.*[.]blg
+inst/.*[.]aux
+inst/.*[.]out
+inst/.*[.]toc
+inst/.*[.]bak

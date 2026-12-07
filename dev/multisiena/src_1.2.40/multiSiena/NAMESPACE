@@ -1,0 +1,26 @@
+useDynLib(multiSiena, .registration = TRUE, .fixes="C_")
+
+export(multi_siena, multi_glue, set_algorithm_mcmc, 
+	extract_sienaBayesFit, extract_posteriorMeans, plotPostMeansMDS, 
+   multi_siena_table, shortBayesResults)
+
+import(Matrix, parallel, MASS, RSiena)
+importFrom("methods", "as", "is", "hasArg")
+importFrom("graphics", "lines", "par", 
+           "points", "strwidth", "text")
+importFrom("stats", "cor", "cov", "density",
+           "dnorm", "ecdf", "mahalanobis", "median",
+           "na.omit", "naprint", "acf", "optim",
+           "pchisq", "pnorm",
+           "qchisq", "qnorm", "quantile",
+           "rWishart", "rnorm", "runif", "sd", "simulate", "var")
+importFrom("utils", "browseURL", "write.csv", "write.table",
+           "flush.console", "getFromNamespace", "packageDescription")
+importFrom("graphics", "lines", "par", "text")
+S3method(print, sienaBayesFit)
+S3method(test_parameter, sienaBayesFit)
+S3method(summary, sienaBayesFit)
+S3method(simulate, sienaBayesFit)
+S3method(print, summary.sienaBayesFit)
+S3method(print, multipleBayesTest)
+S3method(plot, multipleBayesTest)

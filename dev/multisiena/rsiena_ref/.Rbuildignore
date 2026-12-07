@@ -1,0 +1,16 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^\.github$
+^\.git$
+^checkEffects.R$
+^checkTheEffects.R$
+^checkEffects*.out$
+^ONEWS$
+^ONEWS_gh$
+^README.md$
+^.*\.code-workspace$
+NEWSnew.md
+man/Show.*

@@ -1,0 +1,43 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+src/*.o
+src/*.so
+src/*.dll
+*.o
+*.log
+*.status
+*.synctex
+*.bak
+*.prj
+TexAux/
+inst/doc
+autom4te.cache
+config.log
+config.status
+checkTheEffects.R
+checkEffects*.out
+docs/*
+!docs/manual/
+docs/manual/Older/
+docs/manual/TexAux/
+*.code-workspace
+*.gz
+*.Rproj
+NEWSnew.md
+man/Show.*
+
+# Logfiles
+
+*.txt
+
+# VsCode settings
+.vscode/
+
+# Makevars
+Makevars
+Makevars.win
+
+# Mac OS
+.DS_Store
