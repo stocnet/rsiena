@@ -614,6 +614,9 @@ These apply only with `nbrNodes >= 2`; otherwise ML is serial as in 1.6.14.
   `R_forceSymbols` does not allow. Now `C_clearStoredChains`; a crash only.
 - **`effectsDocumentation.r:124`:** `class(x) == "character"` was used to
   test an `all.equal` result; now `!isTRUE(x)`.
+- **`thetaBound` table** (`R/phase2.r:543`): when a parameter left
+  `thetaBound`, only large positive parameters were marked `*****`
+  (`abs(theta > bound)`); now `abs(theta) > bound`. Message only.
 
 ### 6.4 multi_siena (in multiSiena 1.2.40)
 | # | what was wrong | consequence | status |
