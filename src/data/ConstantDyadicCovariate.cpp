@@ -11,6 +11,7 @@
 
 #include "ConstantDyadicCovariate.h"
 #include "data/ActorSet.h"
+#include "utils/Utils.h"
 #include "data/DyadicCovariateValueIterator.h"
 
 using namespace std;
@@ -29,10 +30,10 @@ ConstantDyadicCovariate::ConstantDyadicCovariate(std::string name,
 	const ActorSet * pSecondActorSet) :
 		DyadicCovariate(name, pFirstActorSet, pSecondActorSet)
 {
-	this->lpRowValues = new map<int, double>[pFirstActorSet->n()];
-	this->lpRowMissings = new set<int>[pFirstActorSet->n()];
-	this->lpColumnValues = new map<int, double>[pSecondActorSet->n()];
-	this->lpColumnMissings = new set<int>[pSecondActorSet->n()];
+	this->lpRowValues = new map<int, double>[arrayCount(pFirstActorSet->n())];
+	this->lpRowMissings = new set<int>[arrayCount(pFirstActorSet->n())];
+	this->lpColumnValues = new map<int, double>[arrayCount(pSecondActorSet->n())];
+	this->lpColumnMissings = new set<int>[arrayCount(pSecondActorSet->n())];
 }
 
 

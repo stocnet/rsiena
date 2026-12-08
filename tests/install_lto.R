@@ -15,15 +15,22 @@ stopifnot(
 	"CXXFLAGS += $(LTO)" %in% mv,
 	!any(grepl("gcc-nm", mv)))
 
-f <- tempfile()
-writeLines(c("LTO = ", "LTO_OPT = -flto=10", "LTO_FC_OPT = -flto=10"), f)
-stopifnot(identical(RSiena:::ltoOptFromMakeconf(f), "-flto=10"))
-writeLines(c("LTO = ", "LTO_OPT = "), f)
-stopifnot(identical(RSiena:::ltoOptFromMakeconf(f), ""))
-stopifnot(identical(RSiena:::ltoOptFromMakeconf(tempfile()), ""))
-unlink(f)
-## the Makeconf of this R can be read
-stopifnot(is.character(RSiena:::ltoOptFromMakeconf()))
+## the flags of profile-guided optimization go with the LTO flag
+mv <- RSiena:::ltoMakevars(2, windows = TRUE,
+	extra = c("-fprofile-use=C:/p", "-fprofile-partial-training"))
+stopifnot("LTO = -flto=2 -fprofile-use=C:/p -fprofile-partial-training" %in% mv)
+
+## copying a source folder leaves out the folders that are not needed
+s <- file.path(tempfile(), "rsiena")
+dir.create(file.path(s, "src"), recursive = TRUE)
+dir.create(file.path(s, ".git"))
+writeLines("x", file.path(s, "src", "a.cpp"))
+w <- tempfile()
+dir.create(w)
+b <- RSiena:::ltoCopySource(s, w)
+stopifnot(file.exists(file.path(b, "src", "a.cpp")),
+	!dir.exists(file.path(b, ".git")))
+unlink(c(dirname(s), w), recursive = TRUE)
 
 ## where the source of the installed version is found
 u <- RSiena:::ltoSourceUrls(list(Package = "RSiena", Version = "1.6.15",

@@ -1177,10 +1177,8 @@ void NetworkVariable::calculateTieFlipContributions()
 		}
 		else
 		{
-			for (int k = 0; k < evaluationAlterCount; k++)
-			{
-				evalLogits[k] += parameter * (signs[k] * buffer[k]);
-			}
+			addSignedTerms(evalLogits, signs, buffer, evaluationAlterCount,
+				parameter);
 		}
 	}
 	for (int k = 0; k < evaluationAlterCount; k++)

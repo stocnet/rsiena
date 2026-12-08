@@ -1529,3 +1529,152 @@ Not done: options 2, 4 and 5 of the list after section 19 (not storing
 contributions without scores, vectorized exp, behaviour layout) were
 already in the code (3.1, 16); option 3 (summing constant terms once)
 needs the class paths of section 18.
+
+## 21. PGO in `install_lto()`, AVX2 paths, LTO warnings, profiler (1.7.1)
+
+**LTO warnings.** The 11 warnings of the LTO link ("exceeds maximum object
+size", section 20) came from the overflow check of `new T[n]` for an `int`
+n that gcc could not prove non-negative. `arrayCount(int)` (`Utils.h`)
+throws for a negative count and returns `size_t`; used in `Network.cpp`
+(`allocateArrays`), `DistanceTwoLayer.cpp` and the two dyadic covariates.
+The LTO build now has no warnings.
+
+**Profile-guided optimization, default of `install_lto()`.** The function
+(now `ltoInstall()` with a wrapper) copies the source to a temporary folder
+(the object files must have the same paths in both builds; a source folder
+stays clean), builds it with `-fprofile-generate=<dir>
+-fprofile-update=single` into a temporary library, runs `ltoTraining()` in
+another R process (`Rscript --vanilla`), and installs with
+`-fprofile-use=<dir> -fprofile-partial-training -fprofile-correction
+-Wno-missing-profile`. `-fprofile-partial-training` keeps code that the
+training does not run optimized as without PGO (not for size). Falls back
+to LTO only if a step fails; gcc only (clang would need llvm-profdata).
+Always through the temporary Makevars now (no `--use-LTO` branch: the
+flags of PGO must be added anyway). A notice in color (RStudio and
+terminals; not Rgui, not with `NO_COLOR`) says that the training takes
+extra time.
+
+Training: s50 with a covariate (transTrip, transRecTrip, outAct, inPop,
+egoX, altX, simX): MoM (nsub 2, n3 100), ML (nsub 1, n3 20), `multi_siena`
+(4 groups of 25, nmain 6); other effects and seeds than the timings. With
+`-fprofile-update=atomic` the training took 326 s (ML 278 s); with `single`
+55 s, and 30 s after shortening ML (n3 50 -> 20) with the same gain. Total
+`install_lto()` on this machine (23 jobs): 150 s.
+
+Behaviour and two networks: not in the training, and not needed. With the
+network-only training, behaviour (`quick_check` Beh) was 7% faster than LTO
+alone and a model with two networks (friendship and a perturbed transposed
+copy, crprod both ways, `multiplex_bench.R` in the scratchpad) 8%.
+
+| Run (mean of 2) | LTO | LTO + PGO |
+|---|---|---|
+| `quick_check` MoM | 0.87 s | 0.81 s (-7%) |
+| ML | 28.9 s | 25.8 s (-11%) |
+| behaviour | 1.10 s | 1.02 s (-7%) |
+| `multi_siena` | 10.6 s | 9.5 s (-10%) |
+| two networks | 6.20 s | 5.71 s (-8%) |
+| `bench_large` base / tri | 7.60 / 12.03 s | 7.46 / 11.96 s (-1%) |
+
+All estimates identical (theta and se of every run).
+
+**AVX2 paths (`FastMath.h`).** `fastExpShiftedAvx2` (four doubles per
+operation, the operations of `fastExp` per element) and
+`addSignedTermsAvx2` (`sums[k] += parameter * (signs[k] * values[k])`, the
+evaluation logits in `calculateTieFlipContributions` when contributions are
+not stored), with `__attribute__((target("avx2")))`, chosen at run time by
+`haveAvx2()` (`__builtin_cpu_supports("avx2")`, which also checks the
+operating system; `RSIENA_NO_AVX2` turns it off). No FMA, so the values are
+identical. On x86 with gcc or clang only (`SIENA_AVX2_DISPATCH`); normal
+builds get it too, not only `install_lto()`. Checked in the disassembly that
+the one aligned 32-byte stack store uses a pointer aligned by the function
+itself (`and $-32`), as the Windows x64 stack is only 16-byte aligned.
+
+| LTO build, mean of 3 | AVX2 off | AVX2 on |
+|---|---|---|
+| MoM | 0.877 s | 0.847 s (-3%) |
+| ML | 27.74 s | 25.94 s (-6.5%) |
+| behaviour | 1.113 s | 1.097 s |
+| `multi_siena` | 10.65 s | 10.48 s (-1.5%) |
+| `bench_large` base | 7.94 s | 7.61 s (-4%) |
+
+Identical with AVX2 on and off and to the LTO build without the paths.
+
+All together, `install_lto()` (LTO + PGO + AVX2) against LTO alone: MoM
+0.86 -> 0.78 s, ML 28.2 -> 23.8, behaviour 1.10 -> 0.97, `multi_siena`
+10.6 -> 9.07, two networks 6.16 -> 5.32, n = 300 about -3%; against the
+normal build of section 18 (`lib_fp`): MoM -18%, ML -24%, behaviour -19%,
+`multi_siena` -25%, n = 300 -6 to -8%. All identical.
+
+**Profiler (`dev/profile`).** `sampler.cpp` (1 ms stack samples of the R
+thread), `build.R` (sampler and the `install_lto()` build with `-g` and no
+`-s`: `ltoInstall(extraFlags = "-g", extraMakevars = "DLLFLAGS =
+-static-libgcc")`), `profile.R` (workloads MoM, ML, multi, beh, large) and
+`analyze.R` (with the symbol table for the functions that `addr2line` does
+not name with LTO: before, 37% of the ML samples were "??"). See
+`dev/profile/README.md`.
+
+Profile of that build, self time (% of samples):
+
+| | ML | `multi_siena` | MoM | n = 300 |
+|---|---|---|---|---|
+| `calculateTieFlipContributions` | 10.5 | 7.2 | 17.5 | 25.0 |
+| `calculateTieFlipProbabilities` | 7.3 | 4.8 | 5.8 | 3.9 |
+| `fastExpShiftedAvx2` | 7.1 | 5.8 | 4.6 | 1.9 |
+| `addSignedTermsAvx2` | 5.4 | 3.5 | | |
+| `Network::tieValue` | 7.5 | 7.2 | 2.5 | |
+| `Network::changeTieValue` | 6.0 | 7.9 | 1.3 | |
+| `calculatePermissibleChanges` | 4.7 | 4.0 | 3.9 | 1.7 |
+| `TwoPathTable` (calculate, performFirstStep) | 9.0 | 4.8 | 6.1 | 4.8 |
+| `fastLog` | 4.0 | 3.3 | | |
+| `__dynamic_cast` | 1.8 | 2.9 | 1.8 | |
+| `accumulateScores` + `subtractExpectations` | | | 10.8 | 10.1 |
+| effects' `calculateContributions` (in the top 22) | 14 | 6 | 11 | 22 |
+| R (`[R.dll]`) | 1.8 | 13.4 | 12.3 | 12.8 |
+
+Candidates: `tieValue` / `changeTieValue` in ML and `multi_siena` (13 to
+15%: the sorted tie vectors, searched per ministep in `setStateBefore` and
+`makeChange`), `__dynamic_cast` (2 to 3%, `dynamic_cast` per ministep, e.g.
+`NetworkVariable::probability`), `TwoPathTable` (5 to 9%).
+
+## 22. Tie lookups (tried, removed); RSiena 1.6.14 against 1.7.1
+
+**Branch-free tie lookups (tried, removed).** The profile of section 21 shows
+`Network::tieValue` and `changeTieValue` at 13 to 15% in ML and
+`multi_siena`. Their callers (`analyze.R` with a function name) are the ML
+moves along the chain (`setStateBefore`, already incremental (3.7),
+`executeMiniSteps`, `move`) and `onTieIntroduction` / `onTieWithdrawal`; the
+time is in the binary searches of `TieList::lower_bound`. Tried: for lists
+of at most 32 ties, the position as the count of neighbors < key, without
+branches. Identical results; LTO builds, mean of 3 (`lib_avx` against
+`lib_tl`): MoM -2.0%, ML -0.9%, behaviour +0.3%, `multi_siena` -0.4%, two
+networks -0.6%, n = 300 +2.5%. Not worth it; `TieList.h` is unchanged. The
+number of tie changes is what the chain needs, and a change costs two
+binary searches over a few ties.
+
+**RSiena 1.6.14 against 1.7.1** (`dev/verify/compare_1614.R`, default
+algorithm unless given; n = 300: `bench_large.R`, n3 200, base and tri
+effect sets). 1.6.14: `dev/verify/lib_multi_ref` with multiSiena 1.2.40
+(`lib_multi_baseline`) for `multi_siena`; 1.7.1: the normal build (as from
+CRAN; with the AVX2 paths) and the build of `install_lto()` (LTO, PGO,
+AVX2). Both 1.7.1 builds contained the branch-free lookups above (at most
+2% either way). Mains power, performance mode (on battery with the
+"Silent" plan everything ran 3 to 4 times slower); mean of 2 rounds,
+interleaved.
+
+| Model | 1.6.14 | 1.7.1 | 1.7.1 `install_lto()` |
+|---|---|---|---|
+| MoM, s50, transTrip, cycle3, inPop | 6.55 s | 1.98 s (3.3x) | 1.70 s (3.9x) |
+| network and behaviour | 14.88 s | 4.39 s (3.4x) | 3.78 s (3.9x) |
+| two networks | 36.92 s | 13.00 s (2.8x) | 10.96 s (3.4x) |
+| ML (nsub 2, n3 200) | 138.5 s | 33.0 s (4.2x) | 26.9 s (5.1x) |
+| MoM, 4 processes (1.6.14: PSOCK cluster; 1.7.1: threads) | 2.49 s | 0.91 s (2.7x) | 0.81 s (3.1x) |
+| `multi_siena`, 6 groups of 25, nmain 100 | 207.7 s | 51.1 s (4.1x) | 39.8 s (5.2x) |
+| MoM, n = 300, base | 48.6 s | 6.54 s (7.4x) | 6.04 s (8.0x) |
+| MoM, n = 300, tri | 136.0 s | 11.07 s (12.3x) | 10.17 s (13.4x) |
+
+Estimates: MoM, behaviour, two networks and ML agree with 1.6.14 to the
+printed digits (largest difference 0.00 standard errors; 4 processes 0.10,
+another random stream); the two 1.7.1 builds are identical to each other in
+every model. `multi_siena`: the chains diverge from the first steps
+(`fastExp`, 9.5) and nmain 100 is too short to compare them; the agreement
+of the posteriors with multiSiena is checked in 9.5 and 10.2.

@@ -167,6 +167,8 @@ and then removed because the gain was too small for the code it needs.
   Rewriting it could give 1 to 2% for small groups.
 
 Use a profile to find where the time goes before you change code.
+For the C++ code on Windows, use the sampling profiler in [dev/profile/](../dev/profile)
+(see its README). It profiles the build that users get with `install_lto()`.
 The C++ code is now usually limited by memory access, not by the effects.
 For example, storing the contributions per effect instead of per alter (section 18) gave 10%.
 

@@ -1,12 +1,15 @@
 # RSiena 1.7.1 (2026-12-08)
 
-Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 20.
+Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
 
 ## Functionality
 
   * New function `install_lto()`: installs the RSiena that is loaded again
-    from source, with link-time optimization, which makes estimation 6 to
-    11% faster with the same results. By default it downloads the source of
+    from source, with link-time optimization and (by default) profile-guided
+    optimization, trained on a few short estimations. Estimation is then
+    about 15 to 20% faster for 50 actors and 5% for 300 actors, with the
+    same results. The training takes one more build and about half a
+    minute; `pgo = FALSE` skips it. By default it downloads the source of
     the installed version (the same GitHub commit, or the same version from
     CRAN or its archive); a tarball or a clone of the repository can be
     given instead. It does not install an older version than the loaded
@@ -23,6 +26,11 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 20.
 
 ## Coding
 
+  * Compared with RSiena 1.6.14 on the same models: the method of moments
+    3 to 4 times as fast for 50 actors and 7 to 12 times for 300 actors,
+    maximum likelihood and `multi_siena` about 4 times (5 times after
+    `install_lto()`), with the same estimates (`dev/verify/compare_1614.R`;
+    `dev/CHANGES_robert.md` 22).
   * Ties are stored in sorted vectors instead of `std::map` (`TieList`);
     `NetworkCache` resets only the entries of the previous ego. Results
     identical; ML on s50 about 1.3 times as fast, `multi_siena` 1.1 to 1.6
@@ -36,6 +44,15 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 20.
   * The tie flip contributions are stored per effect instead of per alter,
     so that they are written and read contiguously: method of moments for
     n = 300 about 10% faster, n = 50 unchanged; results identical.
+  * On processors with AVX2, the exp of the tie flip logits and the sums of
+    the evaluation logits use four doubles per operation, chosen at run
+    time (`RSIENA_NO_AVX2` turns this off). Results identical; ML 6% faster,
+    the method of moments 3%.
+  * Array allocations from an `int` size check that it is not negative
+    (`arrayCount`); this removes 11 warnings of gcc with link-time
+    optimization.
+  * `dev/profile`: a sampling profiler for the C++ code on Windows, for the
+    build of `install_lto()`.
 
 ## Messages
 
@@ -51,6 +68,11 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 20.
 ## Bug corrections
 
   * A memory leak in ML (`MLSimulation`, a ministep not deleted).
+
+## Tests
+
+  * `tests/install_lto.R`: the settings, source and version checks of
+    `install_lto()` (without compiling).
 
 # RSiena 1.7 (2026-12-07)
 

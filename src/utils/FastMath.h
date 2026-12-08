@@ -25,6 +25,11 @@
  * with the same operations as fastExp per element, so the values are those
  * of fastExp.
  *
+ * On x86 CPUs with AVX2, fastExpShifted and addSignedTerms use versions with
+ * four doubles per operation, chosen at run time (haveAvx2; the environment
+ * variable RSIENA_NO_AVX2 turns them off). FMA is not used, so every element
+ * gets the same operations in the same order and the values are identical.
+ *
  * log (Cephes log): x = m 2^e with m in [sqrt(1/2), sqrt(2)) from the
  * exponent bits, then a rational approximation in m - 1, or in
  * (m - 1) / (m + 1) for |e| > 2. Arguments that are not positive, normal and
@@ -38,6 +43,12 @@
 #include <cstdint>
 #include <cstring>
 #include <cfloat>
+#include <cstdlib>
+
+#if (defined(__GNUC__) || defined(__clang__)) && \
+	(defined(__x86_64__) || defined(__i386__))
+#define SIENA_AVX2_DISPATCH 1
+#endif
 
 namespace siena
 {
@@ -93,12 +104,145 @@ inline double fastExp(double x)
 	return fromBits(bitsOf(e) + (std::int64_t) ((std::uint64_t) ki << 52));
 }
 
+#ifdef SIENA_AVX2_DISPATCH
+namespace fastmath
+{
+/**
+ * Whether the CPU (and the operating system) support AVX2, and
+ * RSIENA_NO_AVX2 is not set; determined once.
+ */
+inline bool haveAvx2()
+{
+	static const bool avx2 = []()
+	{
+		__builtin_cpu_init();
+		return __builtin_cpu_supports("avx2") &&
+			std::getenv("RSIENA_NO_AVX2") == nullptr;
+	}();
+	return avx2;
+}
+
+/**
+ * fastExpShifted with four doubles per operation (AVX2): the operations of
+ * fastExp per element.
+ */
+__attribute__((target("avx2"))) inline void fastExpShiftedAvx2(double * v,
+	int count, double shift)
+{
+	typedef double v4d __attribute__((vector_size(32)));
+	typedef long long v4i __attribute__((vector_size(32)));
+	const v4i roundBits = {bitsOf(ROUND), bitsOf(ROUND), bitsOf(ROUND),
+		bitsOf(ROUND)};
+	int k = 0;
+	for (; k + 4 <= count; k += 4)
+	{
+		v4d x;
+		std::memcpy(&x, v + k, sizeof(x));
+		x = x - shift;
+		v4i valid = (x > -708.0) & (x < 709.0);
+		v4d xc = (v4d) ((v4i) x & valid);
+		v4d t = LOG2E * xc + ROUND;
+		v4d kd = t - ROUND;
+		v4d r = xc - kd * C1;
+		r -= kd * C2;
+		v4d rr = r * r;
+		v4d p = r * ((P0 * rr + P1) * rr + P2);
+		v4d q = ((Q0 * rr + Q1) * rr + Q2) * rr + Q3;
+		v4d e = 1.0 + 2.0 * (p / (q - p));
+		v4i ki = (v4i) t - roundBits;
+		e = (v4d) ((v4i) e + (ki << 52));
+		std::memcpy(v + k, &e, sizeof(e));
+		if (!(valid[0] && valid[1] && valid[2] && valid[3]))
+		{
+			for (int j = 0; j < 4; j++)
+			{
+				if (!valid[j])
+				{
+					v[k + j] = std::exp(x[j]);
+				}
+			}
+		}
+	}
+	for (; k < count; k++)
+	{
+		double x = v[k] - shift;
+		if (!(x > -708.0 && x < 709.0))
+		{
+			v[k] = std::exp(x);
+			continue;
+		}
+		double t = LOG2E * x + ROUND;
+		double kd = t - ROUND;
+		double r = x - kd * C1;
+		r -= kd * C2;
+		double rr = r * r;
+		double p = r * ((P0 * rr + P1) * rr + P2);
+		double q = ((Q0 * rr + Q1) * rr + Q2) * rr + Q3;
+		double e = 1.0 + 2.0 * (p / (q - p));
+		std::int64_t ki = bitsOf(t) - bitsOf(ROUND);
+		v[k] = fromBits(bitsOf(e) + (std::int64_t) ((std::uint64_t) ki << 52));
+	}
+}
+
+__attribute__((target("avx2"))) inline void addSignedTermsAvx2(
+	double * __restrict sums, const double * __restrict signs,
+	const double * __restrict values, int count, double parameter)
+{
+	typedef double v4d __attribute__((vector_size(32)));
+	int k = 0;
+	for (; k + 4 <= count; k += 4)
+	{
+		v4d s;
+		v4d x;
+		v4d y;
+		std::memcpy(&s, sums + k, sizeof(s));
+		std::memcpy(&x, signs + k, sizeof(x));
+		std::memcpy(&y, values + k, sizeof(y));
+		s += parameter * (x * y);
+		std::memcpy(sums + k, &s, sizeof(s));
+	}
+	for (; k < count; k++)
+	{
+		sums[k] += parameter * (signs[k] * values[k]);
+	}
+}
+}
+#endif
+
+/**
+ * sums[k] += parameter * (signs[k] * values[k]) for k = 0, ..., count - 1
+ * (the evaluation logits of the tie flips; the arrays do not overlap).
+ */
+inline void addSignedTerms(double * __restrict sums,
+	const double * __restrict signs, const double * __restrict values,
+	int count, double parameter)
+{
+#ifdef SIENA_AVX2_DISPATCH
+	if (fastmath::haveAvx2())
+	{
+		fastmath::addSignedTermsAvx2(sums, signs, values, count, parameter);
+		return;
+	}
+#endif
+	for (int k = 0; k < count; k++)
+	{
+		sums[k] += parameter * (signs[k] * values[k]);
+	}
+}
+
 /**
  * v[k] = exp(v[k] - shift) for k = 0, ..., count - 1, as fastExp gives it.
  */
 inline void fastExpShifted(double * v, int count, double shift)
 {
 	using namespace fastmath;
+#ifdef SIENA_AVX2_DISPATCH
+	if (haveAvx2())
+	{
+		fastExpShiftedAvx2(v, count, shift);
+		return;
+	}
+#endif
 	int k = 0;
 #if defined(__GNUC__) || defined(__clang__)
 	typedef double v2d __attribute__((vector_size(16)));

@@ -12,6 +12,7 @@
 #include <R_ext/Print.h>
 #include "ChangingDyadicCovariate.h"
 #include "data/ActorSet.h"
+#include "utils/Utils.h"
 #include "data/DyadicCovariateValueIterator.h"
 
 using namespace std;
@@ -40,10 +41,10 @@ ChangingDyadicCovariate::ChangingDyadicCovariate(string name,
 
 	for (int k = 0; k < observationCount; k++)
 	{
-		this->lpRowValues[k] = new map<int, double>[pFirstActorSet->n()];
-		this->lpColumnValues[k] = new map<int, double>[pSecondActorSet->n()];
-		this->lpRowMissings[k] = new set<int>[pFirstActorSet->n()];
-		this->lpColumnMissings[k] = new set<int>[pSecondActorSet->n()];
+		this->lpRowValues[k] = new map<int, double>[arrayCount(pFirstActorSet->n())];
+		this->lpColumnValues[k] = new map<int, double>[arrayCount(pSecondActorSet->n())];
+		this->lpRowMissings[k] = new set<int>[arrayCount(pFirstActorSet->n())];
+		this->lpColumnMissings[k] = new set<int>[arrayCount(pSecondActorSet->n())];
 	}
 	this->lpEmptySet = new set<int>;
 }

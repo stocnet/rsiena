@@ -15,6 +15,7 @@
 #include <cmath> 
 
 #include "../IncidentTieIterator.h"
+#include "../../utils/Utils.h"
 #include "../iterators/UnionTieIterator.h"
 #include "../iterators/AdvUnionTieIterator.h"
 
@@ -85,7 +86,7 @@ IncidentTieIterator DistanceTwoLayer::getDistanceTwoNeighbors(int ego) const {
  * @copydoc NetworkLayer::initialize()
  */
 void DistanceTwoLayer::initialize(const Network& rNetwork) {
-	lpAdjacencies = new TieList [rNetwork.n()];
+	lpAdjacencies = new TieList [arrayCount(rNetwork.n())];
 	if (rNetwork.isOneMode()) {
 		initializeOneMode(rNetwork);
 	} else {

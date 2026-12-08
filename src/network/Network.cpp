@@ -158,8 +158,8 @@ Network * Network::clone() const {
 void Network::allocateArrays() {
 	// Allocate data structures
 
-	this->lpOutTies = new TieList[this->ln];
-	this->lpInTies = new TieList[this->lm];
+	this->lpOutTies = new TieList[arrayCount(this->ln)];
+	this->lpInTies = new TieList[arrayCount(this->lm)];
 }
 
 /**
