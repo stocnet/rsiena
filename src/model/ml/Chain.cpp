@@ -256,11 +256,10 @@ void Chain::remove(MiniStep * pMiniStep)
 
 	// Next and previous pointers to ministeps of the same option
 
-	if (this->lfirstMiniStepPerOption[*pMiniStep->pOption()] ==
-		pMiniStep)
+	MiniStep *& rFirst = this->lfirstMiniStepPerOption[*pMiniStep->pOption()];
+	if (rFirst == pMiniStep)
 	{
-		this->lfirstMiniStepPerOption[*pMiniStep->pOption()] =
-			pMiniStep->pNextWithSameOption();
+		rFirst = pMiniStep->pNextWithSameOption();
 	}
 
 	if (pMiniStep->pNextWithSameOption())
@@ -859,8 +858,9 @@ void Chain::resetOrderingKeys()
  */
 void Chain::updateSameOptionPointersOnInsert(MiniStep * pNewMiniStep)
 {
-	MiniStep * pFirstMiniStep =
+	MiniStep *& rFirstMiniStep =
 		this->lfirstMiniStepPerOption[*pNewMiniStep->pOption()];
+	MiniStep * pFirstMiniStep = rFirstMiniStep;
 
 	if (!pFirstMiniStep ||
 		pFirstMiniStep->orderingKey() > pNewMiniStep->orderingKey())
@@ -874,8 +874,7 @@ void Chain::updateSameOptionPointersOnInsert(MiniStep * pNewMiniStep)
 			pFirstMiniStep->pPreviousWithSameOption(pNewMiniStep);
 		}
 
-		this->lfirstMiniStepPerOption[*pNewMiniStep->pOption()] =
-			pNewMiniStep;
+		rFirstMiniStep = pNewMiniStep;
 	}
 	else
 	{
@@ -1178,8 +1177,7 @@ int Chain::intervalLength(const MiniStep * pFirstMiniStep,
 MiniStep * Chain::firstMiniStepForOption(const Option & rOption) const
 {
 	MiniStep * pMiniStep = 0;
-	map<const Option, MiniStep *>::const_iterator iter =
-		this->lfirstMiniStepPerOption.find(rOption);
+	auto iter = this->lfirstMiniStepPerOption.find(rOption);
 
 	if (iter != this->lfirstMiniStepPerOption.end())
 	{

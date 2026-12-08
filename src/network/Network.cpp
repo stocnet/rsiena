@@ -66,13 +66,11 @@ Network::Network(const Network & rNetwork) {
 	// Copy everything from rNetwork
 
 	for (int i = 0; i < this->ln; i++) {
-		this->lpOutTies[i].insert(rNetwork.lpOutTies[i].begin(),
-				rNetwork.lpOutTies[i].end());
+		this->lpOutTies[i] = rNetwork.lpOutTies[i];
 	}
 
 	for (int i = 0; i < this->lm; i++) {
-		this->lpInTies[i].insert(rNetwork.lpInTies[i].begin(),
-				rNetwork.lpInTies[i].end());
+		this->lpInTies[i] = rNetwork.lpInTies[i];
 	}
 
 	this->ltieCount = rNetwork.ltieCount;
@@ -89,9 +87,9 @@ Network & Network::operator=(const Network & rNetwork) {
 		if (this->ln == rNetwork.ln && this->lm == rNetwork.lm) {
 			// Same dimensions (the usual case: ML resets the network to the
 			// observation for every Metropolis-Hastings step). Assign the
-			// maps in place; std::map assignment reuses the existing tree
-			// nodes, so this avoids reallocating the arrays and most of the
-			// node allocations. The result is the same as below.
+			// lists in place; vector assignment reuses the existing
+			// capacity, so this avoids reallocating the arrays and most of
+			// the allocations. The result is the same as below.
 			for (int i = 0; i < this->ln; i++) {
 				this->lpOutTies[i] = rNetwork.lpOutTies[i];
 			}
@@ -122,13 +120,11 @@ Network & Network::operator=(const Network & rNetwork) {
 			// Copy everything from rNetwork
 
 			for (int i = 0; i < this->ln; i++) {
-				this->lpOutTies[i].insert(rNetwork.lpOutTies[i].begin(),
-						rNetwork.lpOutTies[i].end());
+				this->lpOutTies[i] = rNetwork.lpOutTies[i];
 			}
 
 			for (int i = 0; i < this->lm; i++) {
-				this->lpInTies[i].insert(rNetwork.lpInTies[i].begin(),
-						rNetwork.lpInTies[i].end());
+				this->lpInTies[i] = rNetwork.lpInTies[i];
 			}
 		}
 
@@ -162,8 +158,8 @@ Network * Network::clone() const {
 void Network::allocateArrays() {
 	// Allocate data structures
 
-	this->lpOutTies = new std::map<int, int>[this->ln];
-	this->lpInTies = new std::map<int, int>[this->lm];
+	this->lpOutTies = new TieList[this->ln];
+	this->lpInTies = new TieList[this->lm];
 }
 
 /**
@@ -234,10 +230,10 @@ int Network::changeTieValue(int i, int j, int v, ChangeType type) {
 
 	// Retrieve the old value
 	int oldValue = 0;
-	std::map<int, int>& egoMap = lpOutTies[i];
-	std::map<int, int>::iterator iter = egoMap.lower_bound(j);
+	TieList& egoMap = lpOutTies[i];
+	TieList::iterator iter = egoMap.lower_bound(j);
 	// we found the element
-	if (iter != egoMap.end() && !egoMap.key_comp()(j, iter->first)) {
+	if (iter != egoMap.end() && iter->first == j) {
 		oldValue = iter->second;
 	}
 
@@ -254,21 +250,20 @@ int Network::changeTieValue(int i, int j, int v, ChangeType type) {
 	if (oldValue) {
 		if (v == 0) {
 			// A non-zero tie becomes 0. Just remove the corresponding
-			// entries from the maps. Erasing an element pointed to by
-			// an iterator is potentially faster than removing by key,
+			// entries from the lists. Erasing an element pointed to by
+			// an iterator is faster than removing by key,
 			// since we don't have to find the element.
 			egoMap.erase(iter);
 			this->lpInTies[j].erase(i);
 		} else {
 			// the value of the edge has been changed
 			iter->second = v;
-			this->lpInTies[j][i] = v;
+			this->lpInTies[j].set(i, v);
 		}
 	} else if (v) {
-		// iter points to the element right after j. Using this position
-		// as a hint speeds things up.
-		egoMap.insert(iter, std::map<int, int>::value_type(j, v));
-		lpInTies[j].insert(std::map<int, int>::value_type(i, v));
+		// iter points to the element right after j, where (j, v) belongs.
+		egoMap.insert(iter, TieList::value_type(j, v));
+		lpInTies[j].set(i, v);
 	}
 	// Remember that the network has changed
 	this->lmodificationCount++;
@@ -314,7 +309,7 @@ int Network::tieValue(int i, int j) const {
 	this->checkReceiverRange(j, "tieValue");
 
 	// Look for the tie
-	std::map<int, int>::const_iterator iter = this->lpOutTies[i].find(j);
+	TieList::const_iterator iter = this->lpOutTies[i].find(j);
 
 	// The default value.
 	int v = 0;

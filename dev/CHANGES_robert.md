@@ -1198,3 +1198,177 @@ vd), compared with the run before the merges (1306 effects):
 - 11 effects cannot run with this data (outXMore and
   homXOutAct2 need a parameter or covariate that the test data do not
   give; avAlt.2M.tie with parameter 3).
+
+## 14. localML with alter-local effects (1.7.1)
+
+`localML = TRUE` (ML) updates after a tie flip i -> j only the choice
+probabilities of the egos near i or j; it required all effects to be local.
+
+- `initializeFRAN` gives each effect a locality: 2 local (column `local` of
+  `allEffects`), 1 alter-local (list `alterLocalEffects`; one directed
+  one-mode network only), 0 non-local (error, as before). An interaction
+  takes the lowest locality of its parts. `z$localML` becomes 1 (only local)
+  or 2 (also alter-local) and `Model::localML(int)` stores it
+  (`localMLSparse()` for 2).
+- Alter-local effects (inPop, outPop, reciPop, the four assortativity
+  effects, balance, inStructEq, nbrDist2, sharedPop, gwdspFF/FB,
+  cycle4, Jin/Jout, anti-isolate and in2Plus/in3Plus, inPopX/outPopX,
+  distance-2 covariate effects, sameXInPop, diffXInPop, sameXCycle4,
+  sameInXCycle4 and others): for an ego k away from the flip, only the logits
+  of alters i and j change. `MLSimulation::alterLocalChoiceProbability`
+  updates k's probabilities from these two logits
+  (`NetworkVariable::tieFlipLogits`) instead of recomputing all alters.
+- `allEffects.csv`: more effects marked local (ego/alter/similarity/
+  difference covariate effects and their reciprocity, activity, transitive
+  triplet variants; gwespFF/FB/BF/BB/RR; outThreshold, outThreshold2;
+  degree-difference effects; inActX, outActX; XWX and others).
+- Checked in a test build that computed every update also in full (several
+  million ministeps per effect, chains of s50): alter-local updates agree
+  to 1e-14 for every effect in the list, local skips are exact (difference
+  0) for every effect marked local. avDeg failed the alter-local check
+  (0.016) and is not in the list.
+- `MLSimulation`: a ministep that was not deleted (leak) is deleted.
+- `runMLSteps` (`siena07models.cpp`) skips `updateProbabilities` when no
+  scores are needed and then goes to the last state of the chain.
+
+## 15. Faster chain likelihood and simulation (1.7.1)
+
+### 15.1 Chain likelihood cache (implemented, measured, removed)
+
+Idea: with simple rates the log likelihood of a chain is the sum over
+ministeps of `theta . x_chosen - log sum_k exp(theta . x_k)` plus a rate
+part; the contributions `x_k` depend on the chain, not on `theta`. Store
+them once per chain and compute the likelihood for new `theta` by
+matrix-vector products instead of `runEpoch` + `calculateLikelihood`.
+
+Implemented (`ChainLikelihoodCache`, recorded during `updateProbabilities`
+via `DependentVariable::recordChoice`, attached to the stored chain,
+checked by a fingerprint of the ministeps, 2 GiB budget, self-check
+against the full computation; used by `bayesLoglik`,
+`chainLoglikThreaded`, `getChainProbabilities` without scores). Correct:
+with every cached value also computed in full (s50 groups, behaviour,
+two-mode, missing data, `multi_baseline.R`) no difference above 1e-8.
+
+Measured in `multi_siena` (6 groups of 25 or 50 actors, serial, nmain 5,
+instrumented build):
+
+| | S (n = 25) | M (n = 50) |
+|---|---|---|
+| likelihood evaluations / chain state | 4 (3 hits, 1 record) | 4 |
+| full evaluation, per call | 105 us | 400 us |
+| cache hit, per call | 86 us | 445 us |
+| recording, per call | 230 us | 1060 us |
+| all evaluations, share of run time | 6% | 3% |
+| run time without / with cache | 13.7 / 13.8 s | 114.0 / 115.5 s |
+
+A hit is hardly cheaper than the full computation, which reuses the
+effects' incremental caches and costs about one exp per option, as the
+cache does; and evaluations are a few percent of the run time: the MH
+steps on the chains (`bayesChainSteps`) take the rest. The cache was
+removed (no gain for about 1000 added lines). Speed in `multi_siena` must come
+from the MH steps (15.2, 15.4).
+
+### 15.2 Tie lists (`src/network/TieList.h`)
+
+`Network` and `DistanceTwoLayer` stored the ties of each actor in a
+`std::map<int,int>`; now a sorted `std::vector<std::pair<int,int>>` with
+the same interface (`find`, `lower_bound`, `insert`, `set`, `erase`).
+`IncidentTieIterator` walks raw pointers. Changing a list invalidates its
+own iterators (documented). Insertion is O(degree), but degrees are small
+and iteration, which dominates, is contiguous.
+
+### 15.3 Reusing contributions between ministeps (not done)
+
+Idea: keep the contribution row of an ego and update only the effects that
+a tie flip since its last ministep changed. `dev/verify/reuse_hitrate.R`
+counts, on chains simulated with estimated parameters, how often a row would
+still be valid when its ego is chosen again:
+
+| data | ministeps that flip a tie | row still valid, ego-local effects | two-path effects |
+|---|---|---|---|
+| s50 (n = 50) | 90% | 6.1% | 2.6% |
+| synthetic n = 300 | | 0.3% | 0.0% |
+
+Between two ministeps of the same ego, nearly always a tie of the ego or
+of a neighbour has changed, and alter effects (inPop, altX...) change a
+column of every row with every flip. So rows would have to be patched
+effect by effect almost always; the gain does not justify the code.
+localML (14) uses the idea where it pays: there a tie flip changes the
+probabilities of many other egos, which are updated, not recomputed.
+
+### 15.4 NetworkCache
+
+`NetworkCache::initialize(ego)` cleared its arrays of length n for every
+ministep; now it remembers the entries it filled (`loutTouched`,
+`linTouched`) and clears only those: O(degree) instead of O(n).
+
+### 15.5 Verification and timing
+
+All against a build of the same tree without 15.2 and 15.4 (with 14).
+
+- `run_examples.R`, 10 models: all IDENTICAL. Times (serial, other jobs
+  running, indicative):
+
+  | model | before | after |
+  |---|---|---|
+  | ex4_continuous | 7.2 s | 5.9 s |
+  | ex5_ML_missing | 4.1 s | 2.4 s |
+  | x6_s50_beh | 12.5 s | 8.6 s |
+  | x7_s50_ML | 162.9 s | 123.7 s |
+  | x10_symmetric_B | 7.1 s | 6.3 s |
+
+- `multi_baseline.R` / `multi_compare.R`: IDENTICAL (E2 fails in both
+  builds, as before).
+- `multi_siena`, serial, nmain 30, the models S and M of
+  `final_benchmark.R` (6 groups of 25 / 50 actors): S 32.3 -> 27.8 s,
+  M 382.6 -> 234.2 s (other jobs running, indicative), posterior means
+  identical.
+## 16. Inner loops after profiling (1.7.1)
+
+Profiled with an in-process sampling profiler (1 ms, stack unwinding,
+symbols from a `-g` build; ML s50, method of moments s50, multi_siena 6 x
+25). Changes:
+
+1. `FastMath.h`: `fastExp` rounds k with the 1.5 * 2^52 trick instead of
+   `std::floor` (a library call with SSE2 only): 4.4 -> 2.7 ns.
+   `fastExpShifted` (GCC/clang vector extensions, 2 doubles per operation)
+   computes all exponentials of `calculateTieFlipProbabilities` (no
+   settings) in one pass: 1.65 ns per value; the sum is still taken in the
+   order of the alters. Values equal `fastExp` exactly; max error 1.4 ulp
+   against `std::exp` (5 million arguments in [-720, 710]).
+2. `Chain::lfirstMiniStepPerOption`: `std::unordered_map` with an inline
+   hash (`OptionHash`, `OptionEqual`) instead of `std::map` with the
+   out-of-line `operator<`; one lookup instead of two in `remove` and
+   `updateSameOptionPointersOnInsert`. Only lookups, never ordered
+   iteration.
+3. `NetworkVariable::accumulateScores`: one reused buffer instead of three
+   vectors per call; `DependentVariable::accumulateRateScores`: the
+   `dynamic_cast` only with settings.
+4. `fastLog` (Cephes log, 1 ulp; MinGW `log` uses x87 `fyl2x`): 12 -> 4.6
+   ns. `MLSimulation.cpp` uses `fastLog` and `fastExp` throughout.
+5. `EpochSimulation::chooseActor`: the running sums from
+   `DependentVariable::rates()` without out-of-line `n()` and `rate(i)`
+   per actor (same sums).
+6. `Random.cpp`: the thread-local stream (MinGW emulated TLS, a
+   `pthread_getspecific` per draw) is looked up only if some stream is
+   installed (`gInstalledStreams`); serial runs skip it.
+
+Check (`quick_check.R`: MoM s50 with transTrip, cycle3, inPop; ML the same;
+network + behaviour s50 with avAlt; multi_siena 6 x 25, nmain 20): theta
+and standard errors identical for MoM, ML and behaviour, multi_siena
+posterior means within 1e-13. Time (single runs): MoM 1.1 -> 1.0 s, ML
+39.0 -> 31.8 s, behaviour 1.5 -> 1.2 s, multi_siena 14.6 -> 12.3 s.
+## 17. Message when the tie change probabilities fail (1.7.1)
+
+`NetworkVariable::calculateTieFlipProbabilities` threw "total probability
+non-positive (total = nan, actor, period)". Now
+`probabilityFailureMessage` recomputes the contributions of the effects for
+the permitted alters of that ego (its state is still set up) and names the
+first effect with a parameter that is not finite, else the first effect
+with a contribution that is not finite (with the alter), else the effect
+with the largest |parameter x contribution|; plus the three largest
+parameters of the variable and what to try. Kept under 1000 characters (R
+truncates error messages at `warning.length`). Checked with transTrip at
+`initialValue = Inf` (`thetaBound = Inf`). The behaviour variable has no
+such check: non-finite probabilities pass into the choice unnoticed (not
+changed).

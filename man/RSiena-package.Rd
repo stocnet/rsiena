@@ -52,8 +52,8 @@ Bug reports can be submitted at
   \tabular{ll}{
     Package: \tab RSiena\cr
     Type: \tab Package\cr
-    Version: \tab 1.7\cr
-    Date: \tab 2026-12-07\cr
+    Version: \tab 1.7.1\cr
+    Date: \tab 2026-12-08\cr
     Depends: \tab R (>= 4.5.0)\cr
     Imports: \tab Matrix, lattice, parallel, MASS, methods, xtable\cr
     Suggests: \tab network, tools, codetools, tcltk\cr

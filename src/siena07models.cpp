@@ -199,6 +199,12 @@ void setUpMLSimulation(MLSimulation * pSimulation, const Model * pModel,
 // nrunMH Metropolis-Hastings steps without scores and derivatives, then the
 // probabilities of the resulting chain with the scores and derivatives asked
 // for (mlPeriod, mlChainsThreaded).
+// Without scores and derivatives (bayesChainSteps) the probabilities are not
+// computed again: the MH steps leave the stored probabilities of the chain
+// at the current parameters, and every later use of the stored chain
+// (bayesLoglik, the next bayesChainSteps) starts with runEpoch, which
+// computes them all again. Only the end state is needed, for
+// createEndStateDifferences (finishMLChain).
 void runMLSteps(MLSimulation * pSimulation, int period, int nrunMH,
 	bool scores, bool derivatives)
 {
@@ -206,9 +212,16 @@ void runMLSteps(MLSimulation * pSimulation, int period, int nrunMH,
 	pSimulation->numberMLSteps(nrunMH);
 	pSimulation->runEpoch(period);
 	pSimulation->overrideModelFlags(scores, derivatives);
-	pSimulation->updateProbabilities(pSimulation->pChain(),
-		pSimulation->pChain()->pFirst()->pNext(),
-		pSimulation->pChain()->pLast()->pPrevious());
+	if (scores || derivatives)
+	{
+		pSimulation->updateProbabilities(pSimulation->pChain(),
+			pSimulation->pChain()->pFirst()->pNext(),
+			pSimulation->pChain()->pLast()->pPrevious());
+	}
+	else
+	{
+		pSimulation->gotoLastState();
+	}
 }
 
 // Prepares the chain of an ML simulation for storing (mlPeriod,

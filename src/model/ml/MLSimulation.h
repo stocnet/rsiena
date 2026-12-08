@@ -106,6 +106,9 @@ public:
                              DependentVariable * pVariable,
                              NetworkVariable * pNetworkVariable,
                              int ego1, int alter1);
+	bool alterLocalChoiceProbability(MiniStep * pMiniStep, MiniStep * pOn,
+		MiniStep * pOff, DependentVariable * pToggleVariable, int ego1,
+		int alter1, double * pLogProbability);
 
 	void gotoLastState();
 

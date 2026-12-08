@@ -1,3 +1,42 @@
+# RSiena 1.7.1 (2026-12-08)
+
+Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 and 15.
+
+## Functionality
+
+  * `localML = TRUE` also accepts alter-local effects (inPop, outPop,
+    reciPop, the assortativity effects, gwdspFF/FB, cycle4, distance-2
+    effects and others) for one directed network: for egos away from the
+    toggled tie only the logits of its two actors are updated. More effects
+    are marked local in `allEffects` (covariate ego/alter/similarity
+    effects, gwesp, threshold and degree-difference effects and others).
+    Interactions are as local as their least local part.
+
+## Coding
+
+  * Ties are stored in sorted vectors instead of `std::map` (`TieList`);
+    `NetworkCache` resets only the entries of the previous ego. Results
+    identical; ML on s50 about 1.3 times as fast, `multi_siena` 1.1 to 1.6
+    times.
+  * ML steps without scores no longer compute the chain probabilities they
+    do not use.
+  * Faster inner loops (exp of the tie flip logits vectorized, faster exp
+    and log, hash map for the options of ML chains, fewer allocations and
+    thread-local lookups per ministep): another 15 to 18% for the method of
+    moments, ML and `multi_siena`; estimates identical in the checks.
+
+## Messages
+
+  * The error "total probability non-positive" is replaced by a message
+    for users: it names the network, actor and period, the effect
+    responsible (a parameter that is infinite or not a number, or an effect
+    that gives such a value for a tie), the largest parameters at that
+    moment, and what to try.
+
+## Bug corrections
+
+  * A memory leak in ML (`MLSimulation`, a ministep not deleted).
+
 # RSiena 1.7 (2026-12-07)
 
 Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.

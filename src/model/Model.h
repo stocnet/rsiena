@@ -175,8 +175,9 @@ public:
 	bool normalizeSettingRates() const;
 
 	// localML
-	void localML(bool flag);
+	void localML(int level);
 	bool localML() const;
+	bool localMLSparse() const;
 
 	// simple rates flag for ML
 	bool simpleRates() const;
@@ -285,6 +286,7 @@ private:
 
 	// localML
 	bool llocalML {};
+	bool llocalMLSparse {};
 
 	bool lsimpleRates {};
 

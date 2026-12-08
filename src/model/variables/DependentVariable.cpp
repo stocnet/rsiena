@@ -1004,8 +1004,9 @@ namespace siena
 			this->lbasicRateScore -= this->totalRate() * tau / this->basicRate();
 		}
 
-		// Settings implementation is only for networks.
-		if (this->networkVariable())
+		// Settings implementation is only for networks. (Without settings
+		// the dynamic_cast below, on every ministep before, is skipped.)
+		if (this->lnumberSettings > 0 && this->networkVariable())
 		{
 			// Update scores for setting rates
 			NetworkLongitudinalData *pNetworkData =

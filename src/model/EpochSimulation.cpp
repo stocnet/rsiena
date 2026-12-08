@@ -590,16 +590,18 @@ DependentVariable * EpochSimulation::chooseVariable() const {
  * for the given variable.
  */
 int EpochSimulation::chooseActor(const DependentVariable * pVariable) const {
-	for (int i = 0; i < pVariable->n(); i++) {
-		this->lcummulativeRates[i] = pVariable->rate(i);
-
-		if (i > 0) {
-			this->lcummulativeRates[i] += this->lcummulativeRates[i - 1];
-		}
+	// The same running sums as before, without the out-of-line calls of
+	// n() and rate(i) per actor.
+	const int n = pVariable->n();
+	const double * rates = pVariable->rates();
+	double * cumulative = this->lcummulativeRates;
+	double sum = 0;
+	for (int i = 0; i < n; i++) {
+		sum = (i > 0) ? sum + rates[i] : rates[i];
+		cumulative[i] = sum;
 	}
 
-	return nextIntWithCumulativeProbabilities(pVariable->n(),
-			this->lcummulativeRates);
+	return nextIntWithCumulativeProbabilities(n, this->lcummulativeRates);
 }
 
 /**

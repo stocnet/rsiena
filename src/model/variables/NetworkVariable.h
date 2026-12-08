@@ -74,6 +74,13 @@ public:
 	virtual int alter() const;
 
 	virtual double probability(MiniStep * pMiniStep);
+	// localML with alter-local effects (MLSimulation): the logits of the
+	// tie flips of ego to the count given alters in the current state, as
+	// calculateTieFlipProbabilities computes them (-inf if not permitted).
+	// False (nothing computed) if not possible: settings, symmetric or
+	// two-mode networks, change contributions.
+	bool tieFlipLogits(int ego, const int * alters, int count,
+		double * logits);
 	virtual bool validMiniStep(const MiniStep * pMiniStep,
 		bool checkUpOnlyDownOnlyConditions = true) const;
 	virtual MiniStep * randomMiniStep(int ego);
@@ -90,6 +97,9 @@ private:
 	// onlyAlter >= 0: only lprobabilities[onlyAlter] is normalized (the others
 	// keep their unnormalized values); for ML steps that need no scores.
 	void calculateTieFlipProbabilities(int onlyAlter = -1);
+	// The message when the tie flip probabilities of the current ego cannot
+	// be computed (not finite): names the effect responsible, for users.
+	std::string probabilityFailureMessage(double total) const;
 	void accumulateScores(int alter) const;
 	void accumulateDerivatives() const;
 	void copyChangeContributions(MiniStep * pMiniStep) const;
@@ -161,6 +171,9 @@ private:
 	// and the evaluation part of the logit, accumulated contiguously
 	std::vector<double> levaluationSigns;
 	std::vector<double> levaluationLogits;
+	// accumulateScores: the scores of the evaluation, endowment and creation
+	// effects (reused, no allocation per ministep)
+	mutable std::vector<double> lscoreBuffer;
 	// The cache object for repeated access of various structural properties
 	// of this network during the simulation.
 

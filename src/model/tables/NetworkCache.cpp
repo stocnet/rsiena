@@ -28,7 +28,9 @@ NetworkCache::NetworkCache(const Network * pNetwork)
 {
 	this->lpNetwork = pNetwork;
 
-	this->loutTieValues = new int[pNetwork->m()];
+	// zero-initialized; initialize(ego) keeps every entry not in the
+	// touched lists zero
+	this->loutTieValues = new int[pNetwork->m()]();
 
 	this->loneModeNetwork =
 		dynamic_cast<const OneModeNetwork *>(pNetwork) != 0;
@@ -42,7 +44,7 @@ NetworkCache::NetworkCache(const Network * pNetwork)
 
 	if (this->loneModeNetwork)
 	{
-		this->linTieValues = new int[pNetwork->n()];
+		this->linTieValues = new int[pNetwork->n()]();
 		this->lpTwoPathTable =
 			new TwoPathTable(this, FORWARD, FORWARD);
 		this->lpReverseTwoPathTable =
@@ -120,13 +122,16 @@ NetworkCache::~NetworkCache()
 
 void NetworkCache::initialize(int ego)
 {
-	// Out-tie indicators
+	// Out-tie indicators. Only the entries set by the previous call are
+	// cleared (they are the only nonzero ones), instead of the whole array:
+	// O(degree) instead of O(n) per ministep. The arrays are the same as
+	// after clearing them completely.
 
-	// std::fill with hoisted bounds (m() and n() are out-of-line calls,
-	// which prevented the compiler from turning these loops into memset)
-	const int nSenders = this->lpNetwork->n();
-	const int nReceivers = this->lpNetwork->m();
-	std::fill(this->loutTieValues, this->loutTieValues + nReceivers, 0);
+	for (int actor : this->loutTouched)
+	{
+		this->loutTieValues[actor] = 0;
+	}
+	this->loutTouched.clear();
 
 	if (ego >= 0 && ego < this->lpNetwork->n())
 	{
@@ -135,6 +140,7 @@ void NetworkCache::initialize(int ego)
 			iter.next())
 		{
 			this->loutTieValues[iter.actor()] = iter.value();
+			this->loutTouched.push_back(iter.actor());
 		}
 	}
 
@@ -142,7 +148,11 @@ void NetworkCache::initialize(int ego)
 
 	if (this->loneModeNetwork)
 	{
-		std::fill(this->linTieValues, this->linTieValues + nSenders, 0);
+		for (int actor : this->linTouched)
+		{
+			this->linTieValues[actor] = 0;
+		}
+		this->linTouched.clear();
 
 		if (ego >= 0 && ego < this->lpNetwork->n())
 		{
@@ -151,6 +161,7 @@ void NetworkCache::initialize(int ego)
 				iter.next())
 			{
 				this->linTieValues[iter.actor()] = iter.value();
+				this->linTouched.push_back(iter.actor());
 			}
 		}
 	}

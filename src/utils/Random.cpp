@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <random>
+#include <atomic>
 
 namespace siena
 {
@@ -28,6 +29,17 @@ namespace siena
 
 // The stream installed on this thread, or null: use R's generator.
 static thread_local ThreadRandomStream * tlpStream = 0;
+
+// The number of streams installed on all threads. With MinGW a
+// thread_local is looked up through emulated TLS (__emutls_get_address,
+// pthread_getspecific) on every access; when no stream is installed at all
+// (serial runs) that lookup is skipped.
+static std::atomic<int> gInstalledStreams(0);
+
+static inline ThreadRandomStream * currentStream()
+{
+	return gInstalledStreams.load(std::memory_order_relaxed) ? tlpStream : 0;
+}
 
 static std::uint64_t splitmix64(std::uint64_t & x)
 {
@@ -47,11 +59,13 @@ ThreadRandomStream::ThreadRandomStream(std::uint64_t seed)
 	this->reseed(seed);
 	this->lpPrevious = tlpStream;
 	tlpStream = this;
+	gInstalledStreams++;
 }
 
 ThreadRandomStream::~ThreadRandomStream()
 {
 	tlpStream = this->lpPrevious;
+	gInstalledStreams--;
 }
 
 void ThreadRandomStream::reseed(std::uint64_t seed)
@@ -106,9 +120,10 @@ struct StreamBits
  */
 double nextDouble()
 {
-	if (tlpStream)
+	ThreadRandomStream * pStream = currentStream();
+	if (pStream)
 	{
-		return tlpStream->nextUniform();
+		return pStream->nextUniform();
 	}
     return unif_rand();
 }
@@ -130,9 +145,10 @@ double nextExponentialQAD(double lambda)
  */
 double nextExponential(double lambda)
 {
-	if (tlpStream)
+	ThreadRandomStream * pStream = currentStream();
+	if (pStream)
 	{
-		return -std::log(tlpStream->nextUniform()) / lambda;
+		return -std::log(pStream->nextUniform()) / lambda;
 	}
 	return rexp(1/lambda);
 }
@@ -143,9 +159,10 @@ double nextExponential(double lambda)
 
 double nextGamma(double shape, double scale)
 {
-	if (tlpStream)
+	ThreadRandomStream * pStream = currentStream();
+	if (pStream)
 	{
-		StreamBits bits = {tlpStream};
+		StreamBits bits = {pStream};
 		return std::gamma_distribution<double>(shape, scale)(bits);
 	}
 	return rgamma(shape, scale);
@@ -158,9 +175,10 @@ double nextGamma(double shape, double scale)
 
 double nextNormal(double mean, double standardDeviation)
 {
-	if (tlpStream)
+	ThreadRandomStream * pStream = currentStream();
+	if (pStream)
 	{
-		StreamBits bits = {tlpStream};
+		StreamBits bits = {pStream};
 		return std::normal_distribution<double>(mean,
 			standardDeviation)(bits);
 	}

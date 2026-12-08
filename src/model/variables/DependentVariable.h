@@ -135,6 +135,8 @@ public:
 	double totalRate() const;
 	double nonSettingsRate() const;
 	double rate(int actor) const;
+	// the rates of all actors (rate(i) = rates()[i]), for loops over actors
+	const double * rates() const { return this->lrate; }
 	inline double basicRate() const;
 
 	int simulatedDistance() const;

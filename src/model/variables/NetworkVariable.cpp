@@ -62,6 +62,32 @@ string nanScoreMessage(const char * what, int i, int ego, int alter, int m)
 		to_string(ego) + ", alter " + to_string(alter) + ", m " +
 		to_string(m) + ")";
 }
+
+// a number for users: 1.2e+05, -3.4, nan, inf
+string numberText(double x)
+{
+	char buffer[32];
+	snprintf(buffer, sizeof(buffer), "%.3g", x);
+	return buffer;
+}
+
+// the name of an effect as in the effects object: shortName, with its
+// interaction variable(s) if any, of the dependent variable
+string effectLabel(const siena::Effect * pEffect, const char * type)
+{
+	const siena::EffectInfo * pInfo = pEffect->pEffectInfo();
+	string label = "'" + pInfo->effectName();
+	if (!pInfo->interactionName1().empty())
+	{
+		label += " " + pInfo->interactionName1();
+	}
+	label += "'";
+	if (string(type) != "eval")
+	{
+		label += " (" + string(type) + ")";
+	}
+	return label;
+}
 }
 
 namespace siena
@@ -1479,18 +1505,34 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 		permIter->reset();
 	}
 
+	if (curStepType == -1)
+	{
+		// all alters 0, ..., m - 1: the exponentials in one vectorized pass
+		// (the values of fastExp; not permitted: exp(-inf) = 0), then the
+		// sum in the order of the alters as before
+		fastExpShifted(this->lprobabilities, m, maxValue);
+		for (int a = 0; a < m; a++)
+		{
+			if (this->lpermitted[a])
+			{
+				total += this->lprobabilities[a];
+			}
+			else
+			{
+				this->lprobabilities[a] = 0;
+			}
+		}
+	}
+	else
 	for (int alteri = 0; alteri < m; alteri++) {
 		alter = alteri;
 
-		if (curStepType != -1)
+		if (!permIter->valid())
 		{
-			if (!permIter->valid())
-			{
-				throw std::runtime_error("permitted iter length != settings permitted size");
-			}
-			alter = permIter->actor();
-			permIter->next();
+			throw std::runtime_error("permitted iter length != settings permitted size");
 		}
+		alter = permIter->actor();
+		permIter->next();
 
 		if (this->lpermitted[alter])
 		{
@@ -1587,15 +1629,127 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 		{
 			delete permIter;
 		}
-		throw std::runtime_error("total probability non-positive (total = " +
-			std::to_string(total) + ", actor " + std::to_string(this->lego + 1) +
-			", period " + std::to_string(this->period() + 1) + ")");
+		throw std::runtime_error(this->probabilityFailureMessage(total));
 	}
 
 	// delete iter
 	if (permIter != 0) {
 		delete permIter;
 	}
+}
+
+/**
+ * The message when the tie flip probabilities of the current ego are not
+ * finite (calculateTieFlipProbabilities). The contributions of the effects
+ * are computed again for the permitted alters (the state of the ego is still
+ * set up), to name the effect responsible: a parameter that is not finite,
+ * an effect whose contribution is not finite, or the effect with the largest
+ * parameter * contribution (the exponential of more than about 700
+ * overflows). Also lists the parameters of this variable that are largest
+ * in absolute value.
+ */
+std::string NetworkVariable::probabilityFailureMessage(double total) const
+{
+	const char * types[3] = {"eval", "endow", "creation"};
+	const vector<Effect *> * effects[3] = {
+		&this->pEvaluationFunction()->rEffects(),
+		&this->pEndowmentFunction()->rEffects(),
+		&this->pCreationFunction()->rEffects()};
+
+	// the permitted alters, as in calculateTieFlipContributions (all alters
+	// without settings; the ego itself means no change)
+	vector<int> alters;
+	for (int a = 0; a < this->m(); a++)
+	{
+		if (this->lpermitted[a] && (!this->oneModeNetwork() || a != this->lego))
+		{
+			alters.push_back(a);
+		}
+	}
+
+	string cause;
+	string worstLabel;
+	double worstValue = 0;
+	vector<double> contributions(alters.size());
+	vector<pair<double, string> > parameters;
+	for (int t = 0; t < 3 && cause.empty(); t++)
+	{
+		for (Effect * pEffect : *effects[t])
+		{
+			double parameter = pEffect->parameter();
+			string label = effectLabel(pEffect, types[t]);
+			parameters.push_back(make_pair(parameter, label));
+			if (!std::isfinite(parameter))
+			{
+				cause = "the parameter of effect " + label + " is " +
+					numberText(parameter);
+				break;
+			}
+			if (alters.empty())
+			{
+				continue;
+			}
+			((NetworkEffect *) pEffect)->calculateContributions(alters.data(),
+				(int) alters.size(), contributions.data());
+			for (unsigned k = 0; k < alters.size(); k++)
+			{
+				double c = contributions[k];
+				if (!std::isfinite(c))
+				{
+					cause = "effect " + label + " gives " + numberText(c) +
+						" for the tie to actor " + to_string(alters[k] + 1) +
+						" (check its data and parameter, e.g. a covariate)";
+					break;
+				}
+				if (std::fabs(parameter * c) > worstValue)
+				{
+					worstValue = std::fabs(parameter * c);
+					worstLabel = label + " (parameter " + numberText(parameter) +
+						", statistic " + numberText(c) + " for the tie to actor " +
+						to_string(alters[k] + 1) + ")";
+				}
+			}
+			if (!cause.empty())
+			{
+				break;
+			}
+		}
+	}
+	if (cause.empty())
+	{
+		// all terms finite: their sum overflowed (or the cause is elsewhere)
+		cause = "parameter x statistic is too large; largest for " +
+			(worstLabel.empty() ? string("no effect") : worstLabel);
+	}
+
+	// the largest parameters of this variable
+	std::sort(parameters.begin(), parameters.end(),
+		[](const pair<double, string> & a, const pair<double, string> & b)
+		{
+			double x = std::isfinite(a.first) ? std::fabs(a.first) : HUGE_VAL;
+			double y = std::isfinite(b.first) ? std::fabs(b.first) : HUGE_VAL;
+			return x > y;
+		});
+	string largest;
+	for (unsigned i = 0; i < parameters.size() && i < 3; i++)
+	{
+		largest += (i ? ", " : "") + parameters[i].second + " " +
+			numberText(parameters[i].first);
+	}
+
+	// (kept short: R truncates error messages at warning.length, 1000 by
+	// default)
+	return "\nNetwork '" + this->name() + "', actor " +
+		to_string(this->lego + 1) + ", period " +
+		to_string(this->period() + 1) +
+		": the probabilities of the tie changes cannot be computed, because " +
+		cause + ".\nUsually the estimation diverged: the data contain too "
+		"little information about an effect (almost no variation, nearly the "
+		"same as other effects, or its statistic at its minimum or maximum)."
+		"\nLargest parameters now: " + largest + ".\nTry: remove this effect "
+		"(or effects like it); start from a simpler model (prevAns); or a "
+		"smaller firstg in sienaAlgorithmCreate.\n(total probability " +
+		numberText(total) + ")";
 }
 
 /**
@@ -1652,9 +1806,12 @@ void NetworkVariable::accumulateScores(int alter) const
 		int endowmentEffectCount = rEndowmentEffects.size();
 		int creationEffectCount = rCreationEffects.size();
 
-		vector<double> evaluationScores(evaluationEffectCount);
-		vector<double> endowmentScores(endowmentEffectCount, 0.0);
-		vector<double> creationScores(creationEffectCount, 0.0);
+		// three parts of one reused buffer (was: three vectors per call)
+		this->lscoreBuffer.assign(evaluationEffectCount +
+			endowmentEffectCount + creationEffectCount, 0.0);
+		double * evaluationScores = this->lscoreBuffer.data();
+		double * endowmentScores = evaluationScores + evaluationEffectCount;
+		double * creationScores = endowmentScores + endowmentEffectCount;
 
 		for (int i = 0; i < evaluationEffectCount; i++)
 		{
@@ -2507,6 +2664,104 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
 		}
 	}
 	return this->lprobabilities[pNetworkChange->alter()];
+}
+
+/**
+ * localML with alter-local effects (MLSimulation::
+ * alterLocalChoiceProbability): the logits of the tie flips of ego to the
+ * count given alters in the current state, -inf for those not permitted.
+ * The operations are those of calculateTieFlipContributions and
+ * calculateTieFlipProbabilities (without settings, so no universal offset),
+ * in the same order, so the values are the same. Returns false, computing
+ * nothing, if this is not possible.
+ */
+bool NetworkVariable::tieFlipLogits(int ego, const int * alters, int count,
+	double * logits)
+{
+	if (this->numberSettings() > 0 || this->symmetric() ||
+		!this->oneModeNetwork() ||
+		this->pSimulation()->pModel()->needChangeContributions())
+	{
+		return false;
+	}
+	this->pSimulation()->pCache()->initialize(ego);
+	this->lego = ego;
+	this->getStepType();
+	this->preprocessEgo(ego);
+	// Whether the alters are permitted, as calculatePermissibleChanges finds
+	// it for all alters; with filters (other networks) that is called.
+	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
+	const bool filters = !this->lpermittedChangeFilters.empty();
+	if (filters)
+	{
+		this->calculatePermissibleChanges();
+	}
+	const bool withdrawalPermitted = !pData->upOnly(this->period());
+	const bool creationPermitted = (!pData->downOnly(this->period())) &&
+		this->lpNetwork->outDegree(ego) < pData->maxDegree();
+	const Network * pStructural =
+		pData->pStructuralTieNetwork(this->period());
+
+	const vector<Effect *> & rEvaluationEffects =
+		this->pEvaluationFunction()->rEffects();
+	const vector<Effect *> & rEndowmentEffects =
+		this->pEndowmentFunction()->rEffects();
+	const vector<Effect *> & rCreationEffects =
+		this->pCreationFunction()->rEffects();
+	for (int k = 0; k < count; k++)
+	{
+		const int alter = alters[k];
+		const bool outTie = this->lpNetworkCache->outTieExists(alter);
+		const bool notEgo = alter != ego;
+		bool permitted = true; // no change is always permitted
+		if (filters)
+		{
+			permitted = this->lpermitted[alter];
+		}
+		else if (notEgo)
+		{
+			permitted = (outTie ? withdrawalPermitted : creationPermitted) &&
+				!pStructural->tieValue(ego, alter);
+		}
+		if (!permitted)
+		{
+			logits[k] = R_NegInf;
+			continue;
+		}
+		double logit = 0;
+		double c = 0;
+		if (notEgo)
+		{
+			// tie withdrawals contribute in the opposite way
+			const double sign = outTie ? -1.0 : 1.0;
+			for (unsigned i = 0; i < rEvaluationEffects.size(); i++)
+			{
+				NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
+				pEffect->calculateContributions(&alter, 1, &c);
+				logit += pEffect->parameter() * (sign * c);
+			}
+		}
+		if (outTie)
+		{
+			for (unsigned i = 0; i < rEndowmentEffects.size(); i++)
+			{
+				NetworkEffect * pEffect = (NetworkEffect *) rEndowmentEffects[i];
+				pEffect->calculateContributions(&alter, 1, &c);
+				logit += pEffect->parameter() * (-c);
+			}
+		}
+		else if (notEgo)
+		{
+			for (unsigned i = 0; i < rCreationEffects.size(); i++)
+			{
+				NetworkEffect * pEffect = (NetworkEffect *) rCreationEffects[i];
+				pEffect->calculateContributions(&alter, 1, &c);
+				logit += pEffect->parameter() * c;
+			}
+		}
+		logits[k] = logit;
+	}
+	return true;
 }
 
 /**

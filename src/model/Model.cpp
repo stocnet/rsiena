@@ -1018,20 +1018,34 @@ double Model::missingBehaviorProbability(int periodFromStart) const
 }
     
 /**
- * Stores whether the model is a local model (localML option)
+ * Stores whether the model is a local model (localML option): level 0 no,
+ * 1 only local effects, 2 also alter-local effects (see localMLSparse).
  */
-void Model::localML(bool flag)
+void Model::localML(int level)
 {
-    this->llocalML = flag;
+    this->llocalML = level != 0;
+    this->llocalMLSparse = level == 2;
 }
-    
-    
+
+
 /**
  * Returns whether the model is a local model (localML option)
  */
 bool Model::localML() const
 {
     return this->llocalML;
+}
+
+/**
+ * Returns whether the localML model has alter-local effects (inPop and
+ * others, see initializeFRAN): then the choice probabilities of the egos
+ * outside the neighbourhood of a toggled tie are updated from the logits of
+ * its two actors (MLSimulation::alterLocalChoiceProbability) instead of
+ * being left unchanged.
+ */
+bool Model::localMLSparse() const
+{
+    return this->llocalMLSparse;
 }
     
 /**

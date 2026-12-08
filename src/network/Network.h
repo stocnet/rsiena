@@ -12,9 +12,11 @@
 #ifndef NETWORK_H_
 #define NETWORK_H_
 
-#include <map>
+#include <map> // no longer used here; kept for the files that rely on it
 #include <list>
 #include <string>
+
+#include "TieList.h"
 
 namespace siena {
 
@@ -140,15 +142,16 @@ private:
 	// The number of receivers
 	int lm {};
 
-	// An array of maps storing outgoing ties of each sender. A tie (i,j)
-	// with a non-zero value v is stored as a pair (j,v) in lpOutTies[i].
+	// An array of sorted lists storing outgoing ties of each sender. A tie
+	// (i,j) with a non-zero value v is stored as a pair (j,v) in
+	// lpOutTies[i].
 
-	std::map<int, int> * lpOutTies;
+	TieList * lpOutTies;
 
-	// An array of maps storing incoming ties of each receiver. A tie (i,j)
-	// with a non-zero value v is stored as a pair (i,v) in lpInTies[j].
+	// An array of sorted lists storing incoming ties of each receiver. A tie
+	// (i,j) with a non-zero value v is stored as a pair (i,v) in lpInTies[j].
 
-	std::map<int, int> * lpInTies;
+	TieList * lpInTies;
 
 	// The number of ties of this network
 	int ltieCount {};

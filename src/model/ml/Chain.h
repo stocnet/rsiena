@@ -13,6 +13,7 @@
 
 #include <vector>
 #include <map>
+#include <unordered_map>
 #include "model/ml/Option.h"
 
 namespace siena
@@ -173,7 +174,9 @@ private:
 	double lfinalReciprocalRate {};
 
 	// Maps each option to its first ministep in the chain (if any)
-	std::map<const Option, MiniStep *> lfirstMiniStepPerOption;
+	// (hash map: only looked up, never iterated in order)
+	std::unordered_map<Option, MiniStep *, OptionHash, OptionEqual>
+		lfirstMiniStepPerOption;
 
 	// See markStateBase()
 	double lminChangedKey {};
