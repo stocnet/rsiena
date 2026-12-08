@@ -135,23 +135,17 @@ private:
 	// Indicates if a tie flip to a certain actor is permitted.
 	bool * lpermitted {};
 
-	// A two-dimensional array of tie flip contributions to effects, where
-	// rows correspond to alters and columns correspond to effects in the
-	// evaluation function.
+	// Two-dimensional arrays of tie flip contributions to effects,
+	// effect-major: [effect][alter] (each effect a contiguous array over the
+	// alters), for the effects in the evaluation, endowment, and tie creation
+	// functions. (Before 1.7.1 [alter][effect]; the values are the same.)
 
 	double ** levaluationEffectContribution {};
-
-	// A two-dimensional array of tie flip contributions to effects, where
-	// rows correspond to alters and columns correspond to effects in the
-	// endowment function.
-
 	double ** lendowmentEffectContribution {};
-
-	// A two-dimensional array of tie flip contributions to effects, where
-	// rows correspond to alters and columns correspond to effects in the
-	// tie creation function.
-
 	double ** lcreationEffectContribution {};
+	int levaluationEffectCount {};
+	int lendowmentEffectCount {};
+	int lcreationEffectCount {};
 
 	// Selection probability per each alter
 	double * lprobabilities {};
@@ -174,6 +168,11 @@ private:
 	// accumulateScores: the scores of the evaluation, endowment and creation
 	// effects (reused, no allocation per ministep)
 	mutable std::vector<double> lscoreBuffer;
+	// accumulateScores: the permitted alters, those with and without an
+	// out-tie (in the order of the iteration)
+	mutable std::vector<int> lscoreAlters;
+	mutable std::vector<int> lscoreTieAlters;
+	mutable std::vector<int> lscoreNoTieAlters;
 	// The cache object for repeated access of various structural properties
 	// of this network during the simulation.
 

@@ -88,6 +88,51 @@ string effectLabel(const siena::Effect * pEffect, const char * type)
 	}
 	return label;
 }
+
+// scores[i] -= contributions[i][alters[q]] * probabilities[alters[q]] for
+// q = 0, 1, ... in this order, for each effect i (accumulateScores). Four
+// effects at a time, so that four independent sums are in flight.
+void subtractExpectations(double * const * contributions, int effectCount,
+	const int * alters, int alterCount, const double * probabilities,
+	double * scores)
+{
+	int i = 0;
+	for (; i + 4 <= effectCount; i += 4)
+	{
+		const double * c0 = contributions[i];
+		const double * c1 = contributions[i + 1];
+		const double * c2 = contributions[i + 2];
+		const double * c3 = contributions[i + 3];
+		double s0 = scores[i];
+		double s1 = scores[i + 1];
+		double s2 = scores[i + 2];
+		double s3 = scores[i + 3];
+		for (int q = 0; q < alterCount; q++)
+		{
+			int j = alters[q];
+			double pj = probabilities[j];
+			s0 -= c0[j] * pj;
+			s1 -= c1[j] * pj;
+			s2 -= c2[j] * pj;
+			s3 -= c3[j] * pj;
+		}
+		scores[i] = s0;
+		scores[i + 1] = s1;
+		scores[i + 2] = s2;
+		scores[i + 3] = s3;
+	}
+	for (; i < effectCount; i++)
+	{
+		const double * c = contributions[i];
+		double s = scores[i];
+		for (int q = 0; q < alterCount; q++)
+		{
+			int j = alters[q];
+			s -= c[j] * probabilities[j];
+		}
+		scores[i] = s;
+	}
+}
 }
 
 namespace siena
@@ -121,9 +166,6 @@ NetworkVariable::NetworkVariable(NetworkLongitudinalData * pData,
 		this->lpNetwork = new OneModeNetwork(this->n(), false);
 		numberOfAlters = this->m();
 		this->lpermitted = new bool[this->m()];
-		this->levaluationEffectContribution = new double * [numberOfAlters];
-		this->lendowmentEffectContribution = new double * [numberOfAlters];
-		this->lcreationEffectContribution = new double * [numberOfAlters];
 		this->lprobabilities = new double[numberOfAlters];
 	}
 	else
@@ -132,9 +174,6 @@ NetworkVariable::NetworkVariable(NetworkLongitudinalData * pData,
 		numberOfAlters = this->m() + 1;
 		// then numberOfAlters really is a misnomer
 		this->lpermitted = new bool[numberOfAlters];
-		this->levaluationEffectContribution = new double * [numberOfAlters];
-		this->lendowmentEffectContribution = new double * [numberOfAlters];
-		this->lcreationEffectContribution = new double * [numberOfAlters];
 		this->lprobabilities = new double[numberOfAlters];
 	}
 	for (int i = 0; i < numberSettings(); i++) {
@@ -144,17 +183,31 @@ NetworkVariable::NetworkVariable(NetworkLongitudinalData * pData,
 	this->lsymmetricEndowmentEffectContribution = new double * [2];
 	this->lsymmetricCreationEffectContribution = new double * [2];
 
-	for (int i = 0; i < numberOfAlters; i++)
+	// Effect-major: [effect][alter], each effect one contiguous array of
+	// numberOfAlters (was [alter][effect]; same values)
+	this->levaluationEffectCount =
+		pSimulation->pModel()->rEvaluationEffects(pData->name()).size();
+	this->lendowmentEffectCount =
+		pSimulation->pModel()->rEndowmentEffects(pData->name()).size();
+	this->lcreationEffectCount =
+		pSimulation->pModel()->rCreationEffects(pData->name()).size();
+	this->levaluationEffectContribution =
+		new double * [this->levaluationEffectCount + 1];
+	this->lendowmentEffectContribution =
+		new double * [this->lendowmentEffectCount + 1];
+	this->lcreationEffectContribution =
+		new double * [this->lcreationEffectCount + 1];
+	for (int i = 0; i < this->levaluationEffectCount; i++)
 	{
-		this->levaluationEffectContribution[i] =
-			new double[pSimulation->pModel()->
-				rEvaluationEffects(pData->name()).size()];
-		this->lendowmentEffectContribution[i] =
-			new double[pSimulation->pModel()->
-				rEndowmentEffects(pData->name()).size()];
-		this->lcreationEffectContribution[i] =
-			new double[pSimulation->pModel()->
-				rCreationEffects(pData->name()).size()];
+		this->levaluationEffectContribution[i] = new double[numberOfAlters];
+	}
+	for (int i = 0; i < this->lendowmentEffectCount; i++)
+	{
+		this->lendowmentEffectContribution[i] = new double[numberOfAlters];
+	}
+	for (int i = 0; i < this->lcreationEffectCount; i++)
+	{
+		this->lcreationEffectContribution[i] = new double[numberOfAlters];
 	}
 	for (int i = 0; i < 2; i++)
 	{
@@ -219,20 +272,17 @@ NetworkVariable::~NetworkVariable()
 	delete[] this->lpermitted;
 	delete[] this->lprobabilities;
 
-	// Delete arrays of contributions
-	int numberOfAlters;
-	if (this->oneModeNetwork())
-	{
-		numberOfAlters = this->m();
-	}
-	else
-	{
-		numberOfAlters = this->m() + 1;
-	}
-	for (int i = 0; i < numberOfAlters; i++)
+	// Delete arrays of contributions (one per effect)
+	for (int i = 0; i < this->levaluationEffectCount; i++)
 	{
 		delete[] this->levaluationEffectContribution[i];
+	}
+	for (int i = 0; i < this->lendowmentEffectCount; i++)
+	{
 		delete[] this->lendowmentEffectContribution[i];
+	}
+	for (int i = 0; i < this->lcreationEffectCount; i++)
+	{
 		delete[] this->lcreationEffectContribution[i];
 	}
 
@@ -951,6 +1001,10 @@ void NetworkVariable::calculatePermissibleChanges()
  * <code>levaluationEffectContribution</code>,
  * <code>lendowmentEffectContribution</code>, and
  * <code>lcreationEffectContribution</code>.
+ *
+ * Computing only the alters near ego, per class of effect, was tried
+ * (identical results, but 1-3% faster at n = 300 and slower at n = 50) and
+ * removed; see dev/fastpath/README.md and dev/CHANGES_robert.md, section 18.
  */
 void NetworkVariable::calculateTieFlipContributions()
 {
@@ -1052,7 +1106,7 @@ void NetworkVariable::calculateTieFlipContributions()
 		{
 			for (int i = 0; i < evaluationEffectCount; i++)
 			{
-				this->levaluationEffectContribution[alter][i] = R_NaN;
+				this->levaluationEffectContribution[i][alter] = R_NaN;
 			}
 		}
 
@@ -1068,7 +1122,7 @@ void NetworkVariable::calculateTieFlipContributions()
 			double fill = permitted ? 0 : R_NaN;
 			for (int i = 0; i < endowmentEffectCount; i++)
 			{
-				this->lendowmentEffectContribution[alter][i] = fill;
+				this->lendowmentEffectContribution[i][alter] = fill;
 			}
 		}
 
@@ -1084,7 +1138,7 @@ void NetworkVariable::calculateTieFlipContributions()
 			double fill = permitted ? 0 : R_NaN;
 			for (int i = 0; i < creationEffectCount; i++)
 			{
-				this->lcreationEffectContribution[alter][i] = fill;
+				this->lcreationEffectContribution[i][alter] = fill;
 			}
 		}
 	}
@@ -1116,7 +1170,7 @@ void NetworkVariable::calculateTieFlipContributions()
 			{
 				// Tie withdrawals contribute in the opposite way
 				double contribution = signs[k] * buffer[k];
-				this->levaluationEffectContribution[evaluationAlters[k]][i] =
+				this->levaluationEffectContribution[i][evaluationAlters[k]] =
 					contribution;
 				evalLogits[k] += parameter * contribution;
 			}
@@ -1146,7 +1200,7 @@ void NetworkVariable::calculateTieFlipContributions()
 			double contribution = -buffer[k];
 			if (storeContributions)
 			{
-				this->lendowmentEffectContribution[a][i] = contribution;
+				this->lendowmentEffectContribution[i][a] = contribution;
 			}
 			logits[a] += parameter * contribution;
 		}
@@ -1163,7 +1217,7 @@ void NetworkVariable::calculateTieFlipContributions()
 			int a = creationAlters[k];
 			if (storeContributions)
 			{
-				this->lcreationEffectContribution[a][i] = buffer[k];
+				this->lcreationEffectContribution[i][a] = buffer[k];
 			}
 			logits[a] += parameter * buffer[k];
 		}
@@ -1176,34 +1230,34 @@ void NetworkVariable::calculateTieFlipContributions()
 	{
 		for (int i = 0; i < evaluationEffectCount; i++)
 		{
-			this->levaluationEffectContribution[m][i] = 0;
+			this->levaluationEffectContribution[i][m] = 0;
 		}
 
 		for (int i = 0; i < endowmentEffectCount; i++)
 		{
-			this->lendowmentEffectContribution[m][i] = 0;
+			this->lendowmentEffectContribution[i][m] = 0;
 		}
 
 		for (int i = 0; i < creationEffectCount; i++)
 		{
-			this->lcreationEffectContribution[m][i] = 0;
+			this->lcreationEffectContribution[i][m] = 0;
 		}
 	}
 	else
 	{
 		for (int i = 0; i < evaluationEffectCount; i++)
 		{
-			this->levaluationEffectContribution[this->lego][i] = 0;
+			this->levaluationEffectContribution[i][this->lego] = 0;
 		}
 
 		for (int i = 0; i < endowmentEffectCount; i++)
 		{
-			this->lendowmentEffectContribution[this->lego][i] = 0;
+			this->lendowmentEffectContribution[i][this->lego] = 0;
 		}
 
 		for (int i = 0; i < creationEffectCount; i++)
 		{
-			this->lcreationEffectContribution[this->lego][i] = 0;
+			this->lcreationEffectContribution[i][this->lego] = 0;
 		}
 	}
 
@@ -1434,45 +1488,45 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 			}
 			else
 			{
-			const double * evalContr = this->levaluationEffectContribution[alter];
+			double * const * evalContr = this->levaluationEffectContribution;
 			for (int i = 0; i < evaluationEffectCount; i++)
 			{
 				Effect * pEffect = rEvaluationEffects[i];
-				contribution += pEffect->parameter() * evalContr[i];
+				contribution += pEffect->parameter() * evalContr[i][alter];
 				if (needChangeContributions)
 				{
 					(*this->lpChangeContribution)[pEffect->pEffectInfo()].at(alter) =
-						evalContr[i];
+						evalContr[i][alter];
 				}
 			}
 
 			if (this->lpNetworkCache->outTieExists(alter))
 			{
-				const double * endowContr =
-					this->lendowmentEffectContribution[alter];
+				double * const * endowContr =
+					this->lendowmentEffectContribution;
 				for (int i = 0; i < endowmentEffectCount; i++)
 				{
 					Effect * pEffect = rEndowmentEffects[i];
-					contribution += pEffect->parameter() * endowContr[i];
+					contribution += pEffect->parameter() * endowContr[i][alter];
 					if (needChangeContributions)
 					{
 						(* this->lpChangeContribution)[pEffect->pEffectInfo()].at(alter) =
-							endowContr[i];
+							endowContr[i][alter];
 					}
 				}
 			}
 			else
 			{
-				const double * creatContr =
-					this->lcreationEffectContribution[alter];
+				double * const * creatContr =
+					this->lcreationEffectContribution;
 				for (int i = 0; i < creationEffectCount; i++)
 				{
 					Effect * pEffect = rCreationEffects[i];
-					contribution += pEffect->parameter() * creatContr[i];
+					contribution += pEffect->parameter() * creatContr[i][alter];
 					if (needChangeContributions)
 					{
 						(* this->lpChangeContribution)[pEffect->pEffectInfo()].at(alter) =
-							creatContr[i];
+							creatContr[i][alter];
 					}
 				}
 //				for settings model:
@@ -1815,7 +1869,7 @@ void NetworkVariable::accumulateScores(int alter) const
 
 		for (int i = 0; i < evaluationEffectCount; i++)
 		{
-			double score = this->levaluationEffectContribution[alter][i];
+			double score = this->levaluationEffectContribution[i][alter];
 			if (R_IsNaN(score))
 			{
 				throw std::runtime_error(nanScoreMessage("nan score 41", i,
@@ -1827,14 +1881,14 @@ void NetworkVariable::accumulateScores(int alter) const
 		{
 			for (int i = 0; i < endowmentEffectCount; i++)
 			{
-				endowmentScores[i] += this->lendowmentEffectContribution[alter][i];
+				endowmentScores[i] += this->lendowmentEffectContribution[i][alter];
 			}
 		}
 		else
 		{
 			for (int i = 0; i < creationEffectCount; i++)
 			{
-				creationScores[i] += this->lcreationEffectContribution[alter][i];
+				creationScores[i] += this->lcreationEffectContribution[i][alter];
 			}
 		}
 
@@ -1842,11 +1896,24 @@ void NetworkVariable::accumulateScores(int alter) const
 			permIter->reset();
 		}
 
-		// subtract the expectation (sum over all permitted alters)
-		int j = 0;
+		// subtract the expectation (sum over all permitted alters).
+		// First the permitted alters in the order of the iteration (all
+		// alters, or the permitted steps of the setting), and those with and
+		// without an out-tie; then per effect (contiguous [effect][alter]
+		// arrays) the subtractions in that same order of the alters, so each
+		// score gets exactly the operations of the former alter-outer loop.
+		this->lscoreAlters.resize(m);
+		this->lscoreTieAlters.resize(m);
+		this->lscoreNoTieAlters.resize(m);
+		int * alters = this->lscoreAlters.data();
+		int * tieAlters = this->lscoreTieAlters.data();
+		int * noTieAlters = this->lscoreNoTieAlters.data();
+		int alterCount = 0;
+		int tieAlterCount = 0;
+		int noTieAlterCount = 0;
 		for (int alteri = 0; alteri < m; alteri++)
 		{
-			j = alteri;
+			int j = alteri;
 			if (permIter)
 			{
 				if (!permIter->valid())
@@ -1860,29 +1927,26 @@ void NetworkVariable::accumulateScores(int alter) const
 			{
 				continue;
 			}
-			double pj = this->lprobabilities[j];
-			const double * evalRow = this->levaluationEffectContribution[j];
-			for (int i = 0; i < evaluationEffectCount; i++)
-			{
-				evaluationScores[i] -= evalRow[i] * pj;
-			}
+			alters[alterCount++] = j;
 			if (this->lpNetworkCache->outTieExists(j))
 			{
-				const double * endowRow = this->lendowmentEffectContribution[j];
-				for (int i = 0; i < endowmentEffectCount; i++)
-				{
-					endowmentScores[i] -= endowRow[i] * pj;
-				}
+				tieAlters[tieAlterCount++] = j;
 			}
 			else
 			{
-				const double * creatRow = this->lcreationEffectContribution[j];
-				for (int i = 0; i < creationEffectCount; i++)
-				{
-					creationScores[i] -= creatRow[i] * pj;
-				}
+				noTieAlters[noTieAlterCount++] = j;
 			}
 		}
+		const double * probabilities = this->lprobabilities;
+		subtractExpectations(this->levaluationEffectContribution,
+			evaluationEffectCount, alters, alterCount, probabilities,
+			evaluationScores);
+		subtractExpectations(this->lendowmentEffectContribution,
+			endowmentEffectCount, tieAlters, tieAlterCount, probabilities,
+			endowmentScores);
+		subtractExpectations(this->lcreationEffectContribution,
+			creationEffectCount, noTieAlters, noTieAlterCount, probabilities,
+			creationScores);
 
 		for (int i = 0; i < evaluationEffectCount; i++)
 		{
@@ -2811,19 +2875,19 @@ void NetworkVariable::accumulateDerivatives() const
 				if (effect1 < totalEvaluationEffects)
 				{
 					product[effect1] +=
-						this->levaluationEffectContribution[alter][effect1] *
+						this->levaluationEffectContribution[effect1][alter] *
 						this->lprobabilities[alter];
 				}
 				else if (effect1 < totalEvaluationEffects + totalEndowmentEffects)
 				{
 					product[effect1] +=
-						this->lendowmentEffectContribution[alter][endowment1] *
+						this->lendowmentEffectContribution[endowment1][alter] *
 						this->lprobabilities[alter];
 				}
 				else
 				{
 					product[effect1] +=
-						this->lcreationEffectContribution[alter][creation1] *
+						this->lcreationEffectContribution[creation1][alter] *
 						this->lprobabilities[alter];
 				}
 
@@ -2858,35 +2922,35 @@ void NetworkVariable::accumulateDerivatives() const
 					if (effect1 < totalEvaluationEffects)
 					{
 						contribution1 =
-							this->levaluationEffectContribution[alter][effect1];
+							this->levaluationEffectContribution[effect1][alter];
 					}
 					else if (effect1 <
 						totalEvaluationEffects + totalEndowmentEffects)
 					{
 						contribution1 =
-							this->lendowmentEffectContribution[alter][endowment1];
+							this->lendowmentEffectContribution[endowment1][alter];
 					}
 					else
 					{
 						contribution1 =
-							this->lcreationEffectContribution[alter][creation1];
+							this->lcreationEffectContribution[creation1][alter];
 					}
 
 					if (effect2 < totalEvaluationEffects)
 					{
 						contribution2 =
-							this->levaluationEffectContribution[alter][effect2];
+							this->levaluationEffectContribution[effect2][alter];
 					}
 					else if (effect2 <
 						totalEvaluationEffects + totalEndowmentEffects)
 					{
 						contribution2 =
-							this->lendowmentEffectContribution[alter][endowment2];
+							this->lendowmentEffectContribution[endowment2][alter];
 					}
 					else
 					{
 						contribution2 =
-							this->lcreationEffectContribution[alter][creation2];
+							this->lcreationEffectContribution[creation2][alter];
 					}
 
 
@@ -2898,8 +2962,8 @@ void NetworkVariable::accumulateDerivatives() const
 					// 	effect1,
 					// 	effect2, relativeEffect1, relativeEffect2,
 					// 	derivative, contribution1, contribution2,
-					// 	//	this->levaluationEffectContribution[alter][effect1],
-					// 	//this->levaluationEffectContribution[alter][effect2],
+					// 	//	this->levaluationEffectContribution[effect1][alter],
+					// 	//this->levaluationEffectContribution[effect2][alter],
 					// 	this->lprobabilities[alter], pEffect1, pEffect2);
 				}
 			}

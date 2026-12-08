@@ -29,7 +29,7 @@ export(
 	interpret_selection, interpret_influence, transformScript,
 	multi_siena, multi_glue, set_algorithm_mcmc, get_priors,
 	extract_sienaBayesFit, extract_posteriorMeans, plotPostMeansMDS,
-	multi_siena_table, shortBayesResults)
+	multi_siena_table, shortBayesResults, install_lto)
 importFrom("Matrix", "Matrix", "sparseMatrix", "spMatrix", "drop0", 
            "rankMatrix", "mat2triplet")
 importFrom("lattice", "xyplot", "trellis.par.get", "trellis.par.set", "bwplot",

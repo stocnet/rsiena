@@ -12,6 +12,8 @@
 #ifndef BEHAVIORVARIABLE_H_
 #define BEHAVIORVARIABLE_H_
 
+#include <string>
+
 #include "DependentVariable.h"
 
 namespace siena
@@ -84,6 +86,9 @@ private:
 	void accumulateScores(int difference, bool UpPossible,
 		bool downPossible) const;
 	void calculateProbabilities(int actor);
+	// The message when the probabilities of the changes of the actor cannot
+	// be computed (not finite): names the effect responsible, for users.
+	std::string probabilityFailureMessage(int actor, double sum) const;
 	void accumulateDerivatives() const;
 
 	// The observed data for this behavioral variable

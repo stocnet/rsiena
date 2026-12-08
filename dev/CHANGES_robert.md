@@ -1369,6 +1369,163 @@ with a contribution that is not finite (with the alter), else the effect
 with the largest |parameter x contribution|; plus the three largest
 parameters of the variable and what to try. Kept under 1000 characters (R
 truncates error messages at `warning.length`). Checked with transTrip at
-`initialValue = Inf` (`thetaBound = Inf`). The behaviour variable has no
-such check: non-finite probabilities pass into the choice unnoticed (not
-changed).
+`initialValue = Inf` (`thetaBound = Inf`).
+
+`BehaviorVariable::calculateProbabilities` had no check: non-finite
+probabilities passed into the choice unnoticed. Now a sum that is not
+finite and positive throws `BehaviorVariable::probabilityFailureMessage`,
+the same text for behaviour; it reads the contributions already stored per
+effect (evaluation and endowment for a decrease, evaluation and creation
+for an increase), so nothing is recomputed. Checked with linear at
+`initialValue = Inf`; normal runs are unchanged (one comparison per
+ministep).
+
+## 18. Contributions per effect; fast paths by contribution class (1.7.1)
+
+Profile (n = 300, `bench_large.R`, MoM): 28% of the time was in
+`calculateTieFlipContributions`, mostly the store of each contribution into
+`levaluationEffectContribution[alter][effect]` (a stride of one row per
+alter for each effect), and 11% in `accumulateScores` reading it back; the
+effects' own calculations were about 20% together.
+
+**Kept: effect-major layout.** The three contribution arrays are now
+`[effect][alter]` (one contiguous array per effect, allocated from the
+effect counts of the model). `accumulateScores` first lists the permitted
+alters (and those with and without an out-tie) in the order of the
+iteration, then subtracts per effect, four effects at a time
+(`subtractExpectations`): each score gets exactly the operations of the
+former alter-outer loop, in the same order. `accumulateDerivatives` and the
+change-contribution path index `[effect][alter]`. Results identical
+(`quick_check`, `run_examples.R` + `compare.R`: all IDENTICAL, `bench_large`
+identical theta and se); n = 300: 7.92 -> 7.11 s (-10.6%); n = 50 unchanged.
+
+**Tried and removed: fast paths by contribution class.** The class of an
+effect says for which alters its contribution need not be computed, with a
+value taken from the effect's own `calculateContributions` for another
+alter, so that results stay bit-identical: N1 (constant outside the alters
+with a tie to or from ego), N2 (constant outside N1 and their neighbours),
+ALTER (outside N1 a function of the alter's own ties in this network and of
+constant data, kept per alter between ministeps with per-actor versions from
+`Network::modificationCount` / `lastChangeSender`), CATEGORY (outside N1 a
+function of the alter's value of covariate interaction1, given ego), DENSE.
+Interactions take the class of their components.
+
+- Classification of all effects by probe (`RSIENA_FASTPATH=probe`: all
+  alters computed, recording which classes hold, bitwise, and in how many
+  ministeps they were tested): `dev/fastpath/fastpath_probe.R` on s50 with a
+  second network, behaviour with missing values, continuous, categorical
+  (with missing) and changing covariates and a dense dyadic covariate, three
+  data variants plus creation effects; `fastpath_classify.R` (at least 50
+  tested ministeps; ALTER not for effects of behaviour or other networks).
+  721 effect keys: 169 N1, 72 N2, 65 ALTER, 80 CATEGORY, 335 DENSE
+  (`dev/fastpath/ContributionClassTable.h`, `probe_results.rds`).
+- Check mode (`RSIENA_FASTPATH=check`: both, error on any bit difference):
+  no difference for any effect on the probe data, `run_examples.R` and
+  `bench_large.R` with the cov and tri effect sets; all results IDENTICAL.
+- Speed: per effect, the first 64 calls alternated between the class path
+  and all alters, timed, and kept the faster. Still n = 50: ML 31.7 -> 33.1
+  s, `multi_siena` (n = 25) 12.3 -> 13.4 s (slower); n = 300: 1-3% faster
+  (base 7.04 -> 6.91 s, cov 9.05 -> 8.83, tri 11.76 -> 11.59), after N2 was
+  disabled (making N2, the ties of all neighbours, cost more than it saved).
+  The class paths save the effects' own work, but after the layout change
+  that is a few ns per alter; the fill, the partition and the bookkeeping
+  per ministep cost about as much. Removed: about 900 lines for 1-3% at
+  n = 300 and a loss at n = 50.
+- Kept for later in `dev/fastpath/`: `contribution_classes.patch` (applies
+  to this version; then copy `ContributionClassTable.h` to
+  `src/model/variables/`), the probe and classification scripts and the
+  results. Useful if the per-alter summation itself is restructured (e.g.
+  summing the constant terms once, which is not bit-identical), or for
+  expensive effects at large n.
+
+Build note: R's make does not track header dependencies. After a change of
+a class layout in a header, build with `--preclean`; a build without it
+mixed old and new layouts and corrupted the heap (crash 0xC0000374).
+
+## 19. R code of `multi_siena`: profile (1.7.1, nothing changed)
+
+`Rprof` with line profiling; on Windows `Rprof` undercounts absolute time,
+so only the shares are used.
+
+- 6 groups of 50 actors (`dev/verify/multi_profile.R`, nmain 20): 98.2% of
+  the samples are inside `.Call`, so the R code takes about 2%.
+- 6 groups of 25 actors, random density and reciprocity, fixed egoX, nmain
+  40 (`dev/verify/multi_profile_small.R`; split with
+  `dev/verify/rprof_split.R`): 13.8% of the samples are outside `.Call`.
+  Of all samples: `cycleIteration` 3.8 (`correctMatrix`, `eigen`,
+  `chol2inv`, the `MHaccepts` bookkeeping with `tapply` / `Reduce`),
+  `initializeBayes` 3.6 (once per run, so smaller with a larger nmain),
+  `dmvnorm2` 2.3 (`mahalanobis`), `sampleVaryingParameters` 1.8,
+  `bayesLoglik` 1.2, `sampleShift` 0.6, the rest below 0.2.
+- The array writes with `<<-` into `zm` do not copy the arrays: their cost
+  per iteration (1-5 us) does not grow with nmain.
+
+Conclusion: the R code per iteration is about 2% (n = 50) to 10% (n = 25)
+of the time, spread over many small functions. The most that rewriting
+could give is 1-2% for small groups, for example a direct quadratic form in
+`dmvnorm2` instead of `mahalanobis` (not bit-identical) and simpler
+`MHaccepts` bookkeeping. Not done.
+
+## 20. Link-time optimization: `install_lto()` (1.7.1)
+
+The R installers for Windows (and usually macOS) are built without LTO:
+`etc/x64/Makeconf` has `LTO_OPT =` empty, so `R CMD INSTALL --use-LTO` and
+`UseLTO: yes` in `DESCRIPTION` do nothing. A user Makevars file with what
+Makeconf does when `LTO_OPT` is set (`LTO = -flto=12`, `gcc-ar`, `gcc-nm`
+and `gcc-ranlib`, and the compile flags added to `SHLIB_*LDFLAGS` so that
+the link also optimizes) gives an LTO build of the package with the R
+from CRAN; `-flto` is then on every compile line and on the link of
+`RSiena.dll`.
+
+Measured on Windows, gcc (Rtools45), mean of 2 runs each:
+
+| Run | normal | LTO | |
+|---|---|---|---|
+| `quick_check` MoM, s50 | 0.95 s | 0.88 s | -8% |
+| `quick_check` ML, s50 | 31.4 s | 28.7 s | -9% |
+| `quick_check` behaviour | 1.20 s | 1.12 s | -7% |
+| `quick_check` `multi_siena`, 6 x 25 | 12.1 s | 10.8 s | -11% |
+| `bench_large` n = 300, base | 8.2 s | 7.7 s | -6% |
+| `bench_large` n = 300, tri | 13.0 s | 12.2 s | -6% |
+
+Results identical: theta and se of all `quick_check` and `bench_large`
+runs, and `interpret_size`, `interpret_size_dynamics(useChangeContributions
+= TRUE)`, the change contributions and the chains of a model with
+`returnChains = TRUE, returnChangeContributions = TRUE`.
+
+`install_lto(source, lib, jobs, repos, quiet)` (`R/install_lto.r`,
+`man/install_lto.Rd`, `tests/install_lto.R`) does this for users:
+`--use-LTO` if R was built with LTO, otherwise the settings in a temporary
+file passed by `R_MAKEVARS_USER` (with the user's own Makevars copied in
+first; nothing written to the home folder), `MAKEFLAGS=-j<jobs>`,
+`--preclean`; on Windows it first unloads the DLL of the loaded RSiena,
+which otherwise cannot be replaced. Tested on Windows from a session with
+RSiena loaded (49 s with 12 jobs; estimates identical, same speed gain).
+The Unix branch (adds `$(LTO)` to the compile flags; `-flto` for clang) is
+not tested.
+
+Source (`source = NULL`, the default): the version that is loaded, found
+from its `DESCRIPTION` (`ltoSourceUrls`): `RemoteType: github` with
+`RemoteSha` (remotes, pak, devtools) gives the GitHub archive of that
+commit; a `Repository` field gives `src/contrib/` and
+`src/contrib/Archive/RSiena/` of that repository (for `CRAN`: `repos` and
+cloud.r-project.org), so a CRAN install gets the same version also after
+CRAN has a newer one. Without either (installed from a local folder or
+tarball) it stops and asks for the path. Before anything is compiled or
+unloaded, `ltoCheckVersion` stops if the source (folder or tarball, read
+from its `DESCRIPTION`) is older than the loaded version, unless
+`force = TRUE`. Checked: a local install stops with the message; the
+archive (1.4.7) and current CRAN (1.6.6) tarballs download; an older
+tarball stops; a GitHub archive tarball (`stocnet/rsiena` main) installs
+with `install.packages(..., repos = NULL)`; `install_lto(<clone>)` from a
+loaded session installs with `-flto` (48 s).
+
+The LTO link gives 11 warnings that the normal build does not give
+("argument 1 value '18446744073709551615' exceeds maximum object size", at
+`new T[n]` with an `int` n in `Network.cpp:161`, the dyadic covariates and
+`DistanceTwoLayer.cpp:88`): gcc cannot prove n >= 0 across files. False
+positives.
+Not done: options 2, 4 and 5 of the list after section 19 (not storing
+contributions without scores, vectorized exp, behaviour layout) were
+already in the code (3.1, 16); option 3 (summing constant terms once)
+needs the class paths of section 18.

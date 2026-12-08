@@ -210,6 +210,7 @@ reference:
   - title: "Utilities"
     contents:
       - transformScript
+      - install_lto
       - xtable
       - allEffects
       - simstats0c

@@ -1,8 +1,17 @@
 # RSiena 1.7.1 (2026-12-08)
 
-Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 and 15.
+Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 20.
 
 ## Functionality
+
+  * New function `install_lto()`: installs the RSiena that is loaded again
+    from source, with link-time optimization, which makes estimation 6 to
+    11% faster with the same results. By default it downloads the source of
+    the installed version (the same GitHub commit, or the same version from
+    CRAN or its archive); a tarball or a clone of the repository can be
+    given instead. It does not install an older version than the loaded
+    one unless `force = TRUE`. It works without an R that was built with
+    LTO, through a temporary Makevars file.
 
   * `localML = TRUE` also accepts alter-local effects (inPop, outPop,
     reciPop, the assortativity effects, gwdspFF/FB, cycle4, distance-2
@@ -24,6 +33,9 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 and 15.
     and log, hash map for the options of ML chains, fewer allocations and
     thread-local lookups per ministep): another 15 to 18% for the method of
     moments, ML and `multi_siena`; estimates identical in the checks.
+  * The tie flip contributions are stored per effect instead of per alter,
+    so that they are written and read contiguously: method of moments for
+    n = 300 about 10% faster, n = 50 unchanged; results identical.
 
 ## Messages
 
@@ -32,6 +44,9 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 and 15.
     responsible (a parameter that is infinite or not a number, or an effect
     that gives such a value for a tie), the largest parameters at that
     moment, and what to try.
+  * Behavior variables give a similar message when the probabilities of
+    their changes cannot be computed; before, such a simulation went on
+    without an error.
 
 ## Bug corrections
 

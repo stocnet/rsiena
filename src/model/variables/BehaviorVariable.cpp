@@ -8,8 +8,12 @@
  * Description: This file contains the implementation of the
  * BehaviorVariable class.
  *****************************************************************************/
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <utility>
+#include <vector>
 #include <string>
 #include <stdexcept>
 #include <R_ext/Print.h>
@@ -516,12 +520,144 @@ void BehaviorVariable::calculateProbabilities(int actor)
 	{
 		sum = this->lprobabilities[0] + this->lprobabilities[1] +
 							this->lprobabilities[2];
+	}
+	if (!(sum > 0) || !std::isfinite(sum))
+	{
+		// (no Rprintf: this may run on a worker thread)
+		throw std::runtime_error(this->probabilityFailureMessage(actor, sum));
+	}
+	if (!((this->behaviorModelTypeABSORB()) && (ismin || ismax)))
+	{
 		this->lprobabilities[0] /= sum;
 		this->lprobabilities[1] /= sum;
 		this->lprobabilities[2] /= sum;
 	}
 }
 
+
+namespace
+{
+// a number for users: 1.2e+05, -3.4, nan, inf
+string behaviorNumberText(double x)
+{
+	char buffer[32];
+	snprintf(buffer, sizeof(buffer), "%.3g", x);
+	return buffer;
+}
+}
+
+/**
+ * The message when the probabilities of the behavior changes of the given
+ * actor are not finite (calculateProbabilities). Uses the contributions that
+ * calculateProbabilities stored per effect (evaluation and endowment for
+ * down, evaluation and creation for up) to name the effect responsible: a
+ * parameter that is not finite, an effect whose contribution is not finite,
+ * or the effect with the largest parameter * contribution. Also lists the
+ * parameters of this variable that are largest in absolute value.
+ */
+std::string BehaviorVariable::probabilityFailureMessage(int actor,
+	double sum) const
+{
+	const char * types[3] = {"eval", "endow", "creation"};
+	const vector<Effect *> * effects[3] = {
+		&this->pEvaluationFunction()->rEffects(),
+		&this->pEndowmentFunction()->rEffects(),
+		&this->pCreationFunction()->rEffects()};
+	double ** stored[3] = {this->levaluationEffectContribution,
+		this->lendowmentEffectContribution, this->lcreationEffectContribution};
+	// the changes (0 down, 2 up) each function contributes to
+	bool down[3] = {this->ldownPossible, this->ldownPossible, false};
+	bool up[3] = {this->lupPossible, false, this->lupPossible};
+
+	string cause;
+	string worstLabel;
+	double worstValue = 0;
+	vector<pair<double, string> > parameters;
+	for (int t = 0; t < 3; t++)
+	{
+		for (unsigned i = 0; i < effects[t]->size(); i++)
+		{
+			Effect * pEffect = (*effects[t])[i];
+			double parameter = pEffect->parameter();
+			const EffectInfo * pInfo = pEffect->pEffectInfo();
+			string label = "'" + pInfo->effectName();
+			if (!pInfo->interactionName1().empty())
+			{
+				label += " " + pInfo->interactionName1();
+			}
+			label += "'";
+			if (t > 0)
+			{
+				label += " (" + string(types[t]) + ")";
+			}
+			parameters.push_back(make_pair(parameter, label));
+			if (!cause.empty())
+			{
+				continue;
+			}
+			if (!std::isfinite(parameter))
+			{
+				cause = "the parameter of effect " + label + " is " +
+					behaviorNumberText(parameter);
+				continue;
+			}
+			for (int d = 0; d <= 2 && cause.empty(); d += 2)
+			{
+				if (!(d == 0 ? down[t] : up[t]))
+				{
+					continue;
+				}
+				double c = stored[t][d][i];
+				const char * change = (d == 0) ? "a decrease" : "an increase";
+				if (!std::isfinite(c))
+				{
+					cause = "effect " + label + " gives " + behaviorNumberText(c) +
+						" for " + change + " (check its data and parameter, "
+						"e.g. a covariate)";
+				}
+				else if (std::fabs(parameter * c) > worstValue)
+				{
+					worstValue = std::fabs(parameter * c);
+					worstLabel = label + " (parameter " +
+						behaviorNumberText(parameter) + ", statistic " +
+						behaviorNumberText(c) + " for " + change + ")";
+				}
+			}
+		}
+	}
+	if (cause.empty())
+	{
+		cause = "parameter x statistic is too large; largest for " +
+			(worstLabel.empty() ? string("no effect") : worstLabel);
+	}
+
+	std::sort(parameters.begin(), parameters.end(),
+		[](const pair<double, string> & a, const pair<double, string> & b)
+		{
+			double x = std::isfinite(a.first) ? std::fabs(a.first) : HUGE_VAL;
+			double y = std::isfinite(b.first) ? std::fabs(b.first) : HUGE_VAL;
+			return x > y;
+		});
+	string largest;
+	for (unsigned i = 0; i < parameters.size() && i < 3; i++)
+	{
+		largest += (i ? ", " : "") + parameters[i].second + " " +
+			behaviorNumberText(parameters[i].first);
+	}
+
+	// (kept short: R truncates error messages at warning.length, 1000 by
+	// default)
+	return "\nBehavior '" + this->name() + "', actor " +
+		to_string(actor + 1) + ", period " + to_string(this->period() + 1) +
+		": the probabilities of the behavior changes cannot be computed, "
+		"because " + cause + ".\nUsually the estimation diverged: the data "
+		"contain too little information about an effect (almost no variation, "
+		"nearly the same as other effects, or its statistic at its minimum or "
+		"maximum).\nLargest parameters now: " + largest + ".\nTry: remove this "
+		"effect (or effects like it); start from a simpler model (prevAns); or "
+		"a smaller firstg in sienaAlgorithmCreate.\n(total probability " +
+		behaviorNumberText(sum) + ")";
+}
 
 /**
  * Returns the total contribution of all effects in the evaluation function if
