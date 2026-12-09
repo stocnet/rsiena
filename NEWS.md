@@ -10,7 +10,8 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
     about 15 to 20% faster for 50 actors and 5% for 300 actors, with the
     same results. The training takes one more build and about half a
     minute; `pgo = FALSE` skips it. It compiles with at most 8 jobs by
-    default and prints what to do if the build tool hangs. By default it downloads the source of
+    default, and writes the compiler output to log files (in RStudio on
+    Windows, hidden output had filled a pipe and stopped the build). By default it downloads the source of
     the installed version (the same GitHub commit, or the same version from
     CRAN or its archive); a tarball or a clone of the repository can be
     given instead. It does not install an older version than the loaded

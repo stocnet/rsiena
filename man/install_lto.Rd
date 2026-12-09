@@ -86,11 +86,9 @@ install_lto(source = NULL, lib = NULL, jobs = NULL,
   the function first unloads the compiled code of RSiena.
   Restart R after the installation, before you use RSiena again.
 
-  Rarely, the build tool \code{make} hangs when it compiles many files at
-  the same time (seen on Windows with 23 jobs): nothing happens any more
-  and the computer is idle. The function prints what to do then: end the
-  process \code{make}, stop the function, and run it again with a smaller
-  \code{jobs}.
+  The output of the compiler is not shown in the console but written to
+  log files in a temporary folder; the function prints where. If the
+  installation fails, the end of the log is printed.
 
   Timings on one Windows computer with gcc 14 (RSiena 1.7.1), compared with
   the normal build: the method of moments 18\% faster (50 actors) and 6 to

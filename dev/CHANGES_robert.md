@@ -1679,14 +1679,16 @@ every model. `multi_siena`: the chains diverge from the first steps
 (`fastExp`, 9.5) and nmain 100 is too short to compare them; the agreement
 of the posteriors with multiSiena is checked in 9.5 and 10.2.
 
-**`make` hung in `install_lto()` (9 December 2026).** Run from RStudio with
-the default of 23 jobs (24 logical cores), step 1 compiled 166 of the object
-files in 13 seconds and then stopped: `make` (Rtools' MSYS make) had no
-child processes and used no CPU, all 34 of its threads waiting, for 30
-minutes; memory was free (15 of 32 GB). The jobs had ended, but `make` did
-not start the next ones. Not seen in about 20 builds with 12 jobs here, and
-one earlier build with 23 jobs went through. Now: the default is at most
-8 jobs (with LTO most of the time is in the link), and `install_lto()`
-prints, in color, what to do if nothing happens for 5 minutes (end
-`make.exe` in the Task Manager, stop the function, run it again with
-`jobs = 4`); also in the help page.
+**`make` hung in `install_lto()` (9 December 2026).** Run from RStudio,
+step 1 (the build for the training) compiled 166 of the 326 object files in
+13 seconds and then stopped: `make` had no child processes and used no CPU,
+for 30 minutes. It stopped at the same file with 23 and with 8 jobs. The
+same build in `Rscript`, also with R's console on pipes, took 55 seconds.
+Cause: step 1 used `install.packages(quiet = TRUE)`; in RStudio's R on
+Windows the hidden output went to a pipe that was not read, and by file 166
+the build had written about 64 KB, the size of a Windows pipe buffer, so
+`make` blocked on its next write. Now `ltoBuild()` runs `R CMD INSTALL`
+with `system2(stdout = log, stderr = log)`: the output goes to log files in
+a temporary folder, which `install_lto()` prints, and the end of the log is
+printed if a build fails. The default number of jobs is now at most 8 (more
+gains little, most of the time is in the link).

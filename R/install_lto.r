@@ -63,8 +63,8 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 	lib <- normalizePath(lib, winslash = "/", mustWork = TRUE)
 	if (is.null(jobs))
 	{
-		## at most 8: more parallel compiles gain little (most of the time
-		## is in the link), and make has hung with 23 jobs on Windows
+		## at most 8: more parallel compiles gain little, most of the time
+		## is in the link
 		jobs <- parallel::detectCores()
 		jobs <- if (is.na(jobs)) 2L else min(8L, max(1L, jobs - 1L))
 	}
@@ -112,15 +112,17 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 			if (final) extraMakevars)
 	}
 
+	## The compiler output goes to log files, not to the console: in RStudio
+	## on Windows, output that is not shown went to a pipe that was not read,
+	## and make stopped when it was full (after about 64 KB, 166 files).
+	logdir <- tempfile("RSiena_lto_log_")
+	dir.create(logdir)
 	if (!quiet)
 	{
 		ltoNote(paste0("Compiling with ", jobs, " jobs at the same time. ",
-				"Rarely, the build tool (make) hangs: then nothing happens and ",
-				"the computer is idle (no CPU use) for more than 5 minutes.\n",
-				"If that happens: end the process \"make", if (windows) ".exe",
-				"\" (", if (windows) "in the Task Manager" else "with kill",
-				"), stop install_lto() (Esc, or Stop in RStudio), and run it ",
-				"again with fewer jobs, for example install_lto(jobs = 4)."))
+				"The compiler output is written to\n  ",
+				normalizePath(logdir, winslash = "/"), "\nIf the computer is ",
+				"idle for more than 10 minutes, look there for the last step."))
 	}
 
 	profileFlags <- character(0)
@@ -145,7 +147,7 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 		}
 		ok <- ltoBuild(bdir, tlib, makevars(c(paste0("-fprofile-generate=",
 							pdir), "-fprofile-update=single"), final = FALSE),
-				quiet = TRUE) &&
+				log = file.path(logdir, "1-training-build.log")) &&
 			file.exists(file.path(tlib, pkgname, "DESCRIPTION"))
 		if (ok)
 		{
@@ -191,7 +193,8 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 			" and the training profile", " (", jobs, " jobs).",
 			if (!pgo) "\nThis takes a few minutes.")
 	}
-	ltoBuild(bdir, lib, makevars(profileFlags), quiet = quiet)
+	ltoBuild(bdir, lib, makevars(profileFlags),
+		log = file.path(logdir, "3-install.log"), show = !quiet)
 	after <- built()
 	if (length(profileFlags) && (is.na(after) || identical(before, after)))
 	{
@@ -200,12 +203,14 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 			message("The build with the profile failed; installing with ",
 				"link-time optimization only.")
 		}
-		ltoBuild(bdir, lib, makevars(), quiet = quiet)
+		ltoBuild(bdir, lib, makevars(),
+			log = file.path(logdir, "3-install-lto-only.log"), show = !quiet)
 		after <- built()
 	}
 	if (is.na(after) || identical(before, after))
 	{
-		stop("the installation failed; see the messages above.",
+		stop("the installation failed; see the messages above and the log ",
+			"files in ", normalizePath(logdir, winslash = "/"), ".",
 			if (windows) " Rtools must be installed.")
 	}
 	if (!quiet)
@@ -244,18 +249,29 @@ ltoCopySource <- function(source, work)
 }
 
 ##@ltoBuild Utilities R CMD INSTALL of folder bdir into lib with these Makevars
-ltoBuild <- function(bdir, lib, makevarsLines, quiet = FALSE)
+## R CMD INSTALL with all output in the file log. Not install.packages: with
+## quiet = TRUE, in RStudio on Windows, its output went to a pipe that was not
+## read, and the build stopped when the pipe was full.
+## show: print the end of the log if the build fails.
+ltoBuild <- function(bdir, lib, makevarsLines, log, show = FALSE)
 {
 	makevars <- tempfile("Makevars_lto_")
 	writeLines(makevarsLines, makevars)
 	on.exit(unlink(makevars))
 	Sys.setenv(R_MAKEVARS_USER = makevars)
-	tryCatch(
-		{
-			utils::install.packages(bdir, lib = lib, repos = NULL,
-				type = "source", INSTALL_opts = "--preclean", quiet = quiet)
-			TRUE
-		}, error = function(e) FALSE)
+	rcmd <- file.path(R.home("bin"),
+		if (.Platform$OS.type == "windows") "R.exe" else "R")
+	status <- tryCatch(system2(rcmd, c("CMD", "INSTALL", "--preclean",
+				paste0("--library=", shQuote(lib)), shQuote(bdir)),
+			stdout = log, stderr = log), error = function(e) 1L)
+	ok <- identical(as.integer(status), 0L)
+	if (!ok && show && file.exists(log))
+	{
+		message("The build failed. The end of its output (", log, "):\n",
+			paste(utils::tail(readLines(log, warn = FALSE), 25),
+				collapse = "\n"))
+	}
+	ok
 }
 
 ##@ltoTrain Utilities run ltoTraining with the RSiena in tlib, in another R
