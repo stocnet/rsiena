@@ -11,12 +11,20 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
     same results. The training takes one more build and about half a
     minute; `pgo = FALSE` skips it. It compiles with at most 8 jobs by
     default, and writes the compiler output to log files (in RStudio on
-    Windows, hidden output had filled a pipe and stopped the build). By default it downloads the source of
+    Windows, hidden output had filled a pipe and stopped the build). By
+    default it downloads the source of
     the installed version (the same GitHub commit, or the same version from
     CRAN or its archive); a tarball or a clone of the repository can be
     given instead. It does not install an older version than the loaded
     one unless `force = TRUE`. It works without an R that was built with
     LTO, through a temporary Makevars file.
+  * The siena07 window (`batch = FALSE`) has a column with the effects:
+    dependent variable, `shortName`, and `interaction1` and
+    `interaction2` where given (rate parameters with their period;
+    interactions with the effects they combine, e.g. `egoX alc x
+    transTrip`). All
+    parameters are shown, not only the first 30; one scrollbar (or the
+    mouse wheel) scrolls the effects and the three value columns together.
 
   * `localML = TRUE` also accepts alter-local effects (inPop, outPop,
     reciPop, the assortativity effects, gwdspFF/FB, cycle4, distance-2
