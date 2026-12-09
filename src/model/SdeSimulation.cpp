@@ -10,6 +10,7 @@
  *****************************************************************************/
 
 #include <cmath> 
+#include <stdexcept>
 #include <R_ext/Error.h>
 #include <R_ext/Print.h>
 
@@ -44,7 +45,7 @@ SdeSimulation::SdeSimulation(EpochSimulation * pSimulation)
 	
 	if (nContinuous > 1)
 	{
-		Rf_error("More than one continuous dependent variable: not implemented");
+		throw std::runtime_error("More than one continuous dependent variable: not implemented");
 	}
 	// for (unsigned i = 0; i < pSimulation->rcontinuousVariables.size(); i++) {
 

@@ -152,7 +152,8 @@ siena <- function(data = NULL, effects = NULL,
 		}
 		if (clusterIter)
 		{
-			x$firstg <- control_algo$firstg * sqrt(nbrNodes)
+			z$nodeScale <- nodeScaling(nbrNodes)
+			x$firstg <- control_algo$firstg * z$nodeScale
 			z$int <- nbrNodes
 			z$int2 <- 1
 		}
@@ -257,7 +258,10 @@ siena <- function(data = NULL, effects = NULL,
 		#		  stopCluster(z$cl)
 
 		## need to reset the random number type to the normal one
-		assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		if (!is.null(z$oldRandomNumbers)) # not with nbrNodes as threads
+		{
+			assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		}
 	}
 	class(z$theta) <- "coef_siena"
 	class(z) <- "sienaFit"
@@ -386,7 +390,8 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		#}
 		if (clusterIter)
 		{
-			x$firstg <- x$firstg * sqrt(nbrNodes)
+			z$nodeScale <- nodeScaling(nbrNodes)
+			x$firstg <- x$firstg * z$nodeScale
 			z$int <- nbrNodes
 			z$int2 <- 1
 		}
@@ -529,7 +534,10 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		#		  stopCluster(z$cl)
 
 		## need to reset the random number type to the normal one
-		assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		if (!is.null(z$oldRandomNumbers)) # not with nbrNodes as threads
+		{
+			assign(".Random.seed", z$oldRandomNumbers, pos=1)
+		}
 	}
 
 	class(z) <- "sienaFit"
@@ -613,13 +621,22 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 	{
 		if (!is.batch())
 		{
-			tcltk::tkconfigure(z$tkvars$current, height=min(z$pp, 30))
-			tcltk::tkconfigure(z$tkvars$deviation, height=min(z$pp, 30))
-			tcltk::tkconfigure(z$tkvars$quasi, height=min(z$pp, 30))
+			## at most 30 lines visible; the rest is reached by scrolling
+			labels <- EffectLabels(z)
+			for (w in z$tkvars[c("names", "current", "deviations", "quasi")])
+			{
+				tcltk::tkconfigure(w, height=min(z$pp, 30))
+			}
+			tcltk::tkconfigure(z$tkvars$names,
+				width=min(60, max(20, nchar(labels))))
+			tcltk::tkdelete(z$tkvars$names, "1.0", "end")
+			tcltk::tkinsert(z$tkvars$names, "1.0",
+				paste0(labels, "\n", collapse=""))
 		}
 		n1pos <- z$n1 * (z$pp + 1)
 		z$n2min0 <- 7 + z$pp
-		z$n2min0 <- max(5, z$n2min0 / z$int)
+		z$n2min0 <- max(5, z$n2min0 /
+			(if (is.null(z$nodeScale)) z$int else z$nodeScale))
 		z$n2minimum<- rep(0, x$nsub)
 		z$n2maximum<- rep(0, x$nsub)
 		## 2.5198421 = 2^(4/3); this gives a gain parameter of order n^(-3/4) ##
@@ -627,13 +644,16 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 		{
 			z$n2minimum[1] <-
 				ifelse(is.null(x$n2start), trunc(z$n2min0 * 2.52), x$n2start)
-			z$n2maximum[1] <- z$n2minimum[1] + 200
+			## the 200 extra iterations allowed are scaled as the lengths
+			n2extra <- round(200 /
+				(if (is.null(z$nodeScale)) 1 else z$nodeScale))
+			z$n2maximum[1] <- z$n2minimum[1] + n2extra
 			if (x$nsub > 1)
 			{
 				for (i in 2:x$nsub)
 				{
 					z$n2minimum[i] <- trunc(z$n2minimum[i-1] * 2.52)
-					z$n2maximum[i] <- z$n2minimum[i] + 200
+					z$n2maximum[i] <- z$n2minimum[i] + n2extra
 				}
 			}
 		}
@@ -732,10 +752,66 @@ DisplayTheta <- function(z)
 	}
 
 }
+##@EffectLabels siena07 Progress reporting
+## One line per parameter: number, dependent variable, shortName and the
+## interaction1 and interaction2 fields that are not empty; for rate
+## parameters also the period. For user-defined interactions (unspInt etc.)
+## the effects that are combined, as "egoX alc x transTrip".
+## A character vector, one element per line.
+EffectLabels <- function(z)
+{
+	nbrs <- format(seq_len(z$pp))
+	eff <- z$requestedEffects
+	if (is.null(eff) || nrow(eff) != z$pp)
+	{
+		return(paste0(nbrs, "."))
+	}
+	## shortName with the interaction fields that are not empty
+	describe <- function(e)
+	{
+		out <- as.character(e$shortName)
+		for (v in c("interaction1", "interaction2"))
+		{
+			iv <- as.character(e[[v]])
+			if (length(iv) == length(out))
+			{
+				iv[is.na(iv)] <- ""
+				out <- ifelse(iv != "", paste(out, iv), out)
+			}
+		}
+		out
+	}
+	labels <- describe(eff)
+	all <- if (is.null(z$effects)) eff else z$effects
+	inter <- which(eff$shortName %in% c("unspInt", "behUnspInt", "contUnspInt"))
+	for (i in inter)
+	{
+		parts <- character(0)
+		for (v in c("effect1", "effect2", "effect3"))
+		{
+			k <- match(eff[[v]][i], all$effectNumber)
+			if (!is.na(k) && eff[[v]][i] != 0)
+			{
+				parts <- c(parts, describe(all[k, ]))
+			}
+		}
+		if (length(parts) > 1)
+		{
+			labels[i] <- paste(parts, collapse = " x ")
+		}
+	}
+	labels <- paste0(eff$name, ": ", labels)
+	if (!is.null(eff$period) && !is.null(eff$basicRate))
+	{
+		rate <- eff$basicRate & !is.na(eff$period)
+		labels[rate] <- paste0(labels[rate], " (period ", eff$period[rate], ")")
+	}
+	paste0(nbrs, ". ", labels)
+}
 ##@FormatString siena07 Progress Reporting
 FormatString <- function(pp, value)
 {
-	ppuse <- min(30, pp)
+	ppuse <- pp
 	nbrs <- format(1:ppuse)
 	nch <- nchar(nbrs[1])
 #	formatstr <- paste("%", nch, "d.%", (13 - nch), ".4f\n", sep="",
@@ -944,4 +1020,21 @@ fromObjectToText <- function(a, type='notex'){
 		b <- gsub('_(', '(', fixed=TRUE, b)
 	}
 	b
+}
+
+##@nodeScaling siena07 Phase 2 with nbrNodes simulations per step
+## With nbrNodes >= 2 (cluster or threads) every phase 2 step averages the
+## deviations of nbrNodes simulations, which reduces the noise of the step,
+## but not the deterministic progress, which goes with gain * iterations.
+## Up to RSiena 1.5 the initial gain was multiplied by sqrt(nbrNodes) and the
+## minimum subphase lengths divided by nbrNodes; with 16 nodes that did not
+## converge (tconv.max 0.8-1.8 for the s50 model of dev/verify/nodes_many.R:
+## gain 0.8 is too large). Now the gain is multiplied by
+## g = min(sqrt(nbrNodes), 2) and the minimum subphase lengths and the 200
+## extra iterations allowed are divided by g: gain * iterations stays as for
+## one simulation per step, and the noise per step is not larger
+## (g^2 / nbrNodes <= 1). Returns g (stored as z$nodeScale).
+nodeScaling <- function(nbrNodes)
+{
+	min(sqrt(nbrNodes), 2)
 }

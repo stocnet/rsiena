@@ -909,12 +909,14 @@ averageTheta.last <- function(z, groupOnly=0, nfirst=z$nwarm+1)
     postVarMean <- rep(NA, z$pp)
     for (group in 1:z$nGroup)
     {
-        thetaMean[z$ratePositions[[group]]] <-  colMeans(
+        # (bayesRateMap: groups may have different numbers of periods)
+        m <- bayesRateMap(z, group)
+        thetaMean[m$cols] <-  colMeans(
                 z$ThinParameters[nfirst:ntott, group,
-                    !z$generalParametersInGroup, drop=FALSE], na.rm=TRUE)
-        postVarMean[z$ratePositions[[group]]] <- apply(
+                    m$slots, drop=FALSE], na.rm=TRUE)
+        postVarMean[m$cols] <- apply(
                 z$ThinParameters[nfirst:ntott,
-                    group, !z$generalParametersInGroup, drop=FALSE], 3,
+                    group, m$slots, drop=FALSE], 3,
                     var, na.rm=TRUE)
     }
 
@@ -968,9 +970,10 @@ sdTheta.last <- function(z, groupOnly=0, nfirst=z$nwarm+1)
     sdTheta<- rep(NA, z$pp)
     for (group in 1:z$nGroup)
     {
-        sdTheta[z$ratePositions[[group]]] <- apply(
+        m <- bayesRateMap(z, group)
+        sdTheta[m$cols] <- apply(
                     z$ThinParameters[nfirst:ntott,
-                    group, !z$generalParametersInGroup, drop=FALSE], 3, sd)
+                    group, m$slots, drop=FALSE], 3, sd)
     }
     if (is.null(z$priorRatesFromData))
     {
@@ -1053,8 +1056,9 @@ credValues <- function(z, theProbs = c(0.025,0.975), tested = 0,
     }
     for (group in 1:z$nGroup)
     {
-        credVals[z$ratePositions[[group]], 1:2] <-
-            t(sapply(which(!z$generalParametersInGroup),
+        m <- bayesRateMap(z, group)
+        credVals[m$cols, 1:2] <-
+            t(sapply(m$slots,
             function(xx){cvp(z$ThinParameters[nfirst:ntott, group,
                                                 xx, drop=FALSE],0)[1:2]}))
     }

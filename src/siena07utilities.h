@@ -44,11 +44,6 @@ int periodFromStart(std::vector<Data *> & pGroupData, int group, int period);
  */
 
 int totalPeriods(std::vector<Data *> & pGroupData);
-/**
- * Traps errors so R can stop the function rather than being stoppped itself.
- *
- */
-void Rterminate();
 
 /**
  * print out the data for profiling with gprof

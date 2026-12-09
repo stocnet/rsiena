@@ -104,24 +104,6 @@ int totalPeriods(vector<Data *> & pGroupData)
 
 }
 
-/**
- * Traps errors so R can stop the function rather than being stopped itself.
- *
- */
-void Rterminate()
-{
-	try
-	{
-		throw;
-	}
-	catch(exception& e)
-	{
-		const char* errorText = e.what();
-		Rprintf("%s\n", errorText);
-		Rf_error("; exception in C++");
-	}
-}
-
 
 /**
  * print out the data for profiling with gprof

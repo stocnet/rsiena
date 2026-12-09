@@ -67,6 +67,49 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 		tcltk::tkconfigure(z$tkvars$phaselabel, text="Phase")
 	}
     ##
+    ## nbrNodes >= 2 and no cluster given (cl): the nbrNodes simulations of
+    ## each iteration run in nbrNodes threads of this R process instead of in
+    ## PSOCK processes. The algorithm is that of the cluster (z$int = nbrNodes
+    ## simulations per iteration, averaged in phase 2); the random numbers
+    ## differ.
+    z$nodeThreads <- NULL
+    if (useCluster && clusterIter && !length(cl) &&
+		sienaNodesAsThreads(z, x))
+    {
+		z$nodeThreads <- as.integer(nbrNodes)
+		useCluster <- FALSE
+    }
+    ## Maximum likelihood with nbrNodes >= 2 and no cluster given: no PSOCK
+    ## processes (one per period) are started. Instead the periods of every
+    ## iteration run in z$mlThreads threads (maxlikec), and phase 3 runs
+    ## nbrNodes independent chains per period in threads (z$mlChains).
+    z$mlChains <- 1L
+    z$mlThreads <- NULL
+    if (useCluster && !clusterIter && !length(cl) && nbrNodes >= 2 &&
+		sienaMLNodesAsThreads(z, x))
+    {
+		z$mlChains <- as.integer(nbrNodes)
+		z$mlThreads <- as.integer(nbrNodes)
+		z$int2 <- 1
+		useCluster <- FALSE
+		## With more nodes than periods, phases 1 and 2 run nbrNodes chains in
+		## all, spread over the periods, and average them per period
+		## (mlChainsPerRow; not with phase2imp, which stores the history of one
+		## chain per period). If every period has at least m >= 2 chains, phase
+		## 2 is scaled as for the method of moments with m simulations per step
+		## (nodeScaling: gain * g, subphase lengths / g, g = min(sqrt(m), 2)).
+		if (!isTRUE(x$phase2imp))
+		{
+			z$mlChainsPerRow <- mlChainsPerRow(nbrNodes, nrow(z$callGrid))
+		}
+		if (!is.null(z$mlChainsPerRow) && min(z$mlChainsPerRow) >= 2)
+		{
+			z$nodeScale <- nodeScaling(min(z$mlChainsPerRow))
+			x$firstg <- x$firstg * z$nodeScale
+			z$gain <- x$firstg
+		}
+    }
+    ##
     ##if conditional, FRAN changes z$theta etc
     #######################################################
     if (useCluster)
@@ -426,3 +469,19 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
     z
 }
 
+##@sienaMLNodesAsThreads siena07 Maximum likelihood: nbrNodes as threads?
+## As sienaNodesAsThreads, for maxlikec (all its options, chains, likelihoods
+## and the chain store included).
+sienaMLNodesAsThreads <- function(z, x)
+{
+	identical(x$FRANname, "maxlikec") && isTRUE(x$maxlike)
+}
+
+##@sienaNodesAsThreads siena07 Run the nbrNodes simulations in threads?
+## For the default method of moments simulations (simstats0c), with all its
+## options (finite differences, chains, change contributions and the chain
+## store included); for another FRAN the PSOCK cluster is used as before.
+sienaNodesAsThreads <- function(z, x)
+{
+	identical(x$FRANname, "simstats0c") && !isTRUE(x$maxlike)
+}

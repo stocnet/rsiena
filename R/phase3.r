@@ -27,6 +27,12 @@ phase3 <- function(z, x, ...)
 	
     ## initialize phase 3
     f <- FRANstore()
+	## ML: one stored chain per period again (phases 1 and 2 may have run
+	## several, z$mlChainsPerRow)
+	if (isTRUE(x$maxlike))
+	{
+		mlTrimChains(z)
+	}
     DisplayTheta(z)
     z$Phase <-  3
     int <- z$int
@@ -45,6 +51,17 @@ phase3 <- function(z, x, ...)
     }
 	z$n3 <- endNit
     z$Phase3nits <- endNit
+	## returnDeps = k < n3: keep the simulated dependent variables of the k
+	## iterations ceiling(i * n3 / k), i = 1, ..., k (evenly spaced; with
+	## maximum likelihood also spread along the chains). The simulations run
+	## as with returnDeps = TRUE (same results); the others are not stored.
+	z$depsKeep <- NULL
+	if (isTRUE(z$returnDepsStored) && !is.null(z$returnDepsMax) &&
+		z$returnDepsMax < endNit)
+	{
+		k <- z$returnDepsMax
+		z$depsKeep <- seq_len(endNit) %in% ceiling(seq_len(k) * endNit / k)
+	}
 
     ## revert to original requested method for phase 3 unless symmetric
     if (z$FinDiff.method && !x$FinDiff.method &&
@@ -86,6 +103,12 @@ phase3 <- function(z, x, ...)
     }
 	z <- doPhase1or3Iterations(3, z, x, zsmall, xsmall, nits, 0, nits11,
 							   writefreq)
+	if (!is.null(z$depsKeep))
+	{
+		## only the kept iterations, in their order
+		z$sims <- z$sims[!vapply(z$sims, is.null, logical(1))]
+		z$depsKeep <- NULL
+	}
     z <- phase3.2(z,x)
     z
 }
@@ -458,8 +481,10 @@ phase3.2 <- function(z, x, ...)
 		
 		z$nbrNodes <- 1
 		f <- FRANstore()
-		.Call("clearStoredChains", PACKAGE=pkgname,
-		f$pModel, keep = 0,1)
+		## C_ symbol: R_forceSymbols is on, so the name as a string is not
+		## found (with lrt this stopped every ML estimation here)
+		.Call(C_clearStoredChains, PACKAGE=pkgname,
+		f$pModel, 0L, 1L)
 	}
 	
 	z
@@ -637,6 +662,38 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 {
 	int <- z$int
 	nWaves <- z$observations - 1
+	## Parallel phase 3 in chunks: each worker runs up to chunkSize
+	## simulations per clusterCall (see simstats0cChunk); the results are
+	## buffered and consumed one batch per iteration below, so all stores,
+	## displays and the order of results are as before. Not used where the
+	## master must interact between simulations (finite differences,
+	## maximum likelihood, theta values from file).
+	## With nbrNodes run as threads (z$nodeThreads) phase 1 is chunked too,
+	## and one forwardModelThreaded call makes the int simulations of
+	## chunkSize iterations (default: about 8 simulations per thread).
+	nodeThreads <- z$nodeThreads
+	chunked <- (phase == 3 || !is.null(nodeThreads)) && (int > 1) &&
+		!z$FinDiff.method && !x$maxlike && !z$thetaFromFile &&
+		!(isTRUE(x$lrt))
+	chunkSize <- if (is.null(nodeThreads))
+		25L else max(1L, (8L * nodeThreads) %/% int)
+	chunkBuffer <- NULL
+	chunkPos <- 0L
+	## Maximum likelihood phase 3 with nbrNodes >= 2 run as threads
+	## (z$mlThreads): z$mlChains (= nbrNodes) independent chains per period,
+	## run in threads by mlChainsThreaded in batches of mlBatch iterations
+	## (buffered in threadBuffer); iteration b uses chain b %% chains.
+	threadBuffer <- NULL
+	threadPos <- 0L
+	mlThreaded <- (phase == 3) && (int == 1) && isTRUE(x$maxlike) &&
+		identical(x$FRANname, "maxlikec") && !z$thetaFromFile &&
+		mlThreadable(zsmall)
+	mlChains <- if (is.null(z$mlChains)) 1L else as.integer(z$mlChains)
+	mlBatch <- max(32L, 4L * mlChains)
+	mlStarted <- FALSE
+	## returnDeps = k (phase 3, z$depsKeep): the simulations run as with
+	## returnDeps = TRUE, but only the kept iterations are stored
+	depsKeep <- if (phase == 3) z$depsKeep else NULL
 	for (nit in nits)
 	{
 		z$nit <- nit
@@ -755,7 +812,26 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 			{
 				x$lrt <- FALSE
 			}
-			if (!x$lrt)
+			if (mlThreaded)
+			{
+				if (threadPos >= length(threadBuffer))
+				{
+					threadBuffer <- maxlikecThreaded(zsmall,
+						min(mlBatch, sum(nits >= nit)), mlChains,
+						init = !mlStarted, returnLoglik = x$lrt)
+					mlStarted <- TRUE
+					threadPos <- 0L
+				}
+				threadPos <- threadPos + 1L
+				zz <- threadBuffer[[threadPos]]
+				if (x$lrt)
+				{
+					z$myloglik <- c(z$myloglik, sum(zz$loglik))
+					fra <- colSums(zz$fra) - z$targets
+					z$myfra <- rbind(z$myfra, fra)
+				}
+			}
+			else if (!x$lrt)
 			{
 				zz <- x$FRAN(zsmall, xsmall)
 			} else {
@@ -779,7 +855,43 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		}
 		else ### only do parallels at this level for forward simulation
 		{
-			zz <- clusterCall(z$cl, simstats0c, zsmall, xsmall)
+			if (chunked)
+			{
+				if (!is.null(nodeThreads))
+				{
+					## a flat list of int simulations per iteration
+					if (chunkPos == 0L || chunkPos * int >= length(chunkBuffer))
+					{
+						nbatches <- min(chunkSize, sum(nits >= nit))
+						chunkBuffer <- simstatsNodes(z, zsmall, xsmall,
+							nbatches * int)
+						chunkPos <- 0L
+					}
+					zz <- chunkBuffer[chunkPos * int + seq_len(int)]
+					chunkPos <- chunkPos + 1L
+				}
+				else
+				{
+					if (chunkPos == 0L || chunkPos >= length(chunkBuffer[[1]]))
+					{
+						nbatches <- min(chunkSize, sum(nits >= nit))
+						chunkBuffer <- clusterCall(z$cl, simstats0cChunk,
+							zsmall, xsmall, nbatches)
+						chunkPos <- 0L
+					}
+					chunkPos <- chunkPos + 1L
+					zz <- lapply(chunkBuffer, `[[`, chunkPos)
+				}
+			}
+			else
+			{
+				zz <- simstatsNodes(z, zsmall, xsmall)
+				if (!is.null(nodeThreads) && z$FinDiff.method)
+				{
+					## seeds of each simulation, for FiniteDifferences
+					z$nodeSeeds <- lapply(zz, `[[`, 7)
+				}
+			}
 			z$n <- z$n + z$int
 			if (phase == 1)
 			{
@@ -804,7 +916,10 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 			{
 				z$sf2s <- z$sf2s + zz$fra
 			}
-			z$sims[[z$nit]] <- zz$sims
+			if (is.null(depsKeep) || depsKeep[z$nit])
+			{
+				z$sims[[z$nit]] <- zz$sims
+			}
 			z$chain[[z$nit]] <- zz$chain
 			z$changeContributions[[z$nit]] <- zz$changeContributions
 
@@ -829,10 +944,13 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 				{
 					z$sf2s <- z$sf2s + zz[[i]]$fra
 				}
-				z$sims[[z$nit + (i - 1)]] <- zz[[i]]$sims
-				## To allow returning chains and changeContributions in parallel?
-				# z$chain[[z$nit + (i - 1)]] <- zz[[i]]$chain
-				# z$changeContributions[[z$nit + (i - 1)]] <- zz[[i]]$changeContributions
+				if (is.null(depsKeep) || depsKeep[z$nit + (i - 1)])
+				{
+					z$sims[[z$nit + (i - 1)]] <- zz[[i]]$sims
+				}
+				z$chain[[z$nit + (i - 1)]] <- zz[[i]]$chain
+				z$changeContributions[[z$nit + (i - 1)]] <-
+					zz[[i]]$changeContributions
 				if (z$thetaFromFile)
 				{
 					z$thetaUsed[z$nit + (i - 1), ] <- zsmall$theta

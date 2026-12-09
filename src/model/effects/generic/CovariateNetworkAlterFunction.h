@@ -13,6 +13,9 @@
 #ifndef COVARIATENETWORKALTERFUNCTION_H_
 #define COVARIATENETWORKALTERFUNCTION_H_
 
+#include <cmath>
+#include <vector>
+
 #include <string>
 #include "NetworkAlterFunction.h"
 
@@ -49,16 +52,26 @@ protected:
 	// for which it is 0.
 	double covmean() const;
 // value of the covariate:
-	double covvalue(int alter) const;
+	inline double covvalue(int alter) const;
+	// non-centered (raw) value; for constant/changing covariates identical to
+	// covvalue(); for behavior variables returns the raw (non-mean-subtracted) value.
+	double uncenteredCovvalue(int alter) const;
+	// nc indicates whether the covariate/behavior value should be non
+	// centered; mirrors BehaviorEffect::resolvedValue /
+	// CovariateDependentNetworkEffect::resolvedValue
+	double resolvedCovvalue(int alter, bool nc) const;
 	int covIntValue(int i) const;
-	bool missing(int i) const;
+	inline bool missing(int i) const;
 	int covariateN() const;
 	double covariateMinimum() const;
 	double covariateMaximum() const;
-	double actor_similarity(int i, int j) const;
+	inline double actor_similarity(int i, int j) const;
 	ConstantCovariate * pConstantCovariate() const;
 	ChangingCovariate * pChangingCovariate() const;
 	BehaviorLongitudinalData * pBehaviorData() const;
+	// True if the covariate values cannot change within the period
+	// (constant covariate, or changing covariate cached for the period).
+	bool covariateFixed() const { return this->lcovariateValues != 0; }
 
 private:
 	std::string lcovariateName {};
@@ -71,7 +84,84 @@ private:
 	// This array is 0 for covariate-based effects.
 
 	const int * lvalues {};
+
+	// Per-period cache filled at the end of initialize, so that covvalue(),
+	// missing() and actor_similarity() need no type dispatch or out-of-line
+	// calls on the hot path (same values as before).
+	void cacheCovariate();
+	bool missingUncached(int i) const;
+	double changingValueUncached(int i) const;
+	// Constant covariate: its own arrays; changing covariate: copies for
+	// this period (if that observation exists); otherwise 0.
+	const double * lcovariateValues {};
+	const bool * lcovariateMissing {};
+	std::vector<double> lchangingValues;
+	std::vector<char> lchangingMissing;
+	bool lchangingCached {};
+	double lbehaviorMean {};
+	double lsimilarityRange {};
+	double lsimilarityMean {};
 };
+
+/**
+ * Returns the covariate value for the given actor.
+ * For behavior, returns the centered value.
+ */
+double CovariateNetworkAlterFunction::covvalue(int alter) const
+{
+	if (this->lcovariateValues)
+	{
+		return this->lcovariateValues[alter];
+	}
+	if (this->lpChangingCovariate)
+	{
+		return this->changingValueUncached(alter);
+	}
+	return this->lvalues[alter] - this->lbehaviorMean;
+}
+
+/**
+ * Returns if the covariate value for the given actor is missing.
+ */
+bool CovariateNetworkAlterFunction::missing(int i) const
+{
+	if (this->lcovariateMissing)
+	{
+		return this->lcovariateMissing[i];
+	}
+	if (this->lchangingCached)
+	{
+		return this->lchangingMissing[i] != 0;
+	}
+	return this->missingUncached(i);
+}
+
+/**
+ * Returns the centered similarity of the given actors (same expression as
+ * Covariate::similarity and BehaviorLongitudinalData::similarity).
+ */
+double CovariateNetworkAlterFunction::actor_similarity(int i, int j) const
+{
+	double a;
+	double b;
+	if (this->lcovariateValues)
+	{
+		a = this->lcovariateValues[i];
+		b = this->lcovariateValues[j];
+	}
+	else if (this->lpChangingCovariate)
+	{
+		a = this->changingValueUncached(i);
+		b = this->changingValueUncached(j);
+	}
+	else
+	{
+		a = this->lvalues[i];
+		b = this->lvalues[j];
+	}
+	return 1.0 - std::fabs(a - b) / this->lsimilarityRange -
+		this->lsimilarityMean;
+}
 
 
 

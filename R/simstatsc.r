@@ -147,19 +147,7 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 	}
     if (returnDeps)
     {
-        ## attach the names
-        names(sims) <- f$groupNames
-        periodNo <- 1
-        for (i in 1:length(sims))
-        {
-            names(sims[[i]]) <- f$depNames
-            for (j in 1:length(sims[[i]]))
-            {
-                periodNos <- periodNo:(periodNo  + length(sims[[i]][[j]]) - 1)
-                names(sims[[i]][[j]]) <- periodNos
-            }
-            periodNo <- periodNos[length(periodNos)] + 2
-        }
+        sims <- nameSimulatedDeps(sims, f)
     }
 		 ## browser()
     list(sc = sc, fra = fra, ntim0 = ntim, feasible = TRUE, OK = TRUE,
@@ -167,6 +155,113 @@ simstats0c <- function(z, x, data=NULL, effects=NULL, fromFiniteDiff=FALSE,
 		 actorStatistics = actorStatistics, changeContributions = changeContributions)
 }
 
+##@simstats0cChunk siena07 Several forward simulations in one call
+## Used on cluster workers in phase 3: one clusterCall returns nsims
+## simulations instead of one, removing a master-worker round trip (and the
+## serialization of z and x) per simulation. Each worker draws from its own
+## random number stream in the same order as with nsims separate calls, so
+## the results are identical.
+simstats0cChunk <- function(z, x, nsims)
+{
+	lapply(seq_len(nsims), function(i) simstats0c(z, x))
+}
+
+##@nameSimulatedDeps siena07 Names of the simulated dependent variables
+## sims[[group]][[variable]][[period]], named by group, variable and period
+## (periods numbered on through the groups, skipping one between groups).
+nameSimulatedDeps <- function(sims, f)
+{
+	names(sims) <- f$groupNames
+	periodNo <- 1
+	for (i in seq_along(sims))
+	{
+		names(sims[[i]]) <- f$depNames
+		for (j in seq_along(sims[[i]]))
+		{
+			periodNos <- periodNo:(periodNo  + length(sims[[i]][[j]]) - 1)
+			names(sims[[i]][[j]]) <- periodNos
+		}
+		periodNo <- periodNos[length(periodNos)] + 2
+	}
+	sims
+}
+
+##@simstatsThreadable siena07 Can forwardModelThreaded be used?
+## Only for nbrNodes run as threads (simstatsNodes). Not with the parallel
+## testing seed (randomseed2) or on cluster workers; all other options of
+## simstats0c are available.
+simstatsThreadable <- function(z, randomseed2=NULL)
+{
+	is.null(randomseed2) && is.null(FRANstore()$randomseed2) && is.null(z$cl)
+}
+
+##@simstats0cThreaded siena07 nsims forward simulations in threads
+## Returns a list of nsims results, each as from simstats0c (with the same
+## options, taken from z). With finite differences (z$FinDiff.method) element
+## 7 holds the seeds of the simulation, of class "sienaThreadSeeds"; seeds (a
+## list of nsims such seeds) repeats those simulations (fromFiniteDiff).
+simstats0cThreaded <- function(z, x, nsims, threads,
+	returnDeps=isTRUE(z$returnDeps), returnLoglik=FALSE, seeds=NULL,
+	fromFiniteDiff=FALSE)
+{
+	f <- FRANstore()
+	deriv <- if (is.null(z$Deriv)) FALSE else z$Deriv
+	returnDeps <- isTRUE(returnDeps) && !fromFiniteDiff
+	returnSeeds <- isTRUE(as.logical(z$FinDiff.method)) && !fromFiniteDiff
+	returnLoglik <- isTRUE(returnLoglik)
+	returnChains <- isTRUE(z$returnChains)
+	returnActorStatistics <- isTRUE(z$returnActorStatistics)
+	returnChangeContributions <- isTRUE(z$returnChangeContributions)
+	if (!is.null(seeds))
+	{
+		seeds <- lapply(seeds, unclass)
+	}
+	anss <- .Call(C_forwardModelThreaded, PACKAGE=pkgname,
+		as.integer(nsims), as.integer(threads), deriv, f$pData, f$pModel,
+		f$myeffects, z$theta, returnDeps, seeds, returnSeeds, returnChains,
+		isTRUE(z$returnDataFrame), returnLoglik, returnActorStatistics,
+		returnChangeContributions, isTRUE(as.logical(z$addChainToStore)))
+	lapply(anss, function(ans)
+		list(sc = if (deriv) t(ans[[2]]) else NULL, fra = t(ans[[1]]),
+			ntim0 = ans[[3]], feasible = TRUE, OK = TRUE,
+			sims = if (returnDeps) nameSimulatedDeps(ans[[4]], f) else NULL,
+			if (returnSeeds) structure(ans[[5]], class = "sienaThreadSeeds")
+				else NULL,
+			chain = if (returnChains) ans[[6]] else NULL,
+			loglik = if (returnLoglik) ans[[7]] else NULL,
+			actorStatistics = if (returnActorStatistics) ans[[9]] else NULL,
+			changeContributions =
+				if (returnChangeContributions) ans[[8]] else NULL))
+}
+
+##@simstatsNodes siena07 The z$int simulations of one iteration
+## With a cluster (z$cl) one simulation on each node, as before. With
+## nbrNodes run as threads (z$nodeThreads) the simulations are run here by
+## forwardModelThreaded; with finite differences their seeds (element 7) are
+## kept for FiniteDifferences. Only with the parallel testing seed are they
+## run one after another by simstats0c.
+simstatsNodes <- function(z, zsmall, xsmall, nsims=z$int, returnLoglik=FALSE)
+{
+	if (is.null(z$nodeThreads))
+	{
+		return(clusterCall(z$cl, simstats0c, zsmall, xsmall))
+	}
+	if (identical(zsmall$Phase, 2))
+	{
+		## phase 2 needs no seeds for finite differences
+		zsmall$FinDiff.method <- FALSE
+	}
+	if (simstatsThreadable(zsmall))
+	{
+		simstats0cThreaded(zsmall, xsmall, nsims, z$nodeThreads,
+			returnLoglik=returnLoglik)
+	}
+	else
+	{
+		lapply(seq_len(nsims), function(i)
+			simstats0c(zsmall, xsmall, returnLoglik=returnLoglik))
+	}
+}
 ##@clearData siena07 Finalizer to clear Data object in C++
 clearData <- function(pData)
 {

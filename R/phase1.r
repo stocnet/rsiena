@@ -519,10 +519,29 @@ FiniteDifferences <- function(z, x, fra, fra2)
 				return(z)
 			}
 		}
-		else
+		else if (is.null(z$nodeThreads))
 		{
 			zz <- clusterCall(z$cl, simstats0c, zdummy, xsmall,
 				fromFiniteDiff=TRUE)
+		}
+		else if (inherits(z$nodeSeeds[[1]], "sienaThreadSeeds"))
+		{
+			## nbrNodes as threads: repeat the int simulations, run in threads,
+			## with their own seeds
+			zz <- simstats0cThreaded(zdummy, xsmall, int, z$nodeThreads,
+				seeds=z$nodeSeeds, fromFiniteDiff=TRUE)
+		}
+		else
+		{
+			## nbrNodes as threads, the int simulations run one after another
+			## (parallel testing seed): repeat each with its own seeds
+			zz <- lapply(seq_len(int), function(j)
+			{
+				f <- FRANstore()
+				f$seeds <- z$nodeSeeds[[j]]
+				FRANstore(f)
+				simstats0c(zdummy, xsmall, fromFiniteDiff=TRUE)
+			})
 		}
 		if (int == 1)
 		{
@@ -695,6 +714,11 @@ makeZsmall <- function(z)
 	zsmall$callGrid <- z$callGrid
 	zsmall$thetaMat <- z$thetaMat
 	zsmall$byWave <- z$byWave
+	zsmall$mlThreads <- z$mlThreads
+	zsmall$mlChainsPerRow <- z$mlChainsPerRow
+	zsmall$bayesThreads <- z$bayesThreads
+	zsmall$adsMember <- z$adsMember
+	zsmall$adsChains <- z$adsChains
 	zsmall
 }
 

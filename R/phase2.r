@@ -317,7 +317,9 @@ doIterations<- function(z, x, subphase,...)
 		}
 		else
 		{
-			zz <- clusterCall(z$cl, simstats0c, zsmall, xsmall)
+			## z$int simulations, on the cluster nodes or in threads;
+			## their deviations are averaged for the update
+			zz <- simstatsNodes(z, zsmall, xsmall)
 			if (x$dolby)
 				## subtract regression on scores;
 			{
@@ -536,7 +538,9 @@ doIterations<- function(z, x, subphase,...)
 						max(abs(z$theta[!z$fixed])), 
 						",\nwhich is larger than thetaBound =", z$thetaBound, ".\n")
 				larger <- rep("", length(z$theta))
-				larger[((!z$fixed)&(abs(z$theta > z$thetaBound)))] <- " *****"
+				# abs(theta) > bound; was abs(theta > bound), which marked only
+				# large positive parameters
+				larger[((!z$fixed)&(abs(z$theta) > z$thetaBound))] <- " *****"
 				print(cbind(z$requestedEffects$effectName, round(z$theta, 4), larger), quote=FALSE)
 				if (interactive())
 				{

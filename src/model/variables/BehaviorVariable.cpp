@@ -8,15 +8,21 @@
  * Description: This file contains the implementation of the
  * BehaviorVariable class.
  *****************************************************************************/
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <utility>
+#include <vector>
 #include <string>
 #include <stdexcept>
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
 #include <R_ext/Error.h>
+#include "utils/FastMath.h"
 #include "data/ActorSet.h"
 #include "utils/Random.h"
+#include "utils/Utils.h"
 #include <Rinternals.h>
 #include <R_ext/Print.h>
 #include <R_ext/Arith.h>
@@ -156,6 +162,7 @@ int BehaviorVariable::value(int actor) const
 void BehaviorVariable::value(int actor, int newValue)
 {
 	this->lvalues[actor] = newValue;
+	this->lmodificationCount++;
 }
 
 
@@ -257,6 +264,7 @@ void BehaviorVariable::initialize(int period)
 	{
 		this->lvalues[i] = this->lpData->value(period, i);
 	}
+	this->lmodificationCount++;
 
 	this->behaviorModelType(this->lpData->behModelType());
 }
@@ -279,6 +287,7 @@ void BehaviorVariable::setLeaverBack(const SimulationActorSet * pActorSet,
 		for (int i = 0; i < this->n(); i++)
 		{
 			this->lvalues[actor] =	this->lpData->value(this->period(), actor);
+			this->lmodificationCount++;
 		}
 	}
 }
@@ -309,13 +318,13 @@ void BehaviorVariable::makeChange(int actor)
 		difference = 1;
 	}
 
-	if (this->pSimulation()->pModel()->needScores())
+	if (this->pSimulation()->needScores())
 	{
 		this->accumulateScores(difference + 1,
 			this->lupPossible,
 			this->ldownPossible);
 	}
-	if (this->pSimulation()->pModel()->needDerivatives())
+	if (this->pSimulation()->needDerivatives())
 	{
 		this->accumulateDerivatives(); // ABC
 	}
@@ -342,6 +351,7 @@ void BehaviorVariable::makeChange(int actor)
 
 		// Make the change
 		this->lvalues[actor] += difference;
+	this->lmodificationCount++;
 
 		// Update the distance from the observed data at the beginning of the
 		// period. Actors with missing values at any of the endpoints of the
@@ -482,13 +492,13 @@ void BehaviorVariable::calculateProbabilities(int actor)
 		// turn objective function values into probabilities
 	if (this->ldownPossible)
 	{
-		this->lprobabilities[0] = exp(this->lprobabilities[0] - maxValue);
+		this->lprobabilities[0] = fastExp(this->lprobabilities[0] - maxValue);
 	}
 	if (this->lupPossible)
 	{
-		this->lprobabilities[2] = exp(this->lprobabilities[2] - maxValue);
+		this->lprobabilities[2] = fastExp(this->lprobabilities[2] - maxValue);
 	}
-	this->lprobabilities[1]  = exp(-maxValue);
+	this->lprobabilities[1]  = fastExp(-maxValue);
 
 	double sum = 0;
 	if ((this->behaviorModelTypeABSORB()) && (ismin || ismax))
@@ -510,12 +520,144 @@ void BehaviorVariable::calculateProbabilities(int actor)
 	{
 		sum = this->lprobabilities[0] + this->lprobabilities[1] +
 							this->lprobabilities[2];
+	}
+	if (!(sum > 0) || !std::isfinite(sum))
+	{
+		// (no Rprintf: this may run on a worker thread)
+		throw std::runtime_error(this->probabilityFailureMessage(actor, sum));
+	}
+	if (!((this->behaviorModelTypeABSORB()) && (ismin || ismax)))
+	{
 		this->lprobabilities[0] /= sum;
 		this->lprobabilities[1] /= sum;
 		this->lprobabilities[2] /= sum;
 	}
 }
 
+
+namespace
+{
+// a number for users: 1.2e+05, -3.4, nan, inf
+string behaviorNumberText(double x)
+{
+	char buffer[32];
+	snprintf(buffer, sizeof(buffer), "%.3g", x);
+	return buffer;
+}
+}
+
+/**
+ * The message when the probabilities of the behavior changes of the given
+ * actor are not finite (calculateProbabilities). Uses the contributions that
+ * calculateProbabilities stored per effect (evaluation and endowment for
+ * down, evaluation and creation for up) to name the effect responsible: a
+ * parameter that is not finite, an effect whose contribution is not finite,
+ * or the effect with the largest parameter * contribution. Also lists the
+ * parameters of this variable that are largest in absolute value.
+ */
+std::string BehaviorVariable::probabilityFailureMessage(int actor,
+	double sum) const
+{
+	const char * types[3] = {"eval", "endow", "creation"};
+	const vector<Effect *> * effects[3] = {
+		&this->pEvaluationFunction()->rEffects(),
+		&this->pEndowmentFunction()->rEffects(),
+		&this->pCreationFunction()->rEffects()};
+	double ** stored[3] = {this->levaluationEffectContribution,
+		this->lendowmentEffectContribution, this->lcreationEffectContribution};
+	// the changes (0 down, 2 up) each function contributes to
+	bool down[3] = {this->ldownPossible, this->ldownPossible, false};
+	bool up[3] = {this->lupPossible, false, this->lupPossible};
+
+	string cause;
+	string worstLabel;
+	double worstValue = 0;
+	vector<pair<double, string> > parameters;
+	for (int t = 0; t < 3; t++)
+	{
+		for (unsigned i = 0; i < effects[t]->size(); i++)
+		{
+			Effect * pEffect = (*effects[t])[i];
+			double parameter = pEffect->parameter();
+			const EffectInfo * pInfo = pEffect->pEffectInfo();
+			string label = "'" + pInfo->effectName();
+			if (!pInfo->interactionName1().empty())
+			{
+				label += " " + pInfo->interactionName1();
+			}
+			label += "'";
+			if (t > 0)
+			{
+				label += " (" + string(types[t]) + ")";
+			}
+			parameters.push_back(make_pair(parameter, label));
+			if (!cause.empty())
+			{
+				continue;
+			}
+			if (!std::isfinite(parameter))
+			{
+				cause = "the parameter of effect " + label + " is " +
+					behaviorNumberText(parameter);
+				continue;
+			}
+			for (int d = 0; d <= 2 && cause.empty(); d += 2)
+			{
+				if (!(d == 0 ? down[t] : up[t]))
+				{
+					continue;
+				}
+				double c = stored[t][d][i];
+				const char * change = (d == 0) ? "a decrease" : "an increase";
+				if (!std::isfinite(c))
+				{
+					cause = "effect " + label + " gives " + behaviorNumberText(c) +
+						" for " + change + " (check its data and parameter, "
+						"e.g. a covariate)";
+				}
+				else if (std::fabs(parameter * c) > worstValue)
+				{
+					worstValue = std::fabs(parameter * c);
+					worstLabel = label + " (parameter " +
+						behaviorNumberText(parameter) + ", statistic " +
+						behaviorNumberText(c) + " for " + change + ")";
+				}
+			}
+		}
+	}
+	if (cause.empty())
+	{
+		cause = "parameter x statistic is too large; largest for " +
+			(worstLabel.empty() ? string("no effect") : worstLabel);
+	}
+
+	std::sort(parameters.begin(), parameters.end(),
+		[](const pair<double, string> & a, const pair<double, string> & b)
+		{
+			double x = std::isfinite(a.first) ? std::fabs(a.first) : HUGE_VAL;
+			double y = std::isfinite(b.first) ? std::fabs(b.first) : HUGE_VAL;
+			return x > y;
+		});
+	string largest;
+	for (unsigned i = 0; i < parameters.size() && i < 3; i++)
+	{
+		largest += (i ? ", " : "") + parameters[i].second + " " +
+			behaviorNumberText(parameters[i].first);
+	}
+
+	// (kept short: R truncates error messages at warning.length, 1000 by
+	// default)
+	return "\nBehavior '" + this->name() + "', actor " +
+		to_string(actor + 1) + ", period " + to_string(this->period() + 1) +
+		": the probabilities of the behavior changes cannot be computed, "
+		"because " + cause + ".\nUsually the estimation diverged: the data "
+		"contain too little information about an effect (almost no variation, "
+		"nearly the same as other effects, or its statistic at its minimum or "
+		"maximum).\nLargest parameters now: " + largest + ".\nTry: remove this "
+		"effect (or effects like it); start from a simpler model (prevAns); or "
+		"a smaller firstg in sienaAlgorithmCreate.\n(total probability " +
+		behaviorNumberText(sum) + ")";
+}
 
 /**
  * Returns the total contribution of all effects in the evaluation function if
@@ -634,7 +776,7 @@ void BehaviorVariable::accumulateScores(int difference,
 			this->pSimulation()->score(pEffect->pEffectInfo()) + score);
 		if (R_IsNaN(score))
 		{
-			Rf_error("nan in accumulateScores1");
+			throw std::runtime_error("nan in accumulateScores1");
 		}
 	}
 
@@ -668,7 +810,7 @@ void BehaviorVariable::accumulateScores(int difference,
 		}
 		if (R_IsNaN(score))
 		{
-			Rf_error("nan in accumulateScores2");
+			throw std::runtime_error("nan in accumulateScores2");
 		}
 
 		this->pSimulation()->score(pEffect->pEffectInfo(),
@@ -697,7 +839,7 @@ void BehaviorVariable::accumulateScores(int difference,
 
 		if (R_IsNaN(score))
 		{
-			Rf_error("nan in accumulateScores3");
+			throw std::runtime_error("nan in accumulateScores3");
 		}
 
 		this->pSimulation()->score(pEffect->pEffectInfo(),
@@ -757,12 +899,12 @@ double BehaviorVariable::probability(MiniStep * pMiniStep)
 	}
 
 	this->calculateProbabilities(pMiniStep->ego());
-	if (this->pSimulation()->pModel()->needScores())
+	if (this->pSimulation()->needScores())
 	{
 		this->accumulateScores(pBehaviorChange->difference() + 1,
 				this->lupPossible, this->ldownPossible);
 	}
-	if (this->pSimulation()->pModel()->needDerivatives())
+	if (this->pSimulation()->needDerivatives())
 	{
 		this->accumulateDerivatives();
 	}
@@ -814,7 +956,7 @@ void BehaviorVariable::accumulateDerivatives() const
 				product[effect1] +=
 					this->levaluationEffectContribution[2][effect1] *
 					this->lprobabilities[2];
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("eval up effect 1 %d %f %f \n", effect1,
 						this->levaluationEffectContribution[2][effect1],
@@ -827,7 +969,7 @@ void BehaviorVariable::accumulateDerivatives() const
 					this->lcreationEffectContribution[2][creation1] *
 					this->lprobabilities[2];
 
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("creation up effect 1 %d %f %f \n",
 						effect1,
@@ -843,7 +985,7 @@ void BehaviorVariable::accumulateDerivatives() const
 				product[effect1] +=
 					this->levaluationEffectContribution[0][effect1] *
 					this->lprobabilities[0];
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("eval down effect 1 %d %f %f \n", effect1,
 						this->levaluationEffectContribution[0][effect1],
@@ -855,7 +997,7 @@ void BehaviorVariable::accumulateDerivatives() const
 				product[effect1] +=
 					this->lendowmentEffectContribution[0][endowment1] *
 					this->lprobabilities[0];
-				if (R_IsNaN(product[effect1]))
+				if (R_IsNaN(product[effect1]) && onRThread())
 				{
 					Rprintf("endow down effect 1 %d %d%f %f \n", effect1,
 						endowment1,
@@ -946,10 +1088,8 @@ void BehaviorVariable::accumulateDerivatives() const
 					contribution1 * contribution2 *	this->lprobabilities[2];
 			}
 
-			this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(),
-				this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-					pEffect2->pEffectInfo()) +	derivative);
+			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
+				pEffect2->pEffectInfo(), derivative);
 		}
 	}
 
@@ -989,19 +1129,16 @@ void BehaviorVariable::accumulateDerivatives() const
 				pEffect2 = this->pCreationFunction()->rEffects()[creation2];
 			}
 
-			if (R_IsNaN(product[effect1]))
+			if (R_IsNaN(product[effect1]) && onRThread())
 			{
 				Rprintf("effect 1 %d \n", effect1);
 			}
-			if (R_IsNaN(product[effect2]))
+			if (R_IsNaN(product[effect2]) && onRThread())
 			{
 				Rprintf("effect2 %d \n", effect2);
 			}
-			this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(),
-				this->pSimulation()->derivative(pEffect1->pEffectInfo(),
-					pEffect2->pEffectInfo()) +
-				product[effect1] * product[effect2]);
+			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
+				pEffect2->pEffectInfo(), product[effect1] * product[effect2]);
 		}
 	}
 	delete[] product;

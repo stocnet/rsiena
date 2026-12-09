@@ -40,6 +40,8 @@ class Network;
 // ----------------------------------------------------------------------------
 
 int commonActorCount(IncidentTieIterator iter1, IncidentTieIterator iter2);
+int symmetricDifferenceCount(const Network * pNetwork1,
+	const Network * pNetwork2);
 Network * symmetricDifference(const Network * pNetwork1,
 	const Network * pNetwork2);
 

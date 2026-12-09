@@ -12,6 +12,8 @@
 #ifndef BEHAVIORVARIABLE_H_
 #define BEHAVIORVARIABLE_H_
 
+#include <string>
+
 #include "DependentVariable.h"
 
 namespace siena
@@ -56,6 +58,8 @@ public:
 	bool missingStartValue(int actor) const;
 	int value(int actor) const;
 	void value(int actor, int newValue);
+	// Incremented on every change of the values (like Network)
+	int modificationCount() const { return this->lmodificationCount; }
 	double centeredValue(int actor) const;
 	bool structural(int actor) const;
 	double similarity(int i, int j) const;
@@ -82,6 +86,9 @@ private:
 	void accumulateScores(int difference, bool UpPossible,
 		bool downPossible) const;
 	void calculateProbabilities(int actor);
+	// The message when the probabilities of the changes of the actor cannot
+	// be computed (not finite): names the effect responsible, for users.
+	std::string probabilityFailureMessage(int actor, double sum) const;
 	void accumulateDerivatives() const;
 
 	// The observed data for this behavioral variable
@@ -89,6 +96,7 @@ private:
 
 	// The current value of the variable per each actor
 	int * lvalues {};
+	int lmodificationCount {};
 
 	// A two-dimensional array of change contributions to effects, where
 	// rows correspond to differences and columns correspond to effects in the

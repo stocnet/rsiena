@@ -16,8 +16,8 @@
 
 
 #include <vector>
+#include <memory>
 #include <cstring>
-#include <exception>
 #include <R_ext/Random.h>
 #include <R_ext/Print.h>
 
@@ -63,9 +63,7 @@ extern "C"
  */
 SEXP setupData(SEXP OBSERVATIONSLIST, SEXP ACTORSLIST)
 {
-	/* make error messages go back to R nicely */
-	set_terminate(Rterminate);
-
+	/* C++ exceptions are converted to R errors by SafeCall in init.cpp */
 	int nGroups = Rf_length(OBSERVATIONSLIST);
 
 	vector<Data *> *pGroupData = new vector <Data *>;
@@ -518,13 +516,12 @@ SEXP deleteData(SEXP RpData)
 
 	vector<Data *> * pGroupData = (vector<Data *> *)
 		R_ExternalPtrAddr(RpData);
-	vector<Data *>::iterator it = pGroupData->begin();
-	while(it != pGroupData->end())
+	// erase(it) invalidated 'it' in the previous loop; just delete each
+	// element and then the vector itself.
+	for (Data * pData : *pGroupData)
 	{
-		delete *it;
-		pGroupData->erase(it); /* not sure I need to do this */
+		delete pData;
 	}
-	//	Rprintf("%d delete\n", pGroupData->size());
 	delete pGroupData;
 	return R_NilValue;
 }
@@ -993,7 +990,9 @@ SEXP mlMakeChains(SEXP DATAPTR, SEXP MODELPTR,
 		int observations = pData->observationCount() - 1;
 
 		/* create the ML simulation object */
-		MLSimulation * pMLSimulation = new MLSimulation(pData, pModel);
+		// unique_ptr: freed also if an exception is thrown
+		std::unique_ptr<MLSimulation> pMLSimulation(
+			new MLSimulation(pData, pModel));
 
 		pMLSimulation->simpleRates(pModel->simpleRates());
 
@@ -1074,7 +1073,6 @@ SEXP mlMakeChains(SEXP DATAPTR, SEXP MODELPTR,
 			pModel->currentPermutationLength(period,
 				pMLSimulation->currentPermutationLength());
 		}
-		delete pMLSimulation;
 	}
 
 	SEXP ans = PROTECT(Rf_allocVector(VECSXP, 5));
@@ -1147,8 +1145,10 @@ SEXP mlInitializeSubProcesses(SEXP DATAPTR, SEXP MODELPTR, SEXP PROBS,
 			pModel->missingBehaviorProbability(prmib[periodFromStart]);
 
 			/* copy the chain for this period onto the model */
-			Chain * pChain = makeChainFromList(pData,
-				VECTOR_ELT(CHAINS, periodFromStart), period);
+			// chainStore stores a copy, so the temporary chain must be freed
+			// (it was leaked before).
+			std::unique_ptr<Chain> pChain(makeChainFromList(pData,
+				VECTOR_ELT(CHAINS, periodFromStart), period));
 			pModel->chainStore(*pChain, periodFromStart);
 
 			periodFromStart++;

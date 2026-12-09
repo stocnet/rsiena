@@ -16,6 +16,7 @@
 #include <list>
 #include <vector>
 #include <map>
+#include <cstddef>
 
 namespace siena
 {
@@ -29,6 +30,20 @@ namespace siena
 // ----------------------------------------------------------------------------
 // Section: Methods
 // ----------------------------------------------------------------------------
+
+/**
+ * The count of an array allocation (new T[count]) from an int. A negative
+ * count is an error. With the check the compiler knows that the size cannot
+ * overflow (otherwise gcc warns with LTO: "exceeds maximum object size").
+ */
+inline std::size_t arrayCount(int count)
+{
+	if (count < 0)
+	{
+		throw std::length_error("negative array size");
+	}
+	return static_cast<std::size_t>(count);
+}
 
 std::string toString(int i);
 double identity(int x);
@@ -118,6 +133,17 @@ class InvalidIteratorException : public std::logic_error
 public:
 	InvalidIteratorException();
 };
+
+// ----------------------------------------------------------------------------
+// Section: R's thread
+// ----------------------------------------------------------------------------
+
+// Records the calling thread as R's main thread (called when the DLL loads).
+void setRThread();
+
+// Whether the calling thread is R's main thread: R API calls such as Rprintf
+// are only allowed there, not on the worker threads used with nbrNodes.
+bool onRThread();
 
 }
 

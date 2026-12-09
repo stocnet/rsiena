@@ -131,4 +131,21 @@ double DegreeDistance2Function::value(int alter) const
 	return statistic;
 }
 
+/**
+ * Batched values: value() does not depend on the alter, so it is computed
+ * once per batch.
+ */
+void DegreeDistance2Function::values(const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	double v = this->value(alters[0]);
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = v;
+	}
+}
+
 }

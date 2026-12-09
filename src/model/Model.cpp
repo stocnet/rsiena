@@ -7,6 +7,7 @@
  *
  * Description: This file contains the implementation of the Model class.
  *****************************************************************************/
+#include <stdexcept>
 #include <R_ext/Print.h>
 #include <R_ext/Error.h>
 #include <vector>
@@ -381,7 +382,7 @@ double Model::basicRateParameter(LongitudinalData * pDependentVariableData,
 void Model::basicScaleParameter(const Data * pData, int period, double value)
 {
 	if (period >= pData->observationCount() - 1)
-		Rf_error("Array basicScaleParameter out of bounds\n");
+		throw std::runtime_error("Array basicScaleParameter out of bounds\n");
 		
 	if (!this->lbasicScaleParameters[pData])
 	{
@@ -406,7 +407,7 @@ void Model::basicScaleParameter(const Data * pData, int period, double value)
 double Model::basicScaleParameter(const Data * pData, int period) const
 {
 	if (period >= pData->observationCount() - 1)
-		Rf_error("Array basicScaleParameter out of bounds\n");
+		throw std::runtime_error("Array basicScaleParameter out of bounds\n");
 
 	std::map<const Data *, double *>::const_iterator iter =
 		this->lbasicScaleParameters.find(pData);
@@ -777,6 +778,11 @@ vector<Chain *> & Model::rChainStore(int periodFromStart)
 void Model::clearChainStore(int keep, int groupPeriod)
 {
 	int size = this->lchainStore[groupPeriod].size();
+	if (keep >= size)
+	{
+		// nothing to clear (erase with a negative count is undefined)
+		return;
+	}
 	if (keep > 0)
 	{
 		vector<Chain *>::iterator iter = this->lchainStore[groupPeriod].begin();
@@ -1012,20 +1018,34 @@ double Model::missingBehaviorProbability(int periodFromStart) const
 }
     
 /**
- * Stores whether the model is a local model (localML option)
+ * Stores whether the model is a local model (localML option): level 0 no,
+ * 1 only local effects, 2 also alter-local effects (see localMLSparse).
  */
-void Model::localML(bool flag)
+void Model::localML(int level)
 {
-    this->llocalML = flag;
+    this->llocalML = level != 0;
+    this->llocalMLSparse = level == 2;
 }
-    
-    
+
+
 /**
  * Returns whether the model is a local model (localML option)
  */
 bool Model::localML() const
 {
     return this->llocalML;
+}
+
+/**
+ * Returns whether the localML model has alter-local effects (inPop and
+ * others, see initializeFRAN): then the choice probabilities of the egos
+ * outside the neighbourhood of a toggled tie are updated from the logits of
+ * its two actors (MLSimulation::alterLocalChoiceProbability) instead of
+ * being left unchanged.
+ */
+bool Model::localMLSparse() const
+{
+    return this->llocalMLSparse;
 }
     
 /**

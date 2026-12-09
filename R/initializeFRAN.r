@@ -13,10 +13,25 @@
 initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	profileData=FALSE, returnDeps=FALSE,
 	returnChains=FALSE, returnChangeContributions=FALSE,
-	byGroup=FALSE, 
 	returnDataFrame=FALSE, byWave=FALSE,
-	returnLoglik=FALSE, onlyLoglik=FALSE)
+	returnLoglik=FALSE)
 {
+	## returnDeps: TRUE (keep the simulated dependent variables of all phase 3
+	## iterations), FALSE (none) or a number k (k of them, evenly spaced over
+	## phase 3; see phase3). z$returnDeps is then k > 0, z$returnDepsMax k.
+	returnDepsMax <- NULL
+	if (is.numeric(returnDeps) && length(returnDeps) == 1 &&
+		!is.na(returnDeps) && returnDeps >= 0 &&
+		returnDeps == round(returnDeps))
+	{
+		returnDepsMax <- returnDeps
+		returnDeps <- returnDeps > 0
+	}
+	else if (!(is.logical(returnDeps) && length(returnDeps) == 1 &&
+		!is.na(returnDeps)))
+	{
+		stop("returnDeps must be TRUE, FALSE or a whole number >= 0")
+	}
 	##@checkNames used in initializeFRAN for siena07
 	checkNames <- function(xx, types) {
 		# checks whether names of named vectors are in names of dependent variables.
@@ -912,12 +927,53 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 				z$localML <- x$localML
 			}
 
-			local <- ifelse(is.na(effects$local[effects$include]),
-				FALSE, effects$local[effects$include])
+			## Locality of the effects for localML (branch robert):
+			## 2 local: a tie flip i -> j changes the tie flip probabilities
+			##   of ego k only if k is near i or j (MLSimulation::
+			##   neighbourhoodChange); column local of allEffects;
+			## 1 alter-local (one directed network only): for any other ego
+			##   k it changes only the logits of alters i and j; the
+			##   probabilities of k are then updated from these;
+			## 0 non-local.
+			## (each checked in a test build that compared every update
+			## with the full computation; dev/CHANGES_robert.md 14)
+			alterLocalEffects <- c("inPop", "inPopSqrt", "outPop",
+				"outPopSqrt", "reciPop", "inInAss", "inOutAss", "outInAss",
+				"outOutAss", "balance", "inStructEq", "nbrDist2", "sharedPop",
+				"gwdspFF", "nbrDist2twice", "gwdspFB", "inPop.c", "outPop.c",
+				"outPopMore", "outPopSqrtMore", "outPopThreshold",
+				"reciPopSqrt", "antiIso", "antiInIso", "antiInIso2", "in2Plus",
+				"in3Plus", "isolatePop", "cycle4", "Jin", "Jout", "inPopX",
+				"outPopX", "altDist2", "totDist2", "simDist2", "altInDist2",
+				"totInDist2", "gwdspFFX", "gwdspFBX", "sameXInPop",
+				"diffXInPop", "sameXCycle4", "sameInXCycle4")
+			oneNetwork <- length(types) == 1 && types[1] == "oneMode" &&
+				!isTRUE(attr(f, "symmetric")[1])
+			locality <- ifelse(effects$local %in% TRUE, 2L,
+				ifelse(oneNetwork & effects$shortName %in% alterLocalEffects,
+					1L, 0L))
+			## an interaction is as local as the least local of its
+			## effects: its contribution is the product of theirs
+			for (k in which(effects$include &
+					effects$shortName == "unspInt"))
+			{
+				parts <- c(effects$effect1[k], effects$effect2[k],
+					effects$effect3[k])
+				parts <- parts[!is.na(parts) & parts > 0]
+				partLocality <- locality[match(parts, effects$effectNumber)]
+				locality[k] <- if (length(parts) == 0 ||
+					anyNA(partLocality)) 0L else min(partLocality)
+			}
+			local <- locality[effects$include]
 
-			if (z$localML & any(!local))
+			if (z$localML & any(local == 0L))
 			{
 				stop("Non-local effect chosen.")
+			}
+			## 1: only local effects; 2: also alter-local effects (C++)
+			if (z$localML)
+			{
+				z$localML <- if (any(local == 1L)) 2L else 1L
 			}
 
 			z$probs <- c(x$pridg, x$prcdg, x$prper, x$pripr, x$prdpr, x$prirms,
@@ -984,10 +1040,10 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	FRANstore(f) ## store f in FRANstore
 	z$returnDeps <- returnDeps
 	z$returnDepsStored <- returnDeps
+	z$returnDepsMax <- returnDepsMax
 	z$observations <- f$observations
 	z$returnChains <- returnChains
 	z$returnChangeContributions <- returnChangeContributions
-	z$byGroup <- byGroup
 	z$byWave <- byWave
 	z$returnDataFrame <- returnDataFrame
 	z$nDependentVariables <- length(z$f$depNames)

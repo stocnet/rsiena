@@ -13,6 +13,8 @@
 #ifndef NETWORKCACHE_H_
 #define NETWORKCACHE_H_
 
+#include <vector>
+
 namespace siena
 {
 
@@ -73,6 +75,11 @@ private:
 
 	// Stores the values of ties to ego from each of the alters.
 	int * linTieValues {};
+
+	// The alters whose entries of loutTieValues / linTieValues the last
+	// initialize set (all other entries are 0)
+	std::vector<int> loutTouched;
+	std::vector<int> linTouched;
 
 	// Stores the values of the stepType (settings model)
 	int lstepTypeValue {};

@@ -145,6 +145,7 @@ void NetworkDependentBehaviorEffect::initialize(const Data * pData,
 	this->lnumberAlterHigherPop = new int[this->lpNetwork->n()];
 	this->lnumberAlterLowerPop  = new int[this->lpNetwork->n()];
 	this->lnumberAlterEqualPop  = new int[this->lpNetwork->n()];
+	this->resetMemo();
 
 	this->lpNetworkCache = pCache->pNetworkCache(this->lpNetwork);
 
@@ -200,6 +201,19 @@ void NetworkDependentBehaviorEffect::initialize(const Data *pData,
 	this->lnumberAlterEqualPop  = new int[this->lpNetwork->n()];
 	this->lnumberAlterHigherPop = new int[this->lpNetwork->n()];
 	this->lnumberAlterLowerPop  = new int[this->lpNetwork->n()];
+	this->resetMemo();
+}
+
+/**
+ * Forgets all memoised rows (the arrays were reallocated or the network
+ * may be a different object).
+ */
+void NetworkDependentBehaviorEffect::resetMemo()
+{
+	this->lstampOut.assign(this->lpNetwork->n(), 0);
+	this->lstampIn.assign(this->lpNetwork->m(), 0);
+	this->lepoch++;
+	this->lsnapshotValid = false;
 }
 
 /**
@@ -207,6 +221,7 @@ void NetworkDependentBehaviorEffect::initialize(const Data *pData,
  */
 double NetworkDependentBehaviorEffect::totalAlterValue(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->ltotalAlterValues[i];
 }
 
@@ -216,6 +231,7 @@ double NetworkDependentBehaviorEffect::totalAlterValue(int i) const
  */
 double NetworkDependentBehaviorEffect::totalInAlterValue(int i) const
 {
+	if (this->lstampIn[i] != this->lepoch) this->computeInRow(i);
 	return this->ltotalInAlterValues[i];
 }
 
@@ -225,6 +241,7 @@ double NetworkDependentBehaviorEffect::totalInAlterValue(int i) const
  */
 int NetworkDependentBehaviorEffect::numberAlterHigher(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->lnumberAlterHigher[i];
 }
 
@@ -233,6 +250,7 @@ int NetworkDependentBehaviorEffect::numberAlterHigher(int i) const
  */
 int NetworkDependentBehaviorEffect::numberAlterLower(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->lnumberAlterLower[i];
 }
 
@@ -242,6 +260,7 @@ int NetworkDependentBehaviorEffect::numberAlterLower(int i) const
  */
 int NetworkDependentBehaviorEffect::numberAlterEqual(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->lnumberAlterEqual[i];
 }
 
@@ -253,6 +272,7 @@ int NetworkDependentBehaviorEffect::numberAlterEqual(int i) const
  */
 int NetworkDependentBehaviorEffect::numberAlterHigherPop(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->lnumberAlterHigherPop[i];
 }
 
@@ -262,6 +282,7 @@ int NetworkDependentBehaviorEffect::numberAlterHigherPop(int i) const
  */
 int NetworkDependentBehaviorEffect::numberAlterLowerPop(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->lnumberAlterLowerPop[i];
 }
 
@@ -272,6 +293,7 @@ int NetworkDependentBehaviorEffect::numberAlterLowerPop(int i) const
  */
 int NetworkDependentBehaviorEffect::numberAlterEqualPop(int i) const
 {
+	if (this->lstampOut[i] != this->lepoch) this->computeOutRow(i);
 	return this->lnumberAlterEqualPop[i];
 }
 
@@ -283,66 +305,113 @@ int NetworkDependentBehaviorEffect::numberAlterEqualPop(int i) const
 void NetworkDependentBehaviorEffect::preprocessEgo(int ego)
 {
 	BehaviorEffect::preprocessEgo(ego);
-	// set up the covariate based on current values of the network and behavior
+	// The per-actor alter statistics depend only on the network and the
+	// behavior values, not on the ego. Before, they were recomputed for
+	// all actors on every call, i.e. O(n + ties) per ego and O(n (n + ties))
+	// per statistic evaluation. Now a new epoch starts only when the state
+	// differs from the snapshot taken at the last change; rows are then
+	// filled lazily, for the actors whose values are actually requested.
+	// Values are computed exactly as before.
 	const Network * pNetwork = this->pNetwork();
-
-	for (int i = 0; i < pNetwork->n(); i++)
+	int n = pNetwork->n();
+	bool changed = !this->lsnapshotValid ||
+		this->lsnapshotNetwork != pNetwork ||
+		this->lsnapshotModificationCount != pNetwork->modificationCount() ||
+		(int) this->lsnapshotValues.size() != n;
+	if (!changed)
 	{
-		int vego = this->value(i); // non-centered
-		this->ltotalAlterValues[i] = 0;
-		this->lnumberAlterHigher[i] = 0;
-		this->lnumberAlterLower[i] = 0;
-		this->lnumberAlterEqual[i] = 0;
-		this->lnumberAlterHigherPop[i] = 0;
-		this->lnumberAlterLowerPop[i] = 0;
-		this->lnumberAlterEqualPop[i] = 0;
-		if (pNetwork->outDegree(i) > 0)
+		for (int i = 0; i < n; i++)
 		{
-			for (IncidentTieIterator iter = pNetwork->outTies(i);
-				 iter.valid();
-				 iter.next())
+			if (this->value(i) != this->lsnapshotValues[i])
 			{
-				int j = iter.actor();
-				this->ltotalAlterValues[i] += this->centeredValue(j);
-				if (this->value(j) > vego)
+				changed = true;
+				break;
+			}
+		}
+	}
+	if (changed)
+	{
+		this->lepoch++;
+		this->lsnapshotValues.resize(n);
+		for (int i = 0; i < n; i++)
+		{
+			this->lsnapshotValues[i] = this->value(i);
+		}
+		this->lsnapshotNetwork = pNetwork;
+		this->lsnapshotModificationCount = pNetwork->modificationCount();
+		this->lsnapshotValid = true;
+	}
+}
+
+
+/**
+ * Computes the out-alter statistics of actor i (formerly the body of the
+ * first loop in preprocessEgo).
+ * NOTE (pre-existing, kept): in the "equal" branch the in-degree is added
+ * to lnumberAlterHigherPop, and lnumberAlterEqualPop is never incremented.
+ */
+void NetworkDependentBehaviorEffect::computeOutRow(int i) const
+{
+	const Network * pNetwork = this->pNetwork();
+	int vego = this->value(i); // non-centered
+	this->ltotalAlterValues[i] = 0;
+	this->lnumberAlterHigher[i] = 0;
+	this->lnumberAlterLower[i] = 0;
+	this->lnumberAlterEqual[i] = 0;
+	this->lnumberAlterHigherPop[i] = 0;
+	this->lnumberAlterLowerPop[i] = 0;
+	this->lnumberAlterEqualPop[i] = 0;
+	if (pNetwork->outDegree(i) > 0)
+	{
+		for (IncidentTieIterator iter = pNetwork->outTies(i);
+			 iter.valid();
+			 iter.next())
+		{
+			int j = iter.actor();
+			this->ltotalAlterValues[i] += this->centeredValue(j);
+			if (this->value(j) > vego)
+			{
+				lnumberAlterHigher[i]++;
+				lnumberAlterHigherPop[i] += pNetwork->inDegree(j);
+			}
+			else
+			{
+				if (this->value(j) < vego)
 				{
-					lnumberAlterHigher[i]++;
-					lnumberAlterHigherPop[i] += pNetwork->inDegree(j);
+					lnumberAlterLower[i]++;
+					lnumberAlterLowerPop[i] += pNetwork->inDegree(j);
 				}
 				else
 				{
-					if (this->value(j) < vego)
-					{
-						lnumberAlterLower[i]++;
-						lnumberAlterLowerPop[i] += pNetwork->inDegree(j);
-					}
-					else
-					{
-						lnumberAlterEqual[i]++;
-						lnumberAlterHigherPop[i] += pNetwork->inDegree(j);
-					}
+					lnumberAlterEqual[i]++;
+					lnumberAlterHigherPop[i] += pNetwork->inDegree(j);
 				}
 			}
-// 				Rprintf("%d %f %d %d %d %d\n",
-// 					j, this->centeredValue(j), this->period(),
 		}
-//		Rprintf("%d %f\n", i,this->ltotalAlterValues[i]);
 	}
+	this->lstampOut[i] = this->lepoch;
+}
 
-	for (int i = 0; i < pNetwork->m(); i++)
+
+/**
+ * Computes the in-alter total of actor i (formerly the second loop in
+ * preprocessEgo).
+ */
+void NetworkDependentBehaviorEffect::computeInRow(int i) const
+{
+	const Network * pNetwork = this->pNetwork();
+	this->ltotalInAlterValues[i] = 0;
+	if (pNetwork->inDegree(i) > 0)
 	{
-		this->ltotalInAlterValues[i] = 0;
-		if (pNetwork->inDegree(i) > 0)
+		for (IncidentTieIterator iter = pNetwork->inTies(i);
+			 iter.valid();
+			 iter.next())
 		{
-			for (IncidentTieIterator iter = pNetwork->inTies(i);
-				 iter.valid();
-				 iter.next())
-			{
-				int j = iter.actor();
-				this->ltotalInAlterValues[i] += this->centeredValue(j);
-			}
+			int j = iter.actor();
+			this->ltotalInAlterValues[i] += this->centeredValue(j);
 		}
 	}
+	this->lstampIn[i] = this->lepoch;
 }
 
 }

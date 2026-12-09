@@ -15,10 +15,12 @@
 #include <Rinternals.h>
 
 #include <vector>
+#include <string>
 
 namespace siena
 {
 	class Data;
+	class EffectInfo;
 	class Model;
 	class StatisticCalculator;
 	class EpochSimulation;
@@ -230,12 +232,51 @@ void getActorStatistics(SEXP EFFECTSLIST,
 	std::vector<double *> *rActorStatistics);
 
 /**
+ *  The effects whose actor statistics getActorStatistics returns, in its
+ *  order (evaluation, endowment and creation effects of one-mode networks and
+ *  behaviour), read on R's thread for use in worker threads.
+ */
+void parseActorStatisticEffects(SEXP EFFECTSLIST,
+	std::vector<siena::EffectInfo *> * rEffects);
+
+/**
+ * One row of the effects list, as needed to retrieve its statistic and score
+ * after a simulated period (see parseStatisticSpecs / computeStatistics).
+ */
+struct StatisticSpec
+{
+	enum Kind {BASIC_RATE_BEHAVIOR, BASIC_RATE_CONTINUOUS, BASIC_RATE_NETWORK,
+		BASIC_RATE_SETTING, STRUCTURAL_RATE, DIFFUSION_RATE, COVARIATE_RATE,
+		EVAL, ENDOW, CREATION, GMM, INVALID};
+	Kind kind = INVALID;
+	std::string networkName;
+	std::string effectName;
+	std::string effectType;
+	std::string interaction1;
+	std::string setting;
+	int group = -1;      // basic rates: 0-based group of the parameter
+	int period = -1;     // basic rates: 0-based period of the parameter
+	int subtype = -1;    // structural / diffusion rate effects; -1 unknown
+	bool negate = false; // endowment statistic of a non-behavior variable
+	siena::EffectInfo * pEffectInfo = 0;
+};
+
+/** Reads the effects list (on R's thread) into specs. */
+void parseStatisticSpecs(SEXP EFFECTSLIST, std::vector<StatisticSpec> * rSpecs);
+
+/** Statistics and scores for the specs; uses no R objects. */
+void computeStatistics(const std::vector<StatisticSpec> & rSpecs,
+	const StatisticCalculator * pCalculator,
+	int period, int group, const Data *pData,
+	const EpochSimulation * pEpochSimulation,
+	std::vector<double> * rfra, std::vector<double> *rscore);
+
+/**
  *  Retrieves the values of the statistics and scores for each of the effects,
  *  for one period. The call will relate to one group only, although all effects
  *  are the same apart from the basic rates. Not used in maximum likelihood.
  */
-void getStatistics(SEXP EFFECTSLIST,
-	const StatisticCalculator * pCalculator,
+void getStatistics(SEXP EFFECTSLIST,	const StatisticCalculator * pCalculator,
 	int period, int group, const Data *pData,
 	const EpochSimulation * pEpochSimulation,
 	std::vector<double> * rfra, std::vector<double> *rscore);
@@ -247,6 +288,29 @@ void getStatistics(SEXP EFFECTSLIST,
  */
 void getScores(SEXP EFFECTSLIST, int period, int group,
 	const MLSimulation * pMLSimulation,
+	std::vector<double> * rderiv, std::vector<double> *rscore);
+
+/**
+ * One row of the effects list, as getScores needs it: a basic rate
+ * ("Rate", with its 0-based group and period) or another effect, with the
+ * EffectInfos of the non-rate effects of its variable (for the derivatives).
+ */
+struct MLScoreSpec
+{
+	bool rate = false;
+	std::string networkName;
+	int group = -1;
+	int period = -1;
+	siena::EffectInfo * pEffectInfo = 0;
+	std::vector<siena::EffectInfo *> derivativeEffects;
+};
+
+/** Reads the effects list (on R's thread) into specs, as getScores reads it. */
+void parseMLScoreSpecs(SEXP EFFECTSLIST, std::vector<MLScoreSpec> * rSpecs);
+
+/** getScores without R objects (may run on a worker thread). */
+void computeMLScores(const std::vector<MLScoreSpec> & rSpecs, int period,
+	int group, const MLSimulation * pMLSimulation,
 	std::vector<double> * rderiv, std::vector<double> *rscore);
 
 #endif /*SIENA07INTERNALS_H_*/

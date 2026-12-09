@@ -20,6 +20,7 @@
 #include <Rinternals.h>
 #include "utils/Random.h"
 #include "utils/Utils.h"
+#include "utils/FastMath.h"
 #include "network/Network.h"
 #include "network/TieIterator.h"
 #include "data/NetworkLongitudinalData.h"
@@ -62,14 +63,25 @@ MLSimulation::MLSimulation(Data * pData, Model * pModel) :
 		this->laborts[i] = 0;
 	}
 	this->lthisPermutationLength = 0;
+	// setStateBefore can move incrementally if all variables are networks
+	// or behavior variables (whose ministeps can be undone)
+	this->lincrementalState = true;
+	for (unsigned i = 0; i < this->rVariables().size(); i++)
+	{
+		if (!this->rVariables()[i]->networkVariable() &&
+			!this->rVariables()[i]->behaviorVariable())
+		{
+			this->lincrementalState = false;
+		}
+	}
 }
-
 
 /**
  * Deallocates this simulation object.
  */
 MLSimulation::~MLSimulation()
 {
+	this->attachUndoLog(false);
 	deallocateVector(this->linitialMissingOptions);
 }
 
@@ -83,6 +95,7 @@ MLSimulation::~MLSimulation()
  */
 void MLSimulation::initialize(int period)
 {
+	this->invalidateState();
 	EpochSimulation::initialize(period);
 
 	deallocateVector(this->linitialMissingOptions);
@@ -130,6 +143,7 @@ void MLSimulation::initialize(int period)
  */
 void MLSimulation::initializeInitialState(int period)
 {
+	this->invalidateState();
 	// Create the initial state. The observed values in the Data object
 	// should be copied if there are any missings.
 	bool copyValues = !this->linitialMissingOptions.empty();
@@ -144,6 +158,7 @@ void MLSimulation::initializeInitialState(int period)
  */
 void MLSimulation::connect(int period)
 {
+	this->invalidateState();
 	this->initialize(period);
 	this->initializeInitialState(period);
 	this->pChain()->connect(period, this);
@@ -192,8 +207,8 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 		//Rprintf("ValidMinistep %d\n", pVariable->validMiniStep(pMiniStep));
 		//Rf_PrintValue(getMiniStepDF(*pMiniStep));
 		pMiniStep->reciprocalRate(reciprocalTotalRate);
-		pMiniStep->logOptionSetProbability(log(rate * reciprocalTotalRate));
-		pMiniStep->logChoiceProbability(log(probability));
+		pMiniStep->logOptionSetProbability(fastLog(rate * reciprocalTotalRate));
+		pMiniStep->logChoiceProbability(fastLog(probability));
 		pMiniStep->makeChange(pVariable);
 
     	if (pMiniStep == pLastMiniStep)
@@ -212,7 +227,7 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 	}
 
 	// if necessary, calculate rate derivatives for the dependent variables
-	if(this->pModel()->needDerivatives())
+	if(this->needDerivatives())
 	{
 		for (unsigned i = 0; i < this->lvariables.size(); i++)
 		{
@@ -235,6 +250,7 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 
 void MLSimulation::preburnin()
 {
+	this->invalidateState();
 	int rejectCount = 0;
 	bool accept;
 	while (rejectCount < 50)
@@ -265,6 +281,7 @@ void MLSimulation::preburnin()
 
 void MLSimulation::runEpoch(int period)
 {
+	this->invalidateState();
 	// get the variables from the observed values
 	this->initialize(period);
 	// create an initial state object
@@ -279,7 +296,8 @@ void MLSimulation::runEpoch(int period)
 			this->pChain()->pFirst()->pNext(),
 			this->pChain()->pLast()->pPrevious());
 
-	int numSteps = this->pModel()->numberMLSteps() ;
+	int numSteps = this->lnumberMLSteps >= 0 ? this->lnumberMLSteps :
+		this->pModel()->numberMLSteps();
 
 	for (int i = 0; i < numSteps; i++)
 	{
@@ -411,8 +429,122 @@ void MLSimulation::recordOutcome(const MiniStep & miniStep, bool accept,
  */
 void MLSimulation::setStateBefore(MiniStep * pMiniStep)
 {
-	this->resetVariables();
-	this->executeMiniSteps(this->pChain()->pFirst()->pNext(), pMiniStep);
+	// Before, the variables were always reset to the initial state and all
+	// ministeps up to pMiniStep were executed again. Now, if the state of the
+	// last call is still known (base ministep B, plus the logged changes made
+	// since), the logged changes are undone and the variables are moved from
+	// B to pMiniStep: forward by executing, backward by undoing ministeps.
+	// The state is the same either way (ties and behavior values); this is
+	// used only if
+	// - the chain is the same object and no ministep at or before B was
+	//   inserted or removed, and its initial state was not changed
+	//   (Chain::minChangedKey);
+	// - every change of the variables since then was logged (the
+	//   modification counts of the networks and behavior variables advanced
+	//   by exactly the number of logged changes).
+	Chain * pChain = this->pChain();
+	unsigned variableCount = this->rVariables().size();
+	bool incremental = this->lincrementalState && this->lstateValid &&
+		pChain->serial() == this->lstateChainSerial &&
+		pChain->minChangedKey() > this->lstateBaseKey;
+	if (incremental)
+	{
+		vector<int> logged(variableCount, 0);
+		for (unsigned k = 0; k < this->lundoLog.size(); k++)
+		{
+			for (unsigned i = 0; i < variableCount; i++)
+			{
+				if (this->rVariables()[i] == this->lundoLog[k].pVariable)
+				{
+					logged[i]++;
+				}
+			}
+		}
+		for (unsigned i = 0; i < variableCount; i++)
+		{
+			if (this->variableModificationCount(i) !=
+				this->lstateCounts[i] + logged[i])
+			{
+				incremental = false;
+			}
+		}
+	}
+	this->attachUndoLog(false);
+	if (incremental)
+	{
+		for (int k = (int) this->lundoLog.size() - 1; k >= 0; k--)
+		{
+			const MLUndoRecord & r = this->lundoLog[k];
+			if (r.alter >= 0)
+			{
+				static_cast<NetworkVariable *>(r.pVariable)->pNetwork()->
+					setTieValue(r.ego, r.alter, r.oldValue);
+			}
+			else
+			{
+				static_cast<BehaviorVariable *>(r.pVariable)->value(r.ego,
+					r.oldValue);
+			}
+		}
+		if (pMiniStep->orderingKey() > this->lstateBaseKey)
+		{
+			this->executeMiniSteps(this->lpStateBase->pNext(), pMiniStep);
+		}
+		else
+		{
+			for (MiniStep * p = this->lpStateBase; p != pMiniStep->pPrevious();
+				p = p->pPrevious())
+			{
+				p->undoChange(this->lvariables[p->variableId()]);
+			}
+		}
+	}
+	else
+	{
+		this->resetVariables();
+		this->executeMiniSteps(pChain->pFirst()->pNext(), pMiniStep);
+	}
+	if (this->lincrementalState)
+	{
+		this->lpStateBase = pMiniStep->pPrevious();
+		this->lstateBaseKey = this->lpStateBase->orderingKey();
+		this->lstateChainSerial = pChain->serial();
+		pChain->markStateBase();
+		this->lstateCounts.resize(variableCount);
+		for (unsigned i = 0; i < variableCount; i++)
+		{
+			this->lstateCounts[i] = this->variableModificationCount(i);
+		}
+		this->lundoLog.clear();
+		this->attachUndoLog(true);
+		this->lstateValid = true;
+	}
+}
+
+/**
+ * The modification count of the i-th variable (network or behavior).
+ */
+int MLSimulation::variableModificationCount(unsigned i) const
+{
+	DependentVariable * pVariable = this->rVariables()[i];
+	if (pVariable->networkVariable())
+	{
+		return static_cast<NetworkVariable *>(pVariable)->pNetwork()->
+			modificationCount();
+	}
+	return static_cast<BehaviorVariable *>(pVariable)->modificationCount();
+}
+
+/**
+ * Lets the ministeps log their changes of the variables in lundoLog
+ * (attach = true) or not.
+ */
+void MLSimulation::attachUndoLog(bool attach)
+{
+	for (unsigned i = 0; i < this->rVariables().size(); i++)
+	{
+		this->rVariables()[i]->pUndoLog(attach ? &this->lundoLog : 0);
+	}
 }
 
 /**
@@ -439,6 +571,7 @@ void MLSimulation::executeMiniSteps(MiniStep * pFirstMiniStep,
  */
 void MLSimulation::resetVariables()
 {
+	this->invalidateState();
 	// Initialize each dependent variable
 
 	for (unsigned i = 0; i < this->rVariables().size(); i++)
@@ -554,10 +687,10 @@ bool MLSimulation::insertDiagonalMiniStep()
 
 	double rr = 1 / this->grandTotalRate();
 	pNewMiniStep->reciprocalRate(rr);
-	pNewMiniStep->logOptionSetProbability(log(pVariable->rate(i) * rr));
+	pNewMiniStep->logOptionSetProbability(fastLog(pVariable->rate(i) * rr));
 
 	double explcpr = pVariable->probability(pNewMiniStep);
-	pNewMiniStep->logChoiceProbability(log(explcpr));
+	pNewMiniStep->logChoiceProbability(fastLog(explcpr));
 
 	double kappaFactor;
 
@@ -571,7 +704,7 @@ bool MLSimulation::insertDiagonalMiniStep()
 		double mu = this->pChain()->mu();
 
 		kappaFactor = sqrt(sigma2 / (sigma2 + rr * rr)) *
-			exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+			fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 				(1 - mu - rr) * (1 - mu - rr) / (2 * (sigma2 + rr * rr)));
 	}
 
@@ -630,12 +763,12 @@ bool MLSimulation::cancelDiagonalMiniStep()
 		double mu = this->pChain()->mu();
 
 		kappaFactor = sqrt(sigma2 / (sigma2 + rr * rr)) *
-			exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+			fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 				(1 - mu + rr) * (1 - mu + rr) / (2 * (sigma2 - rr * rr)));
 	}
 
 	this->lproposalProbability =
-		kappaFactor * exp(-pMiniStep->logChoiceProbability()) *
+		kappaFactor * fastExp(-pMiniStep->logChoiceProbability()) *
 			this->pChain()->diagonalMinistepCount() *
 		this->pModel()->insertDiagonalProbability() /
 		((this->pChain()->ministepCount() - 1) *
@@ -784,8 +917,8 @@ bool MLSimulation::move()
 	if (this->pModel()->localML())
 	{
 		reciprocalRateA[0] = rrA;
-		optionSetProbabilityA[0] = log(osprA);
-		choiceProbabilityA[0] = log(cprA);
+		optionSetProbabilityA[0] = fastLog(osprA);
+		choiceProbabilityA[0] = fastLog(cprA);
 	}
 
 	bool Adone = false;
@@ -805,7 +938,11 @@ bool MLSimulation::move()
 			if (pVariableC->pActorSet() == pVariableA->pActorSet())
 			{
 				bool N2 = true;
-				if (this->pModel()->localML())
+				// with alter-local effects (localMLSparse) every probability
+				// may change: N2 stays true
+				if (this->pModel()->localMLSparse())
+				{
+				} else if (this->pModel()->localML())
 				{
 					N2 = this->neighbourhoodChange(pMiniStepA,pMiniStepC,
 						pVariableA,pNetworkVariableA,egoA,alterA);
@@ -830,7 +967,7 @@ bool MLSimulation::move()
 						pMiniStepA->makeChange(pVariableA);
 						cCurrent = pMiniStepC->logChoiceProbability() +
 							pMiniStepC->logOptionSetProbability();
-						pi[piCount] *= ((cpr*ospr)/exp(cCurrent));
+						pi[piCount] *= ((cpr*ospr)/fastExp(cCurrent));
 
 					} else {
 						pMiniStepA->makeChange(pVariableA);
@@ -841,11 +978,11 @@ bool MLSimulation::move()
 						pMiniStepAReverse->makeChange(pVariableA);
 						cCurrent = pMiniStepC->logChoiceProbability() +
 							pMiniStepC->logOptionSetProbability();
-						pi[piCount] *= (exp(cCurrent)/(cpr*ospr));
+						pi[piCount] *= (fastExp(cCurrent)/(cpr*ospr));
 					}
 					newReciprocalRate[piCount] = rr;
-					newOptionSetProbability[piCount] = log(ospr);
-					newChoiceProbability[piCount] = log(cpr);
+					newOptionSetProbability[piCount] = fastLog(ospr);
+					newChoiceProbability[piCount] = fastLog(cpr);
 					updateProb[piCount] = true;
 				}
 
@@ -854,7 +991,9 @@ bool MLSimulation::move()
 				if (Adone) {pMiniStepAReverse->makeChange(pVariableA);}
 
 				N2 = true;
-				if (this->pModel()->localML())
+				if (this->pModel()->localMLSparse())
+				{
+				} else if (this->pModel()->localML())
 				{
 					N2 = this->neighbourhoodChange(pMiniStepC,pMiniStepA,
 						pVariableC,
@@ -886,8 +1025,8 @@ bool MLSimulation::move()
 			if (this->pModel()->localML())
 			{
 				reciprocalRateA[piCount] = rrA;
-				optionSetProbabilityA[piCount] = log(osprA);
-				choiceProbabilityA[piCount] = log(cprA);
+				optionSetProbabilityA[piCount] = fastLog(osprA);
+				choiceProbabilityA[piCount] = fastLog(cprA);
 			}
 		}
 
@@ -974,8 +1113,8 @@ bool MLSimulation::move()
 			this->calculateRates();
 			rrA = 1 / this->grandTotalRate();
 			osprA = pVariableA->rate(egoA) * rrA;
-			losprA = log(osprA);
-			lcprA = log(pVariableA->probability(pMiniStepA));
+			losprA = fastLog(osprA);
+			lcprA = fastLog(pVariableA->probability(pMiniStepA));
 			logProbChange += lcprA;
 			pMiniStepA->makeChange(pVariableA);
 			pMiniStepC = pFirstA;
@@ -999,9 +1138,9 @@ bool MLSimulation::move()
 					rr = 1 / this->grandTotalRate();
 					cpr = pVariableC->probability(pMiniStepC);
 					ospr = pVariableC->rate(egoC) * rr;
-					lcpr = log(cpr);
+					lcpr = fastLog(cpr);
 					newReciprocalRate[count] = rr;
-					newOptionSetProbability[count] = log(ospr);
+					newOptionSetProbability[count] = fastLog(ospr);
 					newChoiceProbability[count] = lcpr;
 					updateProb[count] = true;
 				}
@@ -1022,12 +1161,12 @@ bool MLSimulation::move()
 			this->calculateRates();
 			rrA = 1 / this->grandTotalRate();
 			osprA = pVariableA->rate(egoA) * rrA;
-			losprA = log(osprA);
-			lcprA = log(pVariableA->probability(pMiniStepA));
+			losprA = fastLog(osprA);
+			lcprA = fastLog(pVariableA->probability(pMiniStepA));
 			logProbChange += lcprA;
 		}
 
-		this->lproposalProbability = exp(logProbChange)*pi[positionA]/pi[miniStepChoice];
+		this->lproposalProbability = fastExp(logProbChange)*pi[positionA]/pi[miniStepChoice];
 		if (this->lproposalProbability > 1)
 		{
 			this->lproposalProbability = 1;
@@ -1176,8 +1315,8 @@ bool MLSimulation::permute(int c0)
 			this->calculateRates();
 			double rr = 1 / this->grandTotalRate();
 			double lospr =
-				log(pVariable->rate(pMiniStep->ego()) * rr);
-			double lcpr = log(pVariable->probability(pMiniStep));
+				fastLog(pVariable->rate(pMiniStep->ego()) * rr);
+			double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 			sumlprob_new += lospr + lcpr;
 
@@ -1205,12 +1344,12 @@ bool MLSimulation::permute(int c0)
 			double mu = this->pChain()->mu();
 
 			kappaFactor = sqrt(sigma2 / sigma2_new) *
-				exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+				fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 					(1 - mu_new) * (1 - mu_new) / (2 * sigma2_new));
 		}
 
 		this->lproposalProbability =
-			kappaFactor * exp(sumlprob_new - sumlprob);
+			kappaFactor * fastExp(sumlprob_new - sumlprob);
 
 		if (this->lproposalProbability > 1)
 		{
@@ -1315,7 +1454,7 @@ bool MLSimulation::insertPermute(int c0)
     }
 
     double rr0 = 1 / this->grandTotalRate();
-    double lospr0 = log(pVariable->rate(i) * rr0);
+    double lospr0 = fastLog(pVariable->rate(i) * rr0);
     double lcpr0 = pLeftMiniStep->logChoiceProbability();
 
     pLeftMiniStep->reciprocalRate(rr0);
@@ -1471,7 +1610,37 @@ bool MLSimulation::insertPermute(int c0)
 				}
 			}
 
-			if (!N2)
+			// with alter-local effects, the probabilities outside the
+			// neighbourhood change as well: from the stored ones if
+			// possible, else in full
+			bool alterLocalDone = false;
+			if (!N2 && this->pModel()->localMLSparse())
+			{
+				double lcpr = 0;
+				if (this->alterLocalChoiceProbability(pMiniStep,
+						pLeftMiniStep, pRightMiniStep, pVariableInsert,
+						egoInsert, alterInsert, &lcpr))
+				{
+					double lospr = pMiniStep->logOptionSetProbability();
+					sumlprob += pMiniStep->logChoiceProbability() + lospr;
+					sumlprob_new += lospr + lcpr;
+					newReciprocalRate[i] = pMiniStep->reciprocalRate();
+					newOptionSetProbability[i] = lospr;
+					newChoiceProbability[i] = lcpr;
+					alterLocalDone = true;
+				}
+				else
+				{
+					N2 = true;
+				}
+			}
+
+			if (alterLocalDone)
+			{
+				pMiniStep->makeChange(pVariable);
+				N2 = true; // store the new probabilities if accepted
+			}
+			else if (!N2)
 			{
 				pMiniStep->makeChange(pVariable);
 			} else
@@ -1494,8 +1663,8 @@ bool MLSimulation::insertPermute(int c0)
 				this->calculateRates();
 				double rr = 1 / this->grandTotalRate();
 				double lospr =
-					log(pVariable->rate(pMiniStep->ego()) * rr);
-				double lcpr = log(pVariable->probability(pMiniStep));
+					fastLog(pVariable->rate(pMiniStep->ego()) * rr);
+				double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 				sumlprob_new += lospr + lcpr;
 
@@ -1534,6 +1703,9 @@ bool MLSimulation::insertPermute(int c0)
 
     // Execute the canceling ministep of the generated CCP.
 
+    // (localML: the reverse ministep made in the loop above only undid the
+    // new ministep; it was not deleted before)
+    delete pRightMiniStep;
     pRightMiniStep = 0;
 
     if (valid && !misdat)
@@ -1543,9 +1715,9 @@ bool MLSimulation::insertPermute(int c0)
 		this->calculateRates();
 		double rr = 1 / this->grandTotalRate();
 		double lospr =
-		    log(pVariableInsert->rate(pRightMiniStep->ego()) * rr);
+		    fastLog(pVariableInsert->rate(pRightMiniStep->ego()) * rr);
 
-		double lcpr = log(pVariableInsert->probability(pRightMiniStep));
+		double lcpr = fastLog(pVariableInsert->probability(pRightMiniStep));
 
 		sumlprob_new += lospr + lcpr;
 
@@ -1624,18 +1796,18 @@ bool MLSimulation::insertPermute(int c0)
 			double mu = this->pChain()->mu();
 
 			kappaFactor = sqrt(sigma2 / sigma2_new) *
-			    exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+			    fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 				    (1 - mu_new) * (1 - mu_new) / (2 * sigma2_new));
 		}
 
 		this->lproposalProbability =
 		    kappaFactor *
-			exp(sumlprob_new - sumlprob) *
+			fastExp(sumlprob_new - sumlprob) *
 		    this->pModel()->deletePermuteProbability() *
 			pr1 * pr2 *
 			(this->pChain()->ministepCount() - 1) *
 			choiceLength /
-		    (this->pModel()->insertPermuteProbability() * exp(lospr0 + lcpr0));
+		    (this->pModel()->insertPermuteProbability() * fastExp(lospr0 + lcpr0));
 
 		if (this->lproposalProbability > 1)
 		{
@@ -1896,7 +2068,37 @@ bool MLSimulation::deletePermute(int c0)
 						egoDelete, alterDelete);
 				}
 			}
-			if (!N2)
+			// with alter-local effects, the probabilities outside the
+			// neighbourhood change as well (see insertPermute); here the
+			// state has A, the new chain not (B undoes A)
+			bool alterLocalDone = false;
+			if (!N2 && this->pModel()->localMLSparse())
+			{
+				double lcpr = 0;
+				// (with missing data B is the end of the chain)
+				if (!missdat && this->alterLocalChoiceProbability(pMiniStep,
+						pMiniStepB, pMiniStepA, pVariableDelete,
+						egoDelete, alterDelete, &lcpr))
+				{
+					double lospr = pMiniStep->logOptionSetProbability();
+					sumlprob += pMiniStep->logChoiceProbability() + lospr;
+					sumlprob_new += lospr + lcpr;
+					newReciprocalRate[i] = pMiniStep->reciprocalRate();
+					newOptionSetProbability[i] = lospr;
+					newChoiceProbability[i] = lcpr;
+					alterLocalDone = true;
+				}
+				else
+				{
+					N2 = true;
+				}
+			}
+			if (alterLocalDone)
+			{
+				pMiniStep->makeChange(pVariable);
+				N2 = true; // store the new probabilities if accepted
+			}
+			else if (!N2)
 			{
 				pMiniStep->makeChange(pVariable);
 
@@ -1922,8 +2124,8 @@ bool MLSimulation::deletePermute(int c0)
 				this->calculateRates();
 				double rr = 1 / this->grandTotalRate();
 				double lospr =
-					log(pVariable->rate(pMiniStep->ego()) * rr);
-				double lcpr = log(pVariable->probability(pMiniStep));
+					fastLog(pVariable->rate(pMiniStep->ego()) * rr);
+				double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 				sumlprob_new += lospr + lcpr;
 
@@ -2046,15 +2248,15 @@ bool MLSimulation::deletePermute(int c0)
 			double mu = this->pChain()->mu();
 
 			kappaFactor = sqrt(sigma2 / sigma2_new) *
-			    exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+			    fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 				    (1 - mu_new) * (1 - mu_new) / (2 * sigma2_new));
 		}
 
 		this->lproposalProbability =
 		    kappaFactor *
-			exp(sumlprob_new - sumlprob) *
+			fastExp(sumlprob_new - sumlprob) *
 		    this->pModel()->insertPermuteProbability() *
-			exp(lpr0) /
+			fastExp(lpr0) /
 		    (this->pModel()->deletePermuteProbability() *
 				pr1 * pr2 *
 				// 				(this->pChain()->ministepCount() + 1) *
@@ -2315,8 +2517,8 @@ bool MLSimulation::insertMissing()
 		this->calculateRates();
 		double rr = 1 / this->grandTotalRate();
 		double lospr =
-			log(pVariable->rate(pMiniStep->ego()) * rr);
-		double lcpr = log(pVariable->probability(pMiniStep));
+			fastLog(pVariable->rate(pMiniStep->ego()) * rr);
+		double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 		sumlprob_new += lospr + lcpr;
 
@@ -2344,8 +2546,8 @@ bool MLSimulation::insertMissing()
 	this->calculateRates();
 	double rr0 = 1 / this->grandTotalRate();
 	double lospr0 =
-		log(pVariable->rate(pNewMiniStep->ego()) * rr0);
-	double lcpr0 = log(pVariable->probability(pNewMiniStep));
+		fastLog(pVariable->rate(pNewMiniStep->ego()) * rr0);
+	double lcpr0 = fastLog(pVariable->probability(pNewMiniStep));
 
 	sumlprob_new += lospr0 + lcpr0;
 
@@ -2373,7 +2575,7 @@ bool MLSimulation::insertMissing()
 	{
 		kappaFactor =
 			sqrt(sigma2 / sigma2_new) *
-				exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+				fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 					(1 - mu_new) * (1 - mu_new) / (2 * sigma2_new));
 	}
 
@@ -2386,7 +2588,7 @@ bool MLSimulation::insertMissing()
 
 	this->lproposalProbability =
 		kappaFactor *
-			exp(sumlprob_new - sumlprob) *
+			fastExp(sumlprob_new - sumlprob) *
 			this->pModel()->deleteRandomMissingProbability() *
 			choiceLength *
 			pr3 /
@@ -2596,8 +2798,8 @@ bool MLSimulation::deleteMissing()
 	this->calculateRates();
 	double rr0 = 1 / this->grandTotalRate();
 //	double lospr0 =
-//		log(pVariable->rate(pOption->ego()) * rr0);
-//	double lcpr0 = log(pVariable->probability(pMiniStepA));
+//		fastLog(pVariable->rate(pOption->ego()) * rr0);
+//	double lcpr0 = fastLog(pVariable->probability(pMiniStepA));
 
 	//sumlprob_new += lospr0 + lcpr0;
 
@@ -2629,8 +2831,8 @@ bool MLSimulation::deleteMissing()
 		this->calculateRates();
 		double rr = 1 / this->grandTotalRate();
 		double lospr =
-			log(pVariable->rate(pMiniStep->ego()) * rr);
-		double lcpr = log(pVariable->probability(pMiniStep));
+			fastLog(pVariable->rate(pMiniStep->ego()) * rr);
+		double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 		sumlprob_new += lospr + lcpr;
 //	Rprintf("delete new %f %f %f \n",sumlprob_new,
@@ -2666,7 +2868,7 @@ bool MLSimulation::deleteMissing()
 
 		kappaFactor =
 			sqrt(sigma2 / sigma2_new) *
-				exp((1 - mu) * (1 - mu) / (2 * sigma2) -
+				fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 					(1 - mu_new) * (1 - mu_new) / (2 * sigma2_new));
 	}
 
@@ -2678,7 +2880,7 @@ bool MLSimulation::deleteMissing()
 //		this->pModel()->deleteRandomMissingProbability());
 	this->lproposalProbability =
 		kappaFactor *
-			exp(sumlprob_new - sumlprob) *
+			fastExp(sumlprob_new - sumlprob) *
 			this->pModel()->insertRandomMissingProbability() *
 			pr1 *
 			pr3 /
@@ -3307,6 +3509,74 @@ bool MLSimulation::neighbourhoodChange(MiniStep * pMiniStep1,
 	}
 
 	return addToInterval;
+}
+
+/**
+ * localML with alter-local effects (Model::localMLSparse): the log choice
+ * probability of pMiniStep after the tie flip ego1 -> alter1 of
+ * pToggleVariable, which pOn makes and pOff undoes, for a ministep outside
+ * the neighbourhood of that flip (neighbourhoodChange false). The current
+ * state is the one without the flip, in which the stored log choice
+ * probability of pMiniStep is valid. For the ego of pMiniStep the flip
+ * changes only the logits of alters ego1 and alter1 (local effects do not
+ * change, alter-local effects only for these alters), so the sum D of the
+ * exponentials of the logits changes by the differences for these alters:
+ *   D_new = D_old + sum_{a in {chosen, ego1, alter1}} (e^{l_new(a)} - e^{l_old(a)}),
+ *   p_new = e^{l_new(chosen)} / D_new,  D_old = e^{l_old(chosen)} / p_old,
+ * computed relative to e^{l_old(chosen)}. This needs the logits of at most
+ * three alters in the two states instead of those of all alters.
+ * The state is unchanged afterwards. Returns false, computing nothing, if
+ * this is not possible (then the probability must be computed in full).
+ */
+bool MLSimulation::alterLocalChoiceProbability(MiniStep * pMiniStep,
+	MiniStep * pOn, MiniStep * pOff, DependentVariable * pToggleVariable,
+	int ego1, int alter1, double * pLogProbability)
+{
+	if (!this->simpleRates() || !pMiniStep->networkMiniStep() ||
+		!pOn->networkMiniStep() ||
+		this->lvariables[pMiniStep->variableId()] != pToggleVariable)
+	{
+		return false;
+	}
+	NetworkVariable * pVariable =
+		dynamic_cast<NetworkVariable *>(pToggleVariable);
+	if (!pVariable)
+	{
+		return false;
+	}
+	int ego = pMiniStep->ego();
+	int chosen = dynamic_cast<NetworkChange *>(pMiniStep)->alter();
+	int alters[3];
+	int count = 0;
+	alters[count++] = chosen;
+	if (ego1 != ego && ego1 != chosen)
+	{
+		alters[count++] = ego1;
+	}
+	if (alter1 != ego && alter1 != chosen && alter1 != ego1)
+	{
+		alters[count++] = alter1;
+	}
+	double before[3];
+	double after[3];
+	if (!pVariable->tieFlipLogits(ego, alters, count, before) ||
+		!std::isfinite(before[0]))
+	{
+		return false;
+	}
+	pOn->makeChange(pToggleVariable);
+	pVariable->tieFlipLogits(ego, alters, count, after);
+	pOff->makeChange(pToggleVariable);
+
+	// D / e^{l_old(chosen)}
+	double d = std::exp(-pMiniStep->logChoiceProbability());
+	for (int k = 0; k < count; k++)
+	{
+		// fastExp(-inf) = 0 for alters that are not permitted
+		d += std::exp(after[k] - before[0]) - std::exp(before[k] - before[0]);
+	}
+	*pLogProbability = (after[0] - before[0]) - std::log(d);
+	return true;
 }
 
 /**

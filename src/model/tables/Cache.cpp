@@ -76,7 +76,8 @@ TwoNetworkCache * Cache::pTwoNetworkCache(const Network * pFirstNetwork,
 
 	if (iter != this->ltwoNetworkCaches.end())
 	{
-		map <const Network *, TwoNetworkCache *> cacheMap = iter->second;
+		// reference: the map was copied on every lookup before
+		map <const Network *, TwoNetworkCache *> & cacheMap = iter->second;
 		map <const Network *, TwoNetworkCache *>::iterator iter2 =
 			cacheMap.find(pSecondNetwork);
 		if (iter2 != cacheMap.end())
@@ -114,7 +115,9 @@ void Cache::initialize(int ego)
 		 iter != this->ltwoNetworkCaches.end();
 		 iter++)
 	{
-		map<const Network *, TwoNetworkCache *> cacheMap = iter->second;
+		// reference: initialize() runs on every ministep, and the map was
+		// copied each time before
+		map<const Network *, TwoNetworkCache *> & cacheMap = iter->second;
 		for (map<const Network *, TwoNetworkCache *>::iterator iter2 =
 				 cacheMap.begin();
 			 iter2 != cacheMap.end();

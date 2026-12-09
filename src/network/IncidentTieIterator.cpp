@@ -18,22 +18,21 @@ namespace siena {
  */
 IncidentTieIterator::IncidentTieIterator() :
 		ITieIterator(), //
-		lstart(), //
-		lcurrent(lstart), //
-		lend(lcurrent) {
+		lstart(0), //
+		lcurrent(0), //
+		lend(0) {
 }
 
 
 //
 // Creates an iterator over a collection of ties represented by the
-// given map. The values of the pairs in the map represent the values
-// of ties, and the keys represent the corresponding neighbors.
+// given list of pairs (neighbor, value), sorted by neighbor.
 //
-IncidentTieIterator::IncidentTieIterator(const std::map<int, int> & ties) :
+IncidentTieIterator::IncidentTieIterator(const TieList & ties) :
 		ITieIterator(), //
-		lstart(ties.begin()), //
+		lstart(ties.data()), //
 		lcurrent(lstart), //
-		lend(ties.end()) {
+		lend(ties.data() + ties.size()) {
 }
 
 IncidentTieIterator::IncidentTieIterator(const IncidentTieIterator& rhs) :
@@ -49,16 +48,15 @@ IncidentTieIterator* IncidentTieIterator::clone() const {
 
 //
 // Creates an iterator over a collection of ties represented by the
-// given map. The values of the pairs in the map represent the values
-// of ties, and the keys represent the corresponding neighbors. Only
-// neighbors that are greater or equal with the given bound are returned.
+// given list of pairs (neighbor, value). Only neighbors that are greater
+// or equal with the given bound are returned.
 //
-IncidentTieIterator::IncidentTieIterator(const std::map<int, int> & ties,
+IncidentTieIterator::IncidentTieIterator(const TieList & ties,
 		int lowerBound) :
 		ITieIterator(), //
-		lstart(ties.lower_bound(lowerBound)), //
+		lstart(ties.data() + (ties.lower_bound(lowerBound) - ties.begin())), //
 		lcurrent(lstart), //
-		lend(ties.end()) {
+		lend(ties.data() + ties.size()) {
 }
 
 }

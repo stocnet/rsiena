@@ -12,6 +12,7 @@
 #ifndef SAMECOVARIATETRANSITIVERECIPROCATEDTRIPLETSEFFECT_H_
 #define SAMECOVARIATETRANSITIVERECIPROCATEDTRIPLETSEFFECT_H_
 
+#include <vector>
 #include "CovariateDependentNetworkEffect.h"
 
 namespace siena
@@ -27,14 +28,18 @@ public:
 	SameCovariateTransitiveReciprocatedTripletsEffect(const EffectInfo * pEffectInfo, bool same);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 
 protected:
 	virtual double tieStatistic(int alter);
 
 private:
-	bool inequalityCondition(int a) const;
+	bool inequalityCondition(double a) const;
 	// lsame indicates if the requirement inthe condition is "same" or "different"
 	bool lsame {};
+
+	// Per-ministep work array for the batched contributions.
+	mutable std::vector<int> lcount;
 };
 
 }

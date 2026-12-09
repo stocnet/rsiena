@@ -105,6 +105,44 @@ double NetworkInteractionEffect::calculateContribution(int alter) const
 
 
 /**
+ * Batched contributions: the batched contributions of the components,
+ * multiplied in the same order as in calculateContribution.
+ */
+void NetworkInteractionEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	if (static_cast<int>(this->lbuffer2.size()) < count)
+	{
+		this->lbuffer2.resize(count);
+	}
+	this->lpEffect1->calculateContributions(alters, count, out);
+	this->lpEffect2->calculateContributions(alters, count,
+		this->lbuffer2.data());
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = out[k] * this->lbuffer2[k];
+	}
+	if (this->lpEffect3)
+	{
+		if (static_cast<int>(this->lbuffer3.size()) < count)
+		{
+			this->lbuffer3.resize(count);
+		}
+		this->lpEffect3->calculateContributions(alters, count,
+			this->lbuffer3.data());
+		for (int k = 0; k < count; k++)
+		{
+			out[k] *= this->lbuffer3[k];
+		}
+	}
+}
+
+
+/**
  * Calculates the statistic corresponding to the given ego. The variable
  * pSummationTieNetwork is the current network in the case of an evaluation
  * effect and the network of lost ties in the case of an endowment effect.

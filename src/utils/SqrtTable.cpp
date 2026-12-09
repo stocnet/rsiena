@@ -34,12 +34,11 @@ SqrtTable * SqrtTable::lpInstance = 0;
  */
 SqrtTable * SqrtTable::instance()
 {
-	if (!SqrtTable::lpInstance)
-	{
-		SqrtTable::lpInstance = new SqrtTable();
-	}
+	// Thread-safe one-time construction (simulations may run in several
+	// threads; see forwardModelThreaded).
+	static SqrtTable * pInstance = new SqrtTable();
 
-	return SqrtTable::lpInstance;
+	return pInstance;
 }
 
 
@@ -50,11 +49,12 @@ SqrtTable::SqrtTable()
 {
 	this->ltable = new double[LIMIT];
 
-	// Leave the entries undefined, so they can be computed on demand.
+	// All entries are computed here, so that lookups only read the table
+	// (safe from several threads).
 
 	for (int i = 0; i < LIMIT; i++)
 	{
-		this->ltable[i] = -1;
+		this->ltable[i] = std::sqrt((double) i);
 	}
 }
 

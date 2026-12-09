@@ -1,3 +1,182 @@
+# RSiena 1.7.1 (2026-12-08)
+
+Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
+
+## Functionality
+
+  * New function `install_lto()`: installs the RSiena that is loaded again
+    from source, with link-time optimization and (by default) profile-guided
+    optimization, trained on a few short estimations. Estimation is then
+    about 15 to 20% faster for 50 actors and 5% for 300 actors, with the
+    same results. The training takes one more build and about half a
+    minute; `pgo = FALSE` skips it. It compiles with at most 8 jobs by
+    default, and writes the compiler output to log files (in RStudio on
+    Windows, hidden output had filled a pipe and stopped the build). By
+    default it downloads the source of
+    the installed version (the same GitHub commit, or the same version from
+    CRAN or its archive); a tarball or a clone of the repository can be
+    given instead. It does not install an older version than the loaded
+    one unless `force = TRUE`. It works without an R that was built with
+    LTO, through a temporary Makevars file.
+  * The siena07 window (`batch = FALSE`) has a column with the effects:
+    dependent variable, `shortName`, and `interaction1` and
+    `interaction2` where given (rate parameters with their period;
+    interactions with the effects they combine, e.g. `egoX alc x
+    transTrip`). All
+    parameters are shown, not only the first 30; one scrollbar (or the
+    mouse wheel) scrolls the effects and the three value columns together.
+
+  * `localML = TRUE` also accepts alter-local effects (inPop, outPop,
+    reciPop, the assortativity effects, gwdspFF/FB, cycle4, distance-2
+    effects and others) for one directed network: for egos away from the
+    toggled tie only the logits of its two actors are updated. More effects
+    are marked local in `allEffects` (covariate ego/alter/similarity
+    effects, gwesp, threshold and degree-difference effects and others).
+    Interactions are as local as their least local part.
+
+## Coding
+
+  * Compared with RSiena 1.6.14 on the same models: the method of moments
+    3 to 4 times as fast for 50 actors and 7 to 12 times for 300 actors,
+    maximum likelihood and `multi_siena` about 4 times (5 times after
+    `install_lto()`), with the same estimates (`dev/verify/compare_1614.R`;
+    `dev/CHANGES_robert.md` 22).
+  * Ties are stored in sorted vectors instead of `std::map` (`TieList`);
+    `NetworkCache` resets only the entries of the previous ego. Results
+    identical; ML on s50 about 1.3 times as fast, `multi_siena` 1.1 to 1.6
+    times.
+  * ML steps without scores no longer compute the chain probabilities they
+    do not use.
+  * Faster inner loops (exp of the tie flip logits vectorized, faster exp
+    and log, hash map for the options of ML chains, fewer allocations and
+    thread-local lookups per ministep): another 15 to 18% for the method of
+    moments, ML and `multi_siena`; estimates identical in the checks.
+  * The tie flip contributions are stored per effect instead of per alter,
+    so that they are written and read contiguously: method of moments for
+    n = 300 about 10% faster, n = 50 unchanged; results identical.
+  * On processors with AVX2, the exp of the tie flip logits and the sums of
+    the evaluation logits use four doubles per operation, chosen at run
+    time (`RSIENA_NO_AVX2` turns this off). Results identical; ML 6% faster,
+    the method of moments 3%.
+  * Array allocations from an `int` size check that it is not negative
+    (`arrayCount`); this removes 11 warnings of gcc with link-time
+    optimization.
+  * `dev/profile`: a sampling profiler for the C++ code on Windows, for the
+    build of `install_lto()`.
+
+## Messages
+
+  * The error "total probability non-positive" is replaced by a message
+    for users: it names the network, actor and period, the effect
+    responsible (a parameter that is infinite or not a number, or an effect
+    that gives such a value for a tie), the largest parameters at that
+    moment, and what to try.
+  * Behavior variables give a similar message when the probabilities of
+    their changes cannot be computed; before, such a simulation went on
+    without an error.
+
+## Bug corrections
+
+  * A memory leak in ML (`MLSimulation`, a ministep not deleted).
+
+## Tests
+
+  * `tests/install_lto.R`: the settings, source and version checks of
+    `install_lto()` (without compiling).
+
+# RSiena 1.7 (2026-12-07)
+
+Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
+
+## Functionality
+
+  * Faster simulation (C++): about 2.2 to 2.7 times as fast for the method
+    of moments and ML on s50, 5.5 to 8.8 times on a network of 300 actors;
+    results identical to 1.6.14 without `nbrNodes`.
+  * `nbrNodes >= 2` runs threads within the R process instead of a PSOCK
+    cluster, for the method of moments, ML and `multi_siena`; phase 2 scales
+    gain and subphase lengths with `nbrNodes`. ML with more nodes than
+    periods runs extra chains per period.
+  * `multi_siena` (multiSiena 1.2.40) is part of RSiena, faster, with
+    `nbrNodes`, optional adaptive direction sampling (`adsChains`), a revised
+    sampler and groups with different numbers of periods.
+  * New function `get_priors()`: the prior arguments of `multi_siena`, with
+    the right dimensions, named after the effects, with default values.
+
+## Bug corrections
+
+  * avDeg; sameXTransTrip and related effects with non-integer covariates;
+    ML with `lrt = TRUE`; several errors in `multi_siena`; the `thetaBound`
+    table marked only large positive parameters; and others listed in
+    `dev/CHANGES_robert.md`.
+
+## Effects (branch `lessLocal-pr`, merged)
+  * New `activity alter` effect, with a non-centered variant
+    (`ActivityAlterEffect.cpp`).
+  * New non-centered variant of the `popularity alter` effect
+    (`PopularityAlterEffect.cpp`).
+  * New alter-wise geometrically weighted version of the distance-2
+    family behavior effects, available in non-centered form only
+    (`TotalGwInAltDist2NCEffect.cpp`).
+  * New `totGwdspFF`/`totGwdspFB` effects (`TotalGwdspEffect.cpp`,
+    plus `_nc` non-centered variants), the network-only controls for
+    the existing `totGwdspFFAlt`/`totGwdspFBAlt` effects: they depend
+    on ego's (geometrically weighted) count of two-paths/two-stars
+    only, not on the alters' behavior values.
+  * New covariate `gwdspFFX`/`gwdspFBX` effects (+ `_nc` variants,
+    `CovariateGwdspEffect.cpp`), the geometrically weighted
+    dyadwise-shared-partner kernel on the network side: for each
+    distance-2 alter, its covariate value is weighted by the GW count
+    of shared partners linking it to ego. Used as a building block for
+    weighted indirect homophily (e.g. in interaction with `egoX`).
+  * New covariate `gwdist2XFF_nc`/`gwdist2XFB_nc` effects
+    (`GwCovariateAlterFunction.cpp`/`GwCovariateInAlterFunction.cpp`):
+    unlike the `gwdspX` kernel above, the geometric weighting here
+    applies to the distance-2 neighborhood reached through a single
+    intermediary, modeling exposure saturation through one gateway
+    rather than damping redundant paths to the same alter. Only
+    available non-centered.
+  * New `gwdspFFExposure`/`gwdspFBExposure` and
+    `gwdist2FFExposure`/`gwdist2FBExposure` diffusion-rate effects
+    (`GwDist2ExposureEffect.cpp`, `GwdspExposureEffect.cpp`), the
+    geometrically weighted counterparts of `totInExposureDist2`/
+    `anyInExposureDist2`.
+  * Group-level effects (`AverageGroupEffect`,
+    `DegreeWeightedAverageGroupEffect`) corrected and expanded.
+  * Added non-centered (`_nc`) variants of the `altX`, `egoX`,
+    `egoXaltX` covariate effects and the `totInDist2`/`gwInAltDist2`
+    distance-2 effects, as lower-order controls; covariate effects now
+    more consistently respect non-centering even when the covariate
+    itself is centered by the user.
+  * `AverageAlterInDist2NCEffect`/`TotalGwdspAlterNCEffect` (separate
+    non-centered classes) replaced by an `nc` constructor flag on
+    `AverageAlterInDist2Effect`/`TotalGwdspAlterEffect`; fixed a bug in
+    `QuadraticShapeNCEffect` (not previously reachable/live).
+  * Removed unused/superseded effect classes `AverageTwoInStarAlterEffect`,
+    `DoubleMixedStarEffect`, `StarMixedStarEffect` and the generic
+    helpers `MixedOnlyTwoPathFunction`, `SameCovariateInTiesFunction2`.
+  * Cleanup of other diffusion rate effects.
+  * `totDist2_nc` no longer crashes R: `EffectFactory` took its network and
+    covariate names as for the two-network effect `totDist2W`.
+## Coding
+  * Added `BehaviorEffect::resolvedValue(actor, nc)` and
+    `CovariateDependentNetworkEffect::resolvedValue(actor, nc)`, helpers
+    that resolve a stored actor/covariate value to its centered or
+    non-centered form depending on an `nc` flag, and switched all effect
+    classes with such a flag to use them instead of duplicating the
+    centering logic inline. Note that `BehaviorEffect::value()` returns
+    the non-centered value while `CovariateDependentNetworkEffect::value()`
+    returns the centered value (opposite conventions for the same method
+    name); this is called out in a code comment but worth keeping in mind
+    before extending either further.
+## Package
+  * `src/sources.list` restructured to a multi-line, more easily
+    editable format; `update_sources_list.sh` / `update_sources_unix.sh`
+    scripts added to regenerate it automatically, and `configure` /
+    `configure.ac` / `configure.win` / `Makevars` updated accordingly,
+    avoiding a build-time dependency on shell globbing
+    (see Writing R Extensions on `Makevars`).
+
 # RSiena 1.6.15 (2026-11-19)
 
 ## Package

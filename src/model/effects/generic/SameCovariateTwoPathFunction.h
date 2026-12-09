@@ -12,6 +12,7 @@
 #ifndef SAMECOVARIATETWOPATHFUNCTION_H_
 #define SAMECOVARIATETWOPATHFUNCTION_H_
 
+#include <vector>
 #include "CovariateNetworkAlterFunction.h"
 
 namespace siena
@@ -29,10 +30,14 @@ public:
 		Cache * pCache);
 
 	virtual double value(int alter) const;
+	void values(const int * alters, int count, double * out) const override;
 
 private:
 	bool lsame {};
 	bool lexcludeMissing {};
+
+	// Work arrays for the batched values.
+	mutable std::vector<int> lcount;
 };
 
 }

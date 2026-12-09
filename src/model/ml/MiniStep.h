@@ -92,6 +92,8 @@ public:
 	inline void orderingKey(double key);
 
 	virtual void makeChange(DependentVariable * pVariable);
+	// Reverses makeChange (the variable must be in the state after it)
+	virtual void undoChange(DependentVariable * pVariable);
     bool diagonal() const;
 	virtual bool missing(int period) const;
 	virtual bool missingStart(int period) const;

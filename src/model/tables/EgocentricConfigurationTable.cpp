@@ -47,6 +47,21 @@ int EgocentricConfigurationTable::get(int i)
 
 
 /**
+ * Returns the whole table for the current ego, calculated first if needed
+ * (the same check as in get).
+ */
+const int * EgocentricConfigurationTable::values()
+{
+	if (!this->lupdated)
+	{
+		this->calculate();
+		this->lupdated = true;
+	}
+	return this->ltable;
+}
+
+
+/**
  * Returns the current ego of this configuration table.
  */
 int EgocentricConfigurationTable::ego() const

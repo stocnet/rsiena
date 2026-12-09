@@ -9,10 +9,12 @@
  * SameCovariateTransitiveTripletsEffect.
  *****************************************************************************/
 
+#include <cmath>
 #include "SameCovariateTransitiveTripletsEffect.h"
 #include "utils/Utils.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "network/CommonNeighborIterator.h"
 #include "network/OneModeNetwork.h"
 #include "network/TieIterator.h"
@@ -37,15 +39,15 @@ SameCovariateTransitiveTripletsEffect::SameCovariateTransitiveTripletsEffect(
 	this->lsame = same;
 }
 
-bool SameCovariateTransitiveTripletsEffect::inequalityCondition(int a) const
+bool SameCovariateTransitiveTripletsEffect::inequalityCondition(double a) const
 {
 	if (lsame)
 	{
-		return (abs(a) < EPSILON);
+		return (fabs(a) < EPSILON);
 	}
 	else
 	{
-		return (abs(a) >= EPSILON);
+		return (fabs(a) >= EPSILON);
 	}
 }
 
@@ -105,6 +107,38 @@ double SameCovariateTransitiveTripletsEffect::tieStatistic(int alter)
 	}
 
 	return statistic;
+}
+
+/**
+ * Batched contributions: the number of in-stars ego -> h <- alter with the
+ * condition on h is counted for all alters in one pass over the ego's
+ * out-ties (integer counts, so the same values as calculateContribution).
+ */
+void SameCovariateTransitiveTripletsEffect::calculateContributions(
+	const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	this->lcount.assign(pNetwork->n(), 0);
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, false,
+		[&](int h, int) {
+			return this->inequalityCondition(
+				this->value(h) - this->value(this->ego()));
+		}, UnitWeight(), this->lcount);
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int contribution1 = 0;
+		if (this->inequalityCondition(this->value(alter) - this->value(this->ego())))
+		{
+			contribution1 = this->pTwoPathTable()->get(alter);
+		}
+		contribution1 += this->lcount[alter];
+		out[k] = contribution1;
+	}
 }
 
 }

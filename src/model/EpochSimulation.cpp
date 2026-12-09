@@ -350,25 +350,17 @@ void EpochSimulation::runEpoch(int period) {
 					>= this->ltargetChange) {
 				break;
 			} else if (nIter > 1000000) {
-#ifdef STANDALONE
-				exit(1);
-#endif
-#ifndef STANDALONE
-				Rf_error("%s %s", "Unlikely to terminate this epoch:",
-						" more than 1000000 steps");
-#endif
+				// throw (not Rf_error) so that destructors run; converted to
+				// an R error by SafeCall in init.cpp
+				throw runtime_error("Unlikely to terminate this epoch: "
+						"more than 1000000 steps");
 			}
 		} else {
 			if (this->ltime >= 1) {
 				break;
 			} else if (nIter > 1000000) {
-#ifdef STANDALONE
-				exit(1);
-#endif
-#ifndef STANDALONE
-				Rf_error("%s %s", "Unlikely to terminate this epoch:",
-						" more than 1000000 steps");
-#endif
+				throw runtime_error("Unlikely to terminate this epoch: "
+						"more than 1000000 steps");
 			}
 		}
 	}
@@ -395,7 +387,7 @@ void EpochSimulation::runStep() {
 	{
 		if (this->reachedCompositionChange()) {
 			this->makeNextCompositionChange();
-			if (this->pModel()->needScores()) {
+			if (this->needScores()) {
 				// not done if parallel running: bug in Siena3
 				if (!this->lpModel->parallelRun()) {
 					this->accumulateRateScores(this->ltau);
@@ -441,7 +433,7 @@ void EpochSimulation::runStep() {
 				}
 			}
 			// Update the scores for rate parameters
-			if (this->pModel()->needScores()) {
+			if (this->needScores()) {
 				this->accumulateRateScores(this->ltau, pSelectedVariable,
 						selectedActor);
 			}
@@ -460,7 +452,7 @@ void EpochSimulation::runStep() {
 		}
 			
 		// Update rate scores
-		if (this->pModel()->needScores()) 
+		if (this->needScores()) 
 		{
 			this->accumulateRateScores(this->ltau);
 		}
@@ -487,18 +479,13 @@ void EpochSimulation::calculateRates() {
  */
 void EpochSimulation::drawTimeIncrement() {
 	// use QAD if parallel running as other one uses 2 random numbers
-	// also use QAD if STANDALONE (SienaProfile.cpp)
 	double tau;
 
-#ifndef STANDALONE
 	if (this->lpModel->parallelRun()) {
-#endif
 		tau = nextExponentialQAD(this->lgrandTotalRate);
-#ifndef STANDALONE
 	} else {
 		tau = nextExponential(this->lgrandTotalRate);
 	}
-#endif
 
 	this->ltau = tau;
 }
@@ -603,16 +590,18 @@ DependentVariable * EpochSimulation::chooseVariable() const {
  * for the given variable.
  */
 int EpochSimulation::chooseActor(const DependentVariable * pVariable) const {
-	for (int i = 0; i < pVariable->n(); i++) {
-		this->lcummulativeRates[i] = pVariable->rate(i);
-
-		if (i > 0) {
-			this->lcummulativeRates[i] += this->lcummulativeRates[i - 1];
-		}
+	// The same running sums as before, without the out-of-line calls of
+	// n() and rate(i) per actor.
+	const int n = pVariable->n();
+	const double * rates = pVariable->rates();
+	double * cumulative = this->lcummulativeRates;
+	double sum = 0;
+	for (int i = 0; i < n; i++) {
+		sum = (i > 0) ? sum + rates[i] : rates[i];
+		cumulative[i] = sum;
 	}
 
-	return nextIntWithCumulativeProbabilities(pVariable->n(),
-			this->lcummulativeRates);
+	return nextIntWithCumulativeProbabilities(n, this->lcummulativeRates);
 }
 
 /**
@@ -644,7 +633,8 @@ void EpochSimulation::updateContinuousVariablesAndScores() {
 	// up to now only for one continuous variable
 	// function is never called if lcontVar's.size() == 0
 	if (this->lcontinuousVariables.size() > 1) {
-		Rf_error("EpochSimulation: Not more than one continuous variable.");
+		throw logic_error(
+			"EpochSimulation: Not more than one continuous variable.");
 	}
 
 	ContinuousVariable * pVariable = this->lcontinuousVariables[0];
@@ -663,7 +653,7 @@ void EpochSimulation::updateContinuousVariablesAndScores() {
 		// Rprintf("t = %f: actor %d has value %f\n", this->ltime, actor, newValue);
 	}
 
-	if (this->pModel()->needScores())
+	if (this->needScores())
 	{
 		pVariable->accumulateScores(actorMeans, actorErrors, this->ltau);
 	}
@@ -724,6 +714,17 @@ void EpochSimulation::pChain(Chain * pChain) {
  */
 void EpochSimulation::clearChain() {
 	this->lpChain->clear();
+}
+
+/**
+ * Hands the chain of this simulation, with the probabilities and change
+ * contributions of its ministeps, to the caller (who must delete it), and
+ * gives this simulation a new empty chain.
+ */
+Chain * EpochSimulation::releaseChain() {
+	Chain * pChain = this->lpChain;
+	this->lpChain = new Chain(this->lpData);
+	return pChain;
 }
 
 /**
@@ -846,7 +847,9 @@ double EpochSimulation::derivative(const EffectInfo * pEffect1,
 	double derivative = 0;
 
 	if (iter != this->lderivatives.end()) {
-		const map<const EffectInfo *, double> effect1Map = iter->second;
+		// reference, not a copy: this getter is called K^2 times per
+		// ministep in accumulateDerivatives
+		const map<const EffectInfo *, double> & effect1Map = iter->second;
 		map<const EffectInfo *, double>::const_iterator iter2 = effect1Map.find(
 				pEffect2);
 		if (iter2 != effect1Map.end()) {
@@ -867,17 +870,9 @@ double EpochSimulation::calculateLikelihood() const {
 	double sumLogChoiceProbabilities = 0;
 	double loglik = 0;
 //	Rprintf(" %d\n", this->lpChain->ministepCount());
-	// set up array to store counts of structurally active ministeps by variable
-	int *counts = new int[this->lvariables.size()];
-	for (unsigned i = 0; i < this->lvariables.size(); i++) {
-		counts[i] = 0;
-	}
-
-	// create array to store number of actors by variable
-	int *nActors = new int[this->lvariables.size()];
-	for (unsigned i = 0; i < this->lvariables.size(); i++) {
-		nActors[i] = this->lvariables[i]->n();
-	}
+	// counts of structurally active ministeps by variable
+	// (an unused nActors array was allocated here before)
+	vector<int> counts(this->lvariables.size(), 0);
 
 	MiniStep *pMiniStep = this->lpChain->pFirst()->pNext();
 
@@ -903,8 +898,10 @@ double EpochSimulation::calculateLikelihood() const {
 	}
 
 	loglik += sumLogChoiceProbabilities;
-	if (!R_finite(pMiniStep->logChoiceProbability())) {
-		Rprintf("sum choice %f", loglik);
+	// Previously this tested pMiniStep->logChoiceProbability(), but here
+	// pMiniStep is the last (dummy) ministep, not the accumulated sum.
+	if (!R_finite(loglik) && onRThread()) {
+		Rprintf("sum choice %f\n", loglik);
 	}
 	if (this->lsimpleRates) {
 		for (unsigned i = 0; i < this->lvariables.size(); i++) {
@@ -932,8 +929,6 @@ double EpochSimulation::calculateLikelihood() const {
 		// }
 	}
 
-	delete[] counts;
-	delete[] nActors;
 	return loglik;
 
 }
@@ -965,12 +960,13 @@ map<const EffectInfo*, double> EpochSimulation::derivative(
 	map<const EffectInfo *, map<const EffectInfo *, double> >::const_iterator iter =
 			this->lderivatives.find(pEffect);
 
-	map<const EffectInfo *, double> effectMap;
+	// Previously the found map was assigned to a shadowing local inside the
+	// if-block, so this function always returned an empty map.
 	if (iter != this->lderivatives.end()) {
-		const map<const EffectInfo *, double> effectMap = iter->second;
+		return iter->second;
 	}
 
-	return effectMap;
+	return map<const EffectInfo *, double>();
 }
 
 /**
@@ -979,6 +975,16 @@ map<const EffectInfo*, double> EpochSimulation::derivative(
 void EpochSimulation::derivative(const EffectInfo * pEffect1,
 		const EffectInfo * pEffect2, double value) {
 	this->lderivatives[pEffect1][pEffect2] = value;
+}
+
+/**
+ * Adds value to the derivative for the given effects (one map lookup
+ * instead of a get followed by a set).  A missing entry counts as 0, as in
+ * derivative(pEffect1, pEffect2).
+ */
+void EpochSimulation::addDerivative(const EffectInfo * pEffect1,
+		const EffectInfo * pEffect2, double value) {
+	this->lderivatives[pEffect1][pEffect2] += value;
 }
 
 /**
@@ -997,6 +1003,29 @@ double EpochSimulation::grandTotalRate() const {
 /**
  * Stores if simple rates should be used in simulations.
  */
+/**
+ * The basic rate of the dependent variable with the given data in the given
+ * period: the one set by overrideBasicRate, else that of the Model.
+ */
+double EpochSimulation::basicRateParameter(LongitudinalData * pVariableData,
+	int period) const {
+	auto iter = this->lbasicRateOverrides.find(
+		std::make_pair((const LongitudinalData *) pVariableData, period));
+	if (iter != this->lbasicRateOverrides.end()) {
+		return iter->second;
+	}
+	return this->lpModel->basicRateParameter(pVariableData, period);
+}
+
+/**
+ * Gives this simulation its own basic rate for the dependent variable with
+ * the given data in the given period, instead of that of the Model.
+ */
+void EpochSimulation::overrideBasicRate(const LongitudinalData * pVariableData,
+	int period, double value) {
+	this->lbasicRateOverrides[std::make_pair(pVariableData, period)] = value;
+}
+
 void EpochSimulation::simpleRates(bool flag) {
 	this->lsimpleRates = flag;
 }
@@ -1006,6 +1035,34 @@ void EpochSimulation::simpleRates(bool flag) {
  */
 bool EpochSimulation::simpleRates() const {
 	return this->lsimpleRates;
+}
+
+/**
+ * Returns if scores are needed: the Model's flag, unless overridden.
+ */
+bool EpochSimulation::needScores() const
+{
+	return this->loverrideModelFlags ? this->lneedScores :
+		this->lpModel->needScores();
+}
+
+/**
+ * Returns if derivatives are needed: the Model's flag, unless overridden.
+ */
+bool EpochSimulation::needDerivatives() const
+{
+	return this->loverrideModelFlags ? this->lneedDerivatives :
+		this->lpModel->needDerivatives();
+}
+
+/**
+ * From now on, this simulation uses these flags instead of the Model's.
+ */
+void EpochSimulation::overrideModelFlags(bool scores, bool derivatives)
+{
+	this->loverrideModelFlags = true;
+	this->lneedScores = scores;
+	this->lneedDerivatives = derivatives;
 }
 
 }

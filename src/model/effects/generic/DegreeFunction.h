@@ -25,6 +25,7 @@ class DegreeFunction: public NetworkAlterFunction
 public:
 	DegreeFunction(std::string networkName, double par);
 	virtual double value(int alter) const;
+	void values(const int * alters, int count, double * out) const override;
 	
 private:
 	double lp {};

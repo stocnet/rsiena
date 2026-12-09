@@ -149,6 +149,29 @@ Put a test for one topic in one file, named after that topic (for example `tests
 Make the test fail on the old code and pass on the new code.
 Use the data sets in the package (for example `s501`, `s502`, `s503`, `s50a`) when this is possible.
 
+### Speed: ideas that were tried and did not help
+
+Before you work on the speed of the simulation, read these results in
+[dev/CHANGES_robert.md](../dev/CHANGES_robert.md). Each idea was implemented, checked and measured,
+and then removed because the gain was too small for the code it needs.
+
+- A cache of the chain likelihood for `multi_siena` and ML (section 15.1):
+  a hit costs about as much as computing the likelihood again,
+  and the likelihood takes only 3 to 6% of the run time.
+- Fast paths by contribution class (section 18 and [dev/fastpath/](../dev/fastpath)):
+  compute the tie flip contributions only for the alters near ego, and copy the value for the other alters.
+  The results were identical, but the method was 1 to 3% faster for 300 actors and 5 to 8% slower for 25 to 50 actors.
+  The patch, the scripts and the classes of all 721 effect variants are kept there.
+- R code of `multi_siena` (section 19, profiled, nothing changed): R code outside the C++ calls takes 2% of the time
+  with groups of 50 actors and about 10% with groups of 25 actors, spread over many small functions.
+  Rewriting it could give 1 to 2% for small groups.
+
+Use a profile to find where the time goes before you change code.
+For the C++ code on Windows, use the sampling profiler in [dev/profile/](../dev/profile)
+(see its README). It profiles the build that users get with `install_lto()`.
+The C++ code is now usually limited by memory access, not by the effects.
+For example, storing the contributions per effect instead of per alter (section 18) gave 10%.
+
 ## Documentation
 The help pages are hand-written Rd files in [man/](../man).
 The package does not use roxygen2, so edit the Rd files directly.
@@ -236,6 +259,9 @@ Then install the package from the repository folder with `R CMD INSTALL .`.
 
 If the installation fails with an error such as "symbol not found" after you change C++ code or switch branches,
 old object files are the cause. Remove them and install again with `R CMD INSTALL --preclean .`.
+The build does not track header files: after you change a header (above all the members of a class),
+always install with `--preclean`. Otherwise files compiled against the old header stay in the build,
+and the package can crash or corrupt memory without any compiler error.
 
 If the compiler cannot find a library (for example `-lgfortran` or `-lintl`),
 check the paths in `~/.R/Makevars` and in the `Makeconf` file of your R installation.

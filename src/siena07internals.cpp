@@ -15,6 +15,8 @@
  */
 #include <vector>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 // #include <Rinternals.h> // included by siena07internals.h
 #include "siena07internals.h"
 #include "data/Data.h"
@@ -979,6 +981,8 @@ void setupConstantCovariateGroup(SEXP COCOVARGROUP, Data *pData)
 		PROTECT(cn = Rf_install("centered"));
 		SEXP ans = Rf_getAttrib(VECTOR_ELT(COCOVARGROUP, constantCovariate), cn);
 		bool centered = LOGICAL(ans)[0];
+		pConstantCovariate->obsmean(REAL(obsmean)[0]);
+		pConstantCovariate->centered(centered);
 		if (centered)
 		{
 			pConstantCovariate->mean(0);
@@ -1133,6 +1137,8 @@ void setupChangingCovariateGroup(SEXP VARCOVARGROUP, Data *pData)
 		PROTECT(cn = Rf_install("centered"));
 		SEXP ans = Rf_getAttrib(VECTOR_ELT(VARCOVARGROUP, changingCovariate), cn);
 		bool centered = LOGICAL(ans)[0];
+		pChangingCovariate->obsmean(REAL(obsmean)[0]);
+		pChangingCovariate->centered(centered);
 		if (centered)
 		{
 			pChangingCovariate->mean(0);
@@ -1666,6 +1672,24 @@ void getChangeContributionStatistics(SEXP EFFECTSLIST,
 void getActorStatistics(SEXP EFFECTSLIST,
 		const StatisticCalculator * pCalculator, vector<double *> *rActorStatistics)
 {
+	vector<EffectInfo *> effects;
+	parseActorStatisticEffects(EFFECTSLIST, &effects);
+	if (rActorStatistics != 0)
+	{
+		for (EffectInfo * pEffectInfo : effects)
+		{
+			rActorStatistics->push_back(pCalculator->actorStatistics(pEffectInfo));
+		}
+	}
+}
+
+/**
+ *  The effects whose actor statistics getActorStatistics returns, in its
+ *  order; read on R's thread (see forwardModelThreaded).
+ */
+void parseActorStatisticEffects(SEXP EFFECTSLIST,
+	vector<EffectInfo *> * rEffects)
+{
 
 	// get the column names from the names attribute
 	SEXP cols = PROTECT(Rf_install("names"));
@@ -1708,10 +1732,7 @@ void getActorStatistics(SEXP EFFECTSLIST,
 				if (strcmp(effectType, "eval") == 0 || strcmp(effectType, "endow") == 0 || strcmp(effectType, "creation") == 0)
 				{
 					EffectInfo * pEffectInfo = (EffectInfo *) R_ExternalPtrAddr(VECTOR_ELT(VECTOR_ELT(EFFECTS,pointerCol), i));
-					if(rActorStatistics != 0)
-					{
-						rActorStatistics->push_back(pCalculator->actorStatistics(pEffectInfo));
-					}
+					rEffects->push_back(pEffectInfo);
 				}
 			}
 		}
@@ -1720,17 +1741,12 @@ void getActorStatistics(SEXP EFFECTSLIST,
 }
 
 /**
- *  Retrieves the values of the statistics and scores for each of the effects,
- *  for one period. The call will relate to one group only, although all effects
- *  are the same apart from the basic rates. Not used in maximum likelihood.
+ *  Reads the effects list once into plain C++ (StatisticSpec), so that the
+ *  statistics and scores can be retrieved without touching R objects, e.g.
+ *  in worker threads (see forwardModelThreaded). Must run on R's thread.
  */
-void getStatistics(SEXP EFFECTSLIST,
-		const StatisticCalculator * pCalculator,
-		int period, int group, const Data *pData,
-		const EpochSimulation * pEpochSimulation,
-		vector<double> * rfra, vector<double> *rscore)
+void parseStatisticSpecs(SEXP EFFECTSLIST, vector<StatisticSpec> * rSpecs)
 {
-
 	// get the column names from the names attribute
 	SEXP cols;
 	PROTECT(cols = Rf_install("names"));
@@ -1760,11 +1776,20 @@ void getStatistics(SEXP EFFECTSLIST,
 			&rateTypeCol, &intptr1Col, &intptr2Col, &intptr3Col,
 			&settingCol);
 
+	static const char * structuralNames[] = {"outRate", "inRate",
+		"recipRate", "outRateInv", "outRateLog", "inRateInv", "inRateLog",
+		"recipRateInv", "recipRateLog"};
+	static const char * diffusionNames[] = {"avExposure", "totExposure",
+		"susceptAvIn", "infectIn", "infectDeg", "infectOut", "susceptAvCovar",
+		"infectCovar", "anyInExposureDist2", "totInExposureDist2",
+		"avTinExposureDist2", "totAInExposureDist2",
+		// lessLocal: geometrically weighted exposure effects
+		"gwdspFBExposure", "gwdspFFExposure", "gwdist2FBExposure",
+		"gwdist2FFExposure"};
+	const int nDiffusionNames =
+		sizeof(diffusionNames) / sizeof(diffusionNames[0]);
 
-	double statistic = 0;
-	double score = 0;
-	int istore = 0;
-
+	rSpecs->clear();
 	for (int ii = 0; ii < Rf_length(EFFECTSLIST); ii++)
 	{
 		const char * networkName =
@@ -1774,377 +1799,329 @@ void getStatistics(SEXP EFFECTSLIST,
 
 		for (int i = 0; i < Rf_length(VECTOR_ELT(EFFECTS,0)); i++)
 		{
-			const char * effectName =
-				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, effectCol),  i));
-			//	int parm = INTEGER(VECTOR_ELT(EFFECTS, parmCol))[i];
-			const char * interaction1 =
-				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, int1Col),i));
-			//	const char * interaction2 =
-			//CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, int2Col), i));
-			//double initialValue =
-			//REAL(VECTOR_ELT(EFFECTS, initValCol))[i];
+			StatisticSpec spec;
+			spec.networkName = networkName;
+			spec.effectName = CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, effectCol), i));
+			spec.interaction1 = CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, int1Col), i));
+			spec.setting = CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, settingCol), i));
+			const char * effectName = spec.effectName.c_str();
 			const char * effectType =
 				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), i));
 			const char * netType =
 				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, netTypeCol), i));
 			const char * rateType =
 				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, rateTypeCol), i));
-			const char * setting =
-				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, settingCol), i));
-			//	Rprintf("%s %s \n", effectType, netType);
+			spec.effectType = effectType;
+			bool needPointer = true;
+
 			if (strcmp(effectType, "rate") == 0)
 			{
 				if (strcmp(effectName, "Rate") == 0 ||
 					strcmp(effectName, "scale") == 0)
 				{
-					int groupno =
-						INTEGER(VECTOR_ELT(EFFECTS, groupCol))[i];
-					int periodno =
-						INTEGER(VECTOR_ELT(EFFECTS, periodCol))[i];
-					if ((periodno - 1) == period && (groupno - 1) == group)
+					needPointer = false;
+					spec.group = INTEGER(VECTOR_ELT(EFFECTS, groupCol))[i] - 1;
+					spec.period = INTEGER(VECTOR_ELT(EFFECTS, periodCol))[i] - 1;
+					if (strcmp(netType, "behavior") == 0)
 					{
-
-						if (strcmp(netType, "behavior") == 0)
-						{
-							LongitudinalData * pNetworkData =
-								pData->pBehaviorData(networkName);
-							statistic = pCalculator->distance(pNetworkData,
-									period);
-							//	Rprintf("%f behavior dist\n", statistic);
-							if (pEpochSimulation)
-							{
-								const DependentVariable * pVariable =
-									pEpochSimulation->pVariable(networkName);
-								score = pVariable->basicRateScore();
-							}
-							else
-							{
-								score = 0;
-							}
-						}
-						else if (strcmp(netType, "continuous") == 0)
-						{
-							statistic = pCalculator->totalDistance(period);
-
-							if (pEpochSimulation)
-							{
-								score = pEpochSimulation->pSdeSimulation()->basicScaleScore();
-								// Rprintf("The tau score gets update with %f\n", score); NYNKE
-							}
-							else
-							{
-								score = 0;
-							}
-						}
-						else
-						{
-							if (strcmp(setting, "") == 0)
-							{
-								LongitudinalData * pNetworkData =
-									pData->pNetworkData(networkName);
-								statistic = pCalculator->distance(pNetworkData,
-										period);
-								if (pEpochSimulation)
-								{
-									/* find  dependent variable for the score */
-									const DependentVariable * pVariable =
-										pEpochSimulation->
-										pVariable(networkName);
-									score = pVariable->basicRateScore();
-								}
-								else
-								{
-									score = 0;
-								}
-							}
-							else
-							{
-								LongitudinalData * pNetworkData =
-									pData->pNetworkData(networkName);
-								statistic =
-									pCalculator->settingDistance(pNetworkData,
-											setting, period);
-								if (pEpochSimulation)
-								{
-									/* find dependent variable for the score */
-									const DependentVariable * pVariable =
-										pEpochSimulation->
-										pVariable(networkName);
-									score =
-										pVariable->settingRateScore(setting);
-								}
-								else
-								{
-									score = 0;
-								}
-
-							}
-						}
+						spec.kind = StatisticSpec::BASIC_RATE_BEHAVIOR;
+					}
+					else if (strcmp(netType, "continuous") == 0)
+					{
+						spec.kind = StatisticSpec::BASIC_RATE_CONTINUOUS;
+					}
+					else if (spec.setting.empty())
+					{
+						spec.kind = StatisticSpec::BASIC_RATE_NETWORK;
 					}
 					else
 					{
-						statistic = 0;
-						score = 0;
+						spec.kind = StatisticSpec::BASIC_RATE_SETTING;
 					}
 				}
 				else if (strcmp(rateType, "structural") == 0)
 				{
-					EffectInfo * pEffectInfo = (EffectInfo *)
-						R_ExternalPtrAddr(
-								VECTOR_ELT(VECTOR_ELT(EFFECTS,
-										pointerCol), i));
-					statistic = pCalculator->statistic(pEffectInfo);
-					if (pEpochSimulation)
+					spec.kind = StatisticSpec::STRUCTURAL_RATE;
+					for (int k = 0; k < 9; k++)
 					{
-						const DependentVariable * pVariable =
-							pEpochSimulation->pVariable(networkName);
-						const NetworkVariable * pNetworkVariable;
-						if (strcmp(interaction1, "") == 0)
+						if (strcmp(effectName, structuralNames[k]) == 0)
 						{
-							pNetworkVariable =
-								(const NetworkVariable *)
-								pEpochSimulation->pVariable(networkName);
+							spec.subtype = k;
 						}
-						else
-						{
-							pNetworkVariable =
-								(const NetworkVariable *)
-								pEpochSimulation->pVariable(interaction1);
-						}
-						if (strcmp(effectName, "outRate") == 0)
-						{
-							score =
-								pVariable->outDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "inRate") == 0)
-						{
-							score =
-								pVariable->inDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "recipRate") == 0)
-						{
-							score =
-								pVariable->reciprocalDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "outRateInv") == 0)
-						{
-							score =
-								pVariable->inverseOutDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "outRateLog") == 0)
-						{
-							score =
-								pVariable->logOutDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "inRateInv") == 0)
-						{
-							score =
-								pVariable->inverseInDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "inRateLog") == 0)
-						{
-							score =
-								pVariable->logInDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "outRateLog") == 0)
-						{
-							score =
-								pVariable->logOutDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "recipRateInv") == 0)
-						{
-							score =
-								pVariable->inversereciprocalDegreeScore(pNetworkVariable);
-						}
-						else if (strcmp(effectName, "recipRateLog") == 0)
-						{
-							score =
-								pVariable->logreciprocalDegreeScore(pNetworkVariable);
-						}
-						else
-						{
-
-							Rf_error("Unexpected rate effect %s\n",
-									effectName);
-						}
-					}
-					else
-					{
-						score = 0;
 					}
 				}
 				else if (strcmp(rateType, "diffusion") == 0)
 				{
-					EffectInfo * pEffectInfo = (EffectInfo *)
-						R_ExternalPtrAddr(
-								VECTOR_ELT(VECTOR_ELT(EFFECTS,
-										pointerCol), i));
-					statistic = pCalculator->statistic(pEffectInfo);
-					if (pEpochSimulation)
+					spec.kind = StatisticSpec::DIFFUSION_RATE;
+					for (int k = 0; k < nDiffusionNames; k++)
 					{
-						if (strcmp(effectName, "avExposure") == 0 ||
-								strcmp(effectName, "totExposure") == 0 ||
-								strcmp(effectName, "susceptAvIn") == 0 ||
-								strcmp(effectName, "infectIn") == 0 ||
-								strcmp(effectName, "infectDeg") == 0 ||
-								strcmp(effectName, "infectOut") == 0 ||
-								strcmp(effectName, "susceptAvCovar") == 0 ||
-								strcmp(effectName, "infectCovar") == 0 ||
-								strcmp(effectName, "anyInExposureDist2") == 0 ||
-								strcmp(effectName, "totInExposureDist2") == 0 ||
-								strcmp(effectName, "avTinExposureDist2") == 0 ||
-								strcmp(effectName, "totAInExposureDist2") == 0)
+						if (strcmp(effectName, diffusionNames[k]) == 0)
 						{
-							score = pEpochSimulation->score(pEffectInfo);
+							spec.subtype = k;
 						}
-						else
-						{
-							Rf_error("Unexpected rate effect %s\n",
-									effectName);
-						}
-					}
-					else
-					{
-						score = 0;
 					}
 				}
 				else
 				{
-					EffectInfo * pEffectInfo = (EffectInfo *)
-						R_ExternalPtrAddr(
-								VECTOR_ELT(VECTOR_ELT(EFFECTS,
-										pointerCol), i));
-					statistic = pCalculator->statistic(pEffectInfo);
-
-					if (pEpochSimulation)
-					{
-						ConstantCovariate * pConstantCovariate =
-							pData->pConstantCovariate(interaction1);
-						ChangingCovariate * pChangingCovariate =
-							pData->pChangingCovariate(interaction1);
-						BehaviorVariable * pBehavior =
-							(BehaviorVariable *)
-							pEpochSimulation->pVariable(interaction1);
-						//find the network
-
-						const DependentVariable * pVariable =
-							pEpochSimulation->pVariable(networkName);
-
-						if (pConstantCovariate)
-						{
-							score = pVariable->constantCovariateScore(
-									pConstantCovariate);
-						}
-						else if (pChangingCovariate)
-						{
-							score = pVariable->changingCovariateScore(
-									pChangingCovariate);
-						}
-						else if (pBehavior)
-						{
-							score = pVariable->behaviorVariableScore(
-									pBehavior);
-						}
-						else
-						{
-							Rf_error("No individual covariate named %s.",
-									interaction1);
-						}
-					}
-					else
-					{
-						score = 0;
-					}
+					spec.kind = StatisticSpec::COVARIATE_RATE;
 				}
-
+			}
+			else if (strcmp(effectType, "eval") == 0)
+			{
+				spec.kind = StatisticSpec::EVAL;
+			}
+			else if (strcmp(effectType, "endow") == 0)
+			{
+				spec.kind = StatisticSpec::ENDOW;
+				spec.negate = (strcmp(netType, "behavior") != 0);
+			}
+			else if (strcmp(effectType, "creation") == 0)
+			{
+				spec.kind = StatisticSpec::CREATION;
+			}
+			else if (strcmp(effectType, "gmm") == 0)
+			{
+				spec.kind = StatisticSpec::GMM;
 			}
 			else
 			{
-				if (strcmp(effectType, "eval") == 0)
-				{
-					EffectInfo * pEffectInfo = (EffectInfo *)
-						R_ExternalPtrAddr(
-								VECTOR_ELT(VECTOR_ELT(EFFECTS,
-										pointerCol), i));
-					statistic =	pCalculator->statistic(pEffectInfo);
-					if (pEpochSimulation)
-					{
-						score = pEpochSimulation->score(pEffectInfo);
-					}
-					else
-					{
-						score = 0;
-					}
-				}
-				else if (strcmp(effectType, "endow") == 0)
-				{
-					EffectInfo * pEffectInfo = (EffectInfo *)
-						R_ExternalPtrAddr(
-								VECTOR_ELT(VECTOR_ELT(EFFECTS,
-										pointerCol), i));
-					statistic = pCalculator->statistic(pEffectInfo);
-					if (strcmp(netType, "behavior") != 0)
-					{
-						statistic = -1 * statistic;
-					}
-					if (pEpochSimulation)
-					{
-						score = pEpochSimulation->score(pEffectInfo);
-					}
-					else
-					{
-						score = 0;
-					}
-				}
-				else if (strcmp(effectType, "creation") == 0)
-				{
-					EffectInfo * pEffectInfo = (EffectInfo *)
-						R_ExternalPtrAddr(
-								VECTOR_ELT(VECTOR_ELT(EFFECTS,
-										pointerCol), i));
-					statistic = pCalculator->statistic(pEffectInfo);
-					if (pEpochSimulation)
-					{
-						score = pEpochSimulation->score(pEffectInfo);
-					}
-					else
-					{
-						score = 0;
-					}
-				}
-				else if (strcmp(effectType, "gmm") == 0)
-				{
-				  EffectInfo * pEffectInfo = (EffectInfo *)
-				  R_ExternalPtrAddr(
-				    VECTOR_ELT(VECTOR_ELT(EFFECTS,
-                              pointerCol), i));
-				  statistic = pCalculator->statistic(pEffectInfo);
-				  if (pEpochSimulation)
-				  {
-				    score = pEpochSimulation->score(pEffectInfo);
-				  }
-				  else
-				  {
-				    score = 0;
-				  }
-				}
-				else
-				{
-					Rf_error("invalid effect type %s\n", effectType);
-				}
+				spec.kind = StatisticSpec::INVALID;
+				needPointer = false;
 			}
-			(*rfra)[istore] = statistic;
-			if (pEpochSimulation)
+			if (needPointer)
 			{
-				//		Rprintf("%f %d \n", score, istore);
-				(*rscore)[istore] = score;
+				spec.pEffectInfo = (EffectInfo *) R_ExternalPtrAddr(
+					VECTOR_ELT(VECTOR_ELT(EFFECTS, pointerCol), i));
 			}
-			istore++; /* keep forgetting to move the ++ */
+			rSpecs->push_back(spec);
 		}
 	}
 	UNPROTECT(1);
 }
 
+/**
+ *  Retrieves the values of the statistics and scores for each of the effects
+ *  described by rSpecs, for one period of one group. Uses no R objects (safe
+ *  in worker threads); errors are thrown as std::runtime_error.
+ */
+void computeStatistics(const vector<StatisticSpec> & rSpecs,
+		const StatisticCalculator * pCalculator,
+		int period, int group, const Data *pData,
+		const EpochSimulation * pEpochSimulation,
+		vector<double> * rfra, vector<double> *rscore)
+{
+	for (unsigned istore = 0; istore < rSpecs.size(); istore++)
+	{
+		const StatisticSpec & spec = rSpecs[istore];
+		const char * networkName = spec.networkName.c_str();
+		double statistic = 0;
+		double score = 0;
+
+		switch (spec.kind)
+		{
+		case StatisticSpec::BASIC_RATE_BEHAVIOR:
+		case StatisticSpec::BASIC_RATE_CONTINUOUS:
+		case StatisticSpec::BASIC_RATE_NETWORK:
+		case StatisticSpec::BASIC_RATE_SETTING:
+			if (spec.period != period || spec.group != group)
+			{
+				statistic = 0;
+				score = 0;
+			}
+			else if (spec.kind == StatisticSpec::BASIC_RATE_BEHAVIOR)
+			{
+				LongitudinalData * pNetworkData =
+					pData->pBehaviorData(networkName);
+				statistic = pCalculator->distance(pNetworkData, period);
+				if (pEpochSimulation)
+				{
+					score = pEpochSimulation->pVariable(networkName)->
+						basicRateScore();
+				}
+			}
+			else if (spec.kind == StatisticSpec::BASIC_RATE_CONTINUOUS)
+			{
+				statistic = pCalculator->totalDistance(period);
+				if (pEpochSimulation)
+				{
+					score = pEpochSimulation->pSdeSimulation()->
+						basicScaleScore();
+				}
+			}
+			else if (spec.kind == StatisticSpec::BASIC_RATE_NETWORK)
+			{
+				LongitudinalData * pNetworkData =
+					pData->pNetworkData(networkName);
+				statistic = pCalculator->distance(pNetworkData, period);
+				if (pEpochSimulation)
+				{
+					/* find  dependent variable for the score */
+					score = pEpochSimulation->pVariable(networkName)->
+						basicRateScore();
+				}
+			}
+			else
+			{
+				LongitudinalData * pNetworkData =
+					pData->pNetworkData(networkName);
+				statistic = pCalculator->settingDistance(pNetworkData,
+					spec.setting.c_str(), period);
+				if (pEpochSimulation)
+				{
+					/* find dependent variable for the score */
+					score = pEpochSimulation->pVariable(networkName)->
+						settingRateScore(spec.setting.c_str());
+				}
+			}
+			break;
+
+		case StatisticSpec::STRUCTURAL_RATE:
+			statistic = pCalculator->statistic(spec.pEffectInfo);
+			if (pEpochSimulation)
+			{
+				const DependentVariable * pVariable =
+					pEpochSimulation->pVariable(networkName);
+				const NetworkVariable * pNetworkVariable =
+					(const NetworkVariable *) pEpochSimulation->pVariable(
+						spec.interaction1.empty() ? spec.networkName :
+						spec.interaction1);
+				switch (spec.subtype)
+				{
+				case 0:
+					score = pVariable->outDegreeScore(pNetworkVariable);
+					break;
+				case 1:
+					score = pVariable->inDegreeScore(pNetworkVariable);
+					break;
+				case 2:
+					score = pVariable->reciprocalDegreeScore(pNetworkVariable);
+					break;
+				case 3:
+					score = pVariable->inverseOutDegreeScore(pNetworkVariable);
+					break;
+				case 4:
+					score = pVariable->logOutDegreeScore(pNetworkVariable);
+					break;
+				case 5:
+					score = pVariable->inverseInDegreeScore(pNetworkVariable);
+					break;
+				case 6:
+					score = pVariable->logInDegreeScore(pNetworkVariable);
+					break;
+				case 7:
+					score = pVariable->
+						inversereciprocalDegreeScore(pNetworkVariable);
+					break;
+				case 8:
+					score = pVariable->
+						logreciprocalDegreeScore(pNetworkVariable);
+					break;
+				default:
+					throw runtime_error("Unexpected rate effect " +
+						spec.effectName + "\n");
+				}
+			}
+			break;
+
+		case StatisticSpec::DIFFUSION_RATE:
+			statistic = pCalculator->statistic(spec.pEffectInfo);
+			if (pEpochSimulation)
+			{
+				if (spec.subtype >= 0)
+				{
+					score = pEpochSimulation->score(spec.pEffectInfo);
+				}
+				else
+				{
+					throw runtime_error("Unexpected rate effect " +
+						spec.effectName + "\n");
+				}
+			}
+			break;
+
+		case StatisticSpec::COVARIATE_RATE:
+			statistic = pCalculator->statistic(spec.pEffectInfo);
+			if (pEpochSimulation)
+			{
+				const char * interaction1 = spec.interaction1.c_str();
+				ConstantCovariate * pConstantCovariate =
+					pData->pConstantCovariate(interaction1);
+				ChangingCovariate * pChangingCovariate =
+					pData->pChangingCovariate(interaction1);
+				BehaviorVariable * pBehavior =
+					(BehaviorVariable *)
+					pEpochSimulation->pVariable(interaction1);
+				//find the network
+
+				const DependentVariable * pVariable =
+					pEpochSimulation->pVariable(networkName);
+
+				if (pConstantCovariate)
+				{
+					score = pVariable->constantCovariateScore(
+							pConstantCovariate);
+				}
+				else if (pChangingCovariate)
+				{
+					score = pVariable->changingCovariateScore(
+							pChangingCovariate);
+				}
+				else if (pBehavior)
+				{
+					score = pVariable->behaviorVariableScore(
+							pBehavior);
+				}
+				else
+				{
+					throw runtime_error("No individual covariate named " +
+						spec.interaction1 + ".");
+				}
+			}
+			break;
+
+		case StatisticSpec::EVAL:
+		case StatisticSpec::ENDOW:
+		case StatisticSpec::CREATION:
+		case StatisticSpec::GMM:
+			statistic = pCalculator->statistic(spec.pEffectInfo);
+			if (spec.negate)
+			{
+				statistic = -1 * statistic;
+			}
+			if (pEpochSimulation)
+			{
+				score = pEpochSimulation->score(spec.pEffectInfo);
+			}
+			break;
+
+		default:
+			throw runtime_error("invalid effect type " + spec.effectType +
+				"\n");
+		}
+		(*rfra)[istore] = statistic;
+		if (pEpochSimulation)
+		{
+			(*rscore)[istore] = score;
+		}
+	}
+}
+
+/**
+ *  Retrieves the values of the statistics and scores for each of the effects,
+ *  for one period. The call will relate to one group only, although all effects
+ *  are the same apart from the basic rates. Not used in maximum likelihood.
+ */
+void getStatistics(SEXP EFFECTSLIST,
+		const StatisticCalculator * pCalculator,
+		int period, int group, const Data *pData,
+		const EpochSimulation * pEpochSimulation,
+		vector<double> * rfra, vector<double> *rscore)
+{
+	vector<StatisticSpec> specs;
+	parseStatisticSpecs(EFFECTSLIST, &specs);
+	computeStatistics(specs, pCalculator, period, group, pData,
+		pEpochSimulation, rfra, rscore);
+}
 /**
  *  retrieves the values of the scores and derivatives for each of the effects,
  *  for one period. The call will relate to one group only, although all effects
@@ -2154,112 +2131,115 @@ void getScores(SEXP EFFECTSLIST, int period, int group,
 		const MLSimulation * pMLSimulation,
 		vector<double> * rderiv, vector<double> *rscore)
 {
-
-	// get the column names from the names attribute
+	vector<MLScoreSpec> specs;
+	parseMLScoreSpecs(EFFECTSLIST, &specs);
+	computeMLScores(specs, period, group, pMLSimulation, rderiv, rscore);
+}
+/**
+ * Reads the effects list into specs (on R's thread): per variable its effects
+ * in order; for each non-rate effect also the non-rate effects of its variable
+ * (the row of derivatives).
+ */
+void parseMLScoreSpecs(SEXP EFFECTSLIST, vector<MLScoreSpec> * rSpecs)
+{
 	SEXP cols = PROTECT(Rf_install("names"));
 	SEXP Names = Rf_getAttrib(VECTOR_ELT(EFFECTSLIST, 0), cols);
-
-	int netTypeCol; /* net type */
-	int nameCol; /* network name */
-	int effectCol;  /* short name of effect */
-	int parmCol;
-	int int1Col;
-	int int2Col;
-	int initValCol;
-	int typeCol;
-	int groupCol;
-	int periodCol;
-	int pointerCol;
-	int rateTypeCol;
-	int intptr1Col;
-	int intptr2Col;
-	int intptr3Col;
-	int settingCol;
-
-// Get the column numbers:
+	int netTypeCol, nameCol, effectCol, parmCol, int1Col, int2Col, initValCol,
+		typeCol, groupCol, periodCol, pointerCol, rateTypeCol, intptr1Col,
+		intptr2Col, intptr3Col, settingCol;
 	getColNos(Names, &netTypeCol, &nameCol, &effectCol,
-			&parmCol, &int1Col, &int2Col, &initValCol,
-			&typeCol, &groupCol, &periodCol, &pointerCol,
-			&rateTypeCol, &intptr1Col, &intptr2Col, &intptr3Col,
-			&settingCol);
-
-	int storescore = 0;
-	int storederiv = 0;
-
+		&parmCol, &int1Col, &int2Col, &initValCol,
+		&typeCol, &groupCol, &periodCol, &pointerCol,
+		&rateTypeCol, &intptr1Col, &intptr2Col, &intptr3Col,
+		&settingCol);
+	rSpecs->clear();
 	for (int ii = 0; ii < Rf_length(EFFECTSLIST); ii++)
 	{
-		const char * networkName =
-			CHAR(STRING_ELT(VECTOR_ELT(VECTOR_ELT(EFFECTSLIST, ii),
-							nameCol), 0));
 		SEXP EFFECTS = VECTOR_ELT(EFFECTSLIST, ii);
-
-		for (int i = 0; i < Rf_length(VECTOR_ELT(EFFECTS,0)); i++)
+		const char * networkName =
+			CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, nameCol), 0));
+		int n = Rf_length(VECTOR_ELT(EFFECTS, 0));
+		// the non-rate effects of this variable, in order
+		vector<EffectInfo *> nonRate;
+		for (int j = 0; j < n; j++)
 		{
+			if (strcmp(CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), j)),
+					"rate") != 0)
+			{
+				nonRate.push_back((EffectInfo *) R_ExternalPtrAddr(
+					VECTOR_ELT(VECTOR_ELT(EFFECTS, pointerCol), j)));
+			}
+		}
+		for (int i = 0; i < n; i++)
+		{
+			MLScoreSpec spec;
+			spec.networkName = networkName;
 			const char * effectName =
-				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, effectCol),  i));
+				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, effectCol), i));
 			const char * effectType =
 				CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), i));
 			if (strcmp(effectType, "rate") == 0)
 			{
-				if (strcmp(effectName, "Rate") == 0)
+				if (strcmp(effectName, "Rate") != 0)
 				{
-					int groupno =
-						INTEGER(VECTOR_ELT(EFFECTS, groupCol))[i];
-					int periodno =
-						INTEGER(VECTOR_ELT(EFFECTS, periodCol))[i];
-					if ((periodno - 1) == period && (groupno - 1) == group)
-					{
-						const DependentVariable * pVariable =
-							pMLSimulation->pVariable(networkName);
-						(*rscore)[storescore++] = pVariable->basicRateScore();
-						(*rderiv)[storederiv++] =
-							pVariable->basicRateDerivative();
-					}
-					else
-					{
-						(*rscore)[storescore++] = 0;
-						(*rderiv)[storederiv++] = 0;
-					}
+					UNPROTECT(1);
+					throw std::domain_error("Non constant rate effects are not "
+						"yet implemented for maximum likelihood.");
 				}
-				else
-				{
-					Rf_error("Non constant rate effects are not yet %s",
-							"implemented for maximum likelihood.");
-				}
+				spec.rate = true;
+				spec.group = INTEGER(VECTOR_ELT(EFFECTS, groupCol))[i] - 1;
+				spec.period = INTEGER(VECTOR_ELT(EFFECTS, periodCol))[i] - 1;
 			}
 			else
 			{
-				EffectInfo * pEffectInfo = (EffectInfo *)
-					R_ExternalPtrAddr(VECTOR_ELT(VECTOR_ELT(EFFECTS,
-									pointerCol), i));
-				(*rscore)[storescore++] = pMLSimulation->score(pEffectInfo);
-
-				// get the map of derivatives
-				map<const EffectInfo *, double > deriv =
-					pMLSimulation->derivative(pEffectInfo);
-
-				for (int j = 0; j < Rf_length(VECTOR_ELT(EFFECTS,0)); j++)
-				{
-					const char * effectType =
-						CHAR(STRING_ELT(VECTOR_ELT(EFFECTS, typeCol), j));
-
-					if (!(strcmp(effectType, "rate") == 0))
-					{
-						//	Rprintf("%s %s \n", effectType, netType);
-						EffectInfo * pEffectInfo2 = (EffectInfo *)
-							R_ExternalPtrAddr(
-									VECTOR_ELT(VECTOR_ELT(EFFECTS,
-											pointerCol), j));
-
-						(*rderiv)[storederiv++] =
-							pMLSimulation->derivative(pEffectInfo,
-									pEffectInfo2);
-					}
-				}
+				spec.pEffectInfo = (EffectInfo *) R_ExternalPtrAddr(
+					VECTOR_ELT(VECTOR_ELT(EFFECTS, pointerCol), i));
+				spec.derivativeEffects = nonRate;
 			}
+			rSpecs->push_back(spec);
 		}
 	}
 	UNPROTECT(1);
+}
+
+/**
+ * The scores and (for each non-rate effect, its row of) derivatives, in the
+ * order of the specs; rates of other periods or groups give 0.
+ */
+void computeMLScores(const vector<MLScoreSpec> & rSpecs, int period,
+	int group, const MLSimulation * pMLSimulation,
+	vector<double> * rderiv, vector<double> *rscore)
+{
+	int storescore = 0;
+	int storederiv = 0;
+	for (unsigned s = 0; s < rSpecs.size(); s++)
+	{
+		const MLScoreSpec & spec = rSpecs[s];
+		if (spec.rate)
+		{
+			if (spec.period == period && spec.group == group)
+			{
+				const DependentVariable * pVariable =
+					pMLSimulation->pVariable(spec.networkName);
+				(*rscore)[storescore++] = pVariable->basicRateScore();
+				(*rderiv)[storederiv++] = pVariable->basicRateDerivative();
+			}
+			else
+			{
+				(*rscore)[storescore++] = 0;
+				(*rderiv)[storederiv++] = 0;
+			}
+		}
+		else
+		{
+			(*rscore)[storescore++] = pMLSimulation->score(spec.pEffectInfo);
+			for (unsigned j = 0; j < spec.derivativeEffects.size(); j++)
+			{
+				(*rderiv)[storederiv++] = pMLSimulation->derivative(
+					spec.pEffectInfo, spec.derivativeEffects[j]);
+			}
+		}
+	}
 }
 
 

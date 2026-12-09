@@ -13,9 +13,35 @@
 #define RANDOM_H_
 
 #include <vector>
+#include <cstdint>
 
 namespace siena
 {
+
+// ----------------------------------------------------------------------------
+// Thread-local random number streams (for threaded simulation).
+//
+// By default every draw below uses R's random number generator, which is not
+// thread-safe. A worker thread that simulates must first install its own
+// stream with ThreadRandomStream; while one is installed on the calling thread
+// all draws on that thread come from it (xoshiro256++), and R's generator is
+// not touched. Draws on threads without a stream are unchanged.
+// ----------------------------------------------------------------------------
+
+class ThreadRandomStream
+{
+public:
+	explicit ThreadRandomStream(std::uint64_t seed);
+	~ThreadRandomStream();
+	void reseed(std::uint64_t seed);
+	std::uint64_t next();
+	double nextUniform();   // in the open interval (0,1)
+private:
+	ThreadRandomStream * lpPrevious;
+	std::uint64_t ls[4];
+	ThreadRandomStream(const ThreadRandomStream &) = delete;
+	ThreadRandomStream & operator=(const ThreadRandomStream &) = delete;
+};
 
 // Drawing random number from various distributions
 

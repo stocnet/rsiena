@@ -12,6 +12,7 @@
 #include "WeightedMixedTwoPathFunction.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "utils/Utils.h"
 
 using namespace std;
@@ -79,6 +80,38 @@ double WeightedMixedTwoPathFunction::value(int alter) const
 		}
 	}
 	return statistic;
+}
+
+/**
+ * Batched values: for every tie ego -> h in the second network, the dyadic
+ * value w(ego, h) is added to every alter with a tie h -> alter in the first
+ * network. Per alter the terms are added from 0 in the order of the ego's
+ * ties, as in value(), so the values are identical.
+ */
+void WeightedMixedTwoPathFunction::values(const int * alters, int count,
+	double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pFirstNetwork = this->pFirstNetwork();
+	const Network * pSecondNetwork = this->pSecondNetwork();
+	this->lacc.resize(pFirstNetwork->m());
+	for (int k = 0; k < count; k++)
+	{
+		this->lacc[alters[k]] = 0;
+	}
+	addTwoStepPaths(pSecondNetwork->outTies(this->ego()), pFirstNetwork, true,
+		[&](int h, int) {
+			return !(this->lexcludeMissing && this->missing(this->ego(), h));
+		},
+		[&](int h) { return this->dyadicValue(this->ego(), h); },
+		this->lacc);
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->lacc[alters[k]];
+	}
 }
 
 }

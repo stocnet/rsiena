@@ -14,6 +14,7 @@
 #include <cmath>
 
 #include "CovariateNetworkAlterFunction.h"
+#include "data/ActorSet.h"
 #include "data/ConstantCovariate.h"
 #include "data/ChangingCovariate.h"
 #include "data/BehaviorLongitudinalData.h"
@@ -79,6 +80,7 @@ void CovariateNetworkAlterFunction::initialize(const Data * pData,
 			this->lcovariateName +
 			"' expected.");
 	}
+	this->cacheCovariate();
 }
 
 /**
@@ -114,20 +116,104 @@ double CovariateNetworkAlterFunction::covmean() const
 }
 
 /**
- * Returns the covariate value for the given actor.
- * For behavior, returns the centered value.
+ * Returns the non-centered (raw) covariate value for the given actor.
+ * For a constant or changing covariate that was declared centered, the stored
+ * value has the observed mean subtracted, so it is added back; a non-centered
+ * covariate is already raw and is returned unchanged.
+ * For behavior variables this returns lvalues[alter] without mean subtraction.
  */
-double CovariateNetworkAlterFunction::covvalue(int alter) const
+double CovariateNetworkAlterFunction::uncenteredCovvalue(int alter) const
 {
 	if (this->lpConstantCovariate)
 	{
-		return this->lpConstantCovariate->value(alter);
+		double value = this->lpConstantCovariate->value(alter);
+		if (this->lpConstantCovariate->centered())
+		{
+			value += this->lpConstantCovariate->obsmean();
+		}
+		return value;
 	}
 	if (this->lpChangingCovariate)
 	{
-		return this->lpChangingCovariate->value(alter, this->lperiod);
+		double value = this->lpChangingCovariate->value(alter, this->lperiod);
+		if (this->lpChangingCovariate->centered())
+		{
+			value += this->lpChangingCovariate->obsmean();
+		}
+		return value;
 	}
-	return this->lvalues[alter] - this->lpBehaviorData->overallMean();
+	return this->lvalues[alter];
+}
+
+/**
+ * Fills the per-period cache used by the inline covvalue(), missing() and
+ * actor_similarity() (see the header). Called at the end of initialize.
+ */
+void CovariateNetworkAlterFunction::cacheCovariate()
+{
+	this->lcovariateValues = 0;
+	this->lcovariateMissing = 0;
+	this->lchangingCached = false;
+	this->lchangingValues.clear();
+	this->lchangingMissing.clear();
+	this->lbehaviorMean = 0;
+	this->lsimilarityRange = 0;
+	this->lsimilarityMean = 0;
+
+	if (this->lpConstantCovariate)
+	{
+		this->lcovariateValues = this->lpConstantCovariate->values();
+		this->lcovariateMissing = this->lpConstantCovariate->missings();
+		this->lsimilarityRange = this->lpConstantCovariate->range();
+		this->lsimilarityMean = this->lpConstantCovariate->similarityMean();
+	}
+	else if (this->lpChangingCovariate)
+	{
+		this->lsimilarityRange = this->lpChangingCovariate->range();
+		this->lsimilarityMean = this->lpChangingCovariate->similarityMean();
+		if (this->lperiod >= 0 &&
+			this->lperiod < this->lpChangingCovariate->observationCount())
+		{
+			int n = this->lpChangingCovariate->pActorSet()->n();
+			this->lchangingValues.resize(n);
+			this->lchangingMissing.resize(n);
+			for (int i = 0; i < n; i++)
+			{
+				this->lchangingValues[i] =
+					this->lpChangingCovariate->value(i, this->lperiod);
+				this->lchangingMissing[i] =
+					this->lpChangingCovariate->missing(i, this->lperiod);
+			}
+			this->lcovariateValues = this->lchangingValues.data();
+			this->lchangingCached = true;
+		}
+	}
+	else
+	{
+		this->lbehaviorMean = this->lpBehaviorData->overallMean();
+		this->lsimilarityRange = this->lpBehaviorData->range();
+		this->lsimilarityMean = this->lpBehaviorData->similarityMean();
+	}
+}
+
+/**
+ * The value of a changing covariate for a period that is not cached.
+ */
+double CovariateNetworkAlterFunction::changingValueUncached(int i) const
+{
+	return this->lpChangingCovariate->value(i, this->lperiod);
+}
+
+/**
+ * Returns the covariate value of a given actor in the requested form, e.g.
+ * centered around the overall mean of all observed values or not. Mirrors
+ * BehaviorEffect::resolvedValue / CovariateDependentNetworkEffect::resolvedValue.
+ * @param[in] alter the index of the actor
+ * @param[in] nc whether the value should not be centered
+ */
+double CovariateNetworkAlterFunction::resolvedCovvalue(int alter, bool nc) const
+{
+	return nc ? this->uncenteredCovvalue(alter) : this->covvalue(alter);
 }
 
 /**
@@ -150,7 +236,7 @@ int CovariateNetworkAlterFunction::covIntValue(int i) const
 /**
  * Returns if the covariate value for the given actor is missing.
  */
-bool CovariateNetworkAlterFunction::missing(int i) const
+bool CovariateNetworkAlterFunction::missingUncached(int i) const
 {
 	bool missing = false;
 
@@ -246,35 +332,6 @@ double CovariateNetworkAlterFunction::covariateMaximum() const
 }
 
 
-/**
- * Returns the centered similarity of the given actors.
- */
-double CovariateNetworkAlterFunction::actor_similarity(int i, int j) const
-{
-	double similarity = 0;
-
-	if (this->lpConstantCovariate)
-	{
-		similarity =
-			this->lpConstantCovariate->similarity(
-				this->lpConstantCovariate->value(i),
-				this->lpConstantCovariate->value(j));
-	}
-	else if (this->lpChangingCovariate)
-	{
-		similarity =
-			this->lpChangingCovariate->similarity(this->lpChangingCovariate->value(i, this->lperiod),
-				this->lpChangingCovariate->value(j, this->lperiod));
-	}
-	else
-	{
-		similarity =
-			this->lpBehaviorData->similarity(this->lvalues[i],
-				this->lvalues[j]);
-	}
-
-	return similarity;
-}
 
 
 /**

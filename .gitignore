@@ -28,6 +28,17 @@ docs/manual/TexAux/
 NEWSnew.md
 man/Show.*
 
+
+check/*
+docs/manual/*.aux
+docs/manual/*.bbl
+docs/manual/*.blg
+docs/manual/*.log
+docs/manual/*.out
+docs/manual/*.toc
+docs/manual/*.fdb_latexmk
+docs/manual/*.fls
+
 # Logfiles
 
 *.txt
@@ -39,6 +50,9 @@ man/Show.*
 Makevars
 Makevars.win
 
+# local verification libraries (dev/verify/run_examples.R)
+dev/verify/lib_*/
+
 # Mac OS
 .DS_Store
 # pkgdown site
@@ -46,3 +60,10 @@ pkgdown/site/
 
 # Local development material (not tracked)
 development/
+
+# local reference copies, rendered docs and verification results (branch robert)
+dev/multisiena/
+dev/*.html
+dev/chat_log_rsiena.txt
+dev/verify/*.rds
+dev/PR_robert.md

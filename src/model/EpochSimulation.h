@@ -35,6 +35,7 @@ class Cache;
 class Chain;
 class MiniStep;
 class SdeSimulation;
+class LongitudinalData;
 
 
 // ----------------------------------------------------------------------------
@@ -82,9 +83,12 @@ public:
 			const EffectInfo * pEffect2) const;
 	void derivative(const EffectInfo * pEffect1, const EffectInfo * pEffect2,
 			double value);
+	void addDerivative(const EffectInfo * pEffect1,
+			const EffectInfo * pEffect2, double value);
 	Chain * pChain();
 	void  pChain(Chain * pChain);
 	void clearChain();
+	Chain * releaseChain();
 	void updateParameters(int period);
 	double calculateLikelihood() const;
 
@@ -92,6 +96,23 @@ public:
 	bool simpleRates() const;
 
 	double lnFactorial(int a) const;
+
+	// Whether scores and derivatives are needed: those of the Model, unless
+	// this simulation has its own (overrideModelFlags). Simulations run on
+	// worker threads with the same Model set their own, so that one thread
+	// changing them does not affect the others.
+	bool needScores() const;
+	bool needDerivatives() const;
+	void overrideModelFlags(bool scores, bool derivatives);
+
+	// The basic rate of a dependent variable in a period: that of the Model,
+	// unless this simulation has its own (overrideBasicRate). Used when
+	// simulations with different parameters run with the same Model
+	// (multi_siena: several chains of one group in one call).
+	double basicRateParameter(LongitudinalData * pVariableData,
+		int period) const;
+	void overrideBasicRate(const LongitudinalData * pVariableData,
+		int period, double value);
 protected:
 	void calculateRates();
 	double grandTotalRate() const;
@@ -177,6 +198,15 @@ private:
 
 	Chain * lpChain;
 	bool lsimpleRates {};
+
+	// see overrideModelFlags
+	bool loverrideModelFlags {};
+	bool lneedScores {};
+	bool lneedDerivatives {};
+
+	// see overrideBasicRate
+	std::map<std::pair<const LongitudinalData *, int>, double>
+		lbasicRateOverrides;
 
 };
 

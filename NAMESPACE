@@ -26,7 +26,10 @@ export(
 	make_specification, set_effect, set_interaction, 
    update_theta, update_specification, 
 	test_parameter, write_result, test_time, test_gof,
-	interpret_selection, interpret_influence, transformScript)
+	interpret_selection, interpret_influence, transformScript,
+	multi_siena, multi_glue, set_algorithm_mcmc, get_priors,
+	extract_sienaBayesFit, extract_posteriorMeans, plotPostMeansMDS,
+	multi_siena_table, shortBayesResults, install_lto)
 importFrom("Matrix", "Matrix", "sparseMatrix", "spMatrix", "drop0", 
            "rankMatrix", "mat2triplet")
 importFrom("lattice", "xyplot", "trellis.par.get", "trellis.par.set", "bwplot",
@@ -35,7 +38,8 @@ importFrom("lattice", "xyplot", "trellis.par.get", "trellis.par.set", "bwplot",
 importFrom("parallel", "clusterCall", "parLapply", "parRapply", "clusterApply",
            "clusterSetRNGStream", "makeCluster", "stopCluster")
 importFrom("xtable", "xtable", "print.xtable")
-importFrom("MASS", "cov.rob", "ginv")
+importFrom("MASS", "cov.rob", "cov.trob", "cov.mcd", "ginv", "isoMDS",
+           "mvrnorm")
 importFrom("grDevices", "rgb", "xy.coords")
 importFrom("graphics", "axis", "barplot", "layout", "lines",
            "mtext", "pairs", "panel.smooth", "par", "pie", "plot",
@@ -48,7 +52,8 @@ importFrom("stats", ".getXlevels", "acf", "as.formula", "coef",
            "model.response", "model.weights", "na.omit", "naprint",
            "optim", "optimize", "pchisq", "plot.ts", "pnorm", 
            "predict.lm", "pt", "qchisq", "qnorm", "quantile",
-           "rWishart", "rnorm", "runif", "sd", "setNames", "ts", "uniroot", 
+           "rWishart", "rnorm", "runif", "sd", "setNames", "simulate", "ts",
+           "uniroot",
            "var", "weighted.mean", "weights")
 importFrom("utils", "browseURL", "edit",
            "flush.console", "getFromNamespace", "object.size",
@@ -127,3 +132,10 @@ S3method(vcov, iwlsm)
 S3method(print, chains.data.frame)
 S3method(print, influenceTable)
 S3method(print, selectionTable)
+S3method(print, sienaBayesFit)
+S3method(test_parameter, sienaBayesFit)
+S3method(summary, sienaBayesFit)
+S3method(simulate, sienaBayesFit)
+S3method(print, summary.sienaBayesFit)
+S3method(print, multipleBayesTest)
+S3method(plot, multipleBayesTest)

@@ -117,20 +117,16 @@ void NetworkEffect::preprocessEgo(int ego)
 
 
 /**
- * Returns if there is a tie from the current ego to the given alter.
+ * Default batched contributions: one virtual calculateContribution call per
+ * alter (exactly what the per-alter loop in NetworkVariable did before).
  */
-bool NetworkEffect::outTieExists(int alter) const
+void NetworkEffect::calculateContributions(const int * alters, int count,
+	double * out) const
 {
-	return this->lpNetworkCache->outTieExists(alter);
-}
-
-
-/**
- * Returns if there is a tie from the given alter to the current ego.
- */
-bool NetworkEffect::inTieExists(int alter) const
-{
-	return this->lpNetworkCache->inTieExists(alter);
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->calculateContribution(alters[k]);
+	}
 }
 
 
@@ -219,6 +215,69 @@ double NetworkEffect::statistic(const Network * pSummationTieNetwork)
 {
 	return statistic(pSummationTieNetwork, false).first;
 }
+
+void NetworkEffect::evaluationStatistics(
+	const vector<NetworkEffect *> & rEffects,
+	bool needActorStatistics,
+	vector<pair<double, double *> > & rResults)
+{
+	rResults.assign(rEffects.size(), make_pair(0.0, (double *) 0));
+	if (rEffects.empty())
+	{
+		return;
+	}
+
+	const Network * pNetwork = rEffects[0]->pNetwork();
+	Cache * pCache = rEffects[0]->pCache();
+	bool shared = true;
+	for (unsigned k = 0; k < rEffects.size(); k++)
+	{
+		if (rEffects[k]->pNetwork() != pNetwork ||
+			rEffects[k]->pCache() != pCache)
+		{
+			shared = false;
+		}
+	}
+	if (!shared)
+	{
+		for (unsigned k = 0; k < rEffects.size(); k++)
+		{
+			rResults[k] = rEffects[k]->evaluationStatistic(needActorStatistics);
+		}
+		return;
+	}
+
+	int n = pNetwork->n();
+	for (unsigned k = 0; k < rEffects.size(); k++)
+	{
+		rEffects[k]->initializeStatisticCalculation();
+		if (needActorStatistics)
+		{
+			rResults[k].second = new double[n];
+		}
+	}
+	for (int i = 0; i < n; i++)
+	{
+		pCache->initialize(i);
+		for (unsigned k = 0; k < rEffects.size(); k++)
+		{
+			NetworkEffect * pEffect = rEffects[k];
+			pEffect->preprocessEgo(i);
+			pEffect->onNextEgo(i);
+			double egoValue = pEffect->egoStatistic(i, pNetwork);
+			if (needActorStatistics)
+			{
+				rResults[k].second[i] = egoValue;
+			}
+			rResults[k].first += egoValue;
+		}
+	}
+	for (unsigned k = 0; k < rEffects.size(); k++)
+	{
+		rEffects[k]->cleanupStatisticCalculation();
+	}
+}
+
 
 pair<double,double *> NetworkEffect::statistic(const Network * pSummationTieNetwork, bool needActorStatistics)
 {

@@ -44,6 +44,7 @@ public:
 	virtual bool networkMiniStep() const;
 	inline int alter() const;
 	virtual void makeChange(DependentVariable * pVariable);
+	virtual void undoChange(DependentVariable * pVariable);
 	virtual bool missing(int period) const;
 	virtual bool missingStart(int period) const;
 	virtual bool missingEnd(int period) const;

@@ -4,6 +4,7 @@
 ^pkgdown$
 ^\.github$
 ^\.git$
+^dev$
 ^checkEffects.R$
 ^checkTheEffects.R$
 ^checkEffects*.out$
@@ -18,3 +19,10 @@ man/Show.*
 ^vignettes/articles$
 ^CLAUDE\.md$
 ^\.claude$
+^\.lintr$
+^add_effects\.sh$
+^tests/benchmarks$
+^tests/testthat$
+^\.vscode$
+^update_sources_unix\.sh$
+Rsiena.Rcheck/*

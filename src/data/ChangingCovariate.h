@@ -34,8 +34,12 @@ public:
 	void missing(int i, int observation, bool missing);
 	double min() const;
 	double max() const;
+	int observationCount() const { return this->lobservationCount; }
 
 private:
+	// The number of observations (periods) stored per actor
+	int lobservationCount {};
+
 	// The values of the covariate per each actor and observation
 	double ** lvalues {};
 	double lmin {};

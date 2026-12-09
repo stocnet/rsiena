@@ -162,6 +162,17 @@ reference:
       - set_algorithm
       - siena
       - sienaFit.methods
+  - title: "Bayesian estimation"
+    desc: |
+      Bayesian estimation of multi-group models (multiSiena, part of RSiena).
+    contents:
+      - multi_siena
+      - get_priors
+      - print.sienaBayesFit
+      - extract_sienaBayesFit
+      - bayesTest
+      - print.bayesTest
+      - simulate.sienaBayesFit
   - title: "Test"
     desc: |
       Functions for parameter tests, time heterogeneity, and goodness of fit.
@@ -195,9 +206,11 @@ reference:
       - hn3401
       - tmp3
       - tmp4
+      - smallNetworks
   - title: "Utilities"
     contents:
       - transformScript
+      - install_lto
       - xtable
       - allEffects
       - simstats0c

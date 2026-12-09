@@ -27,6 +27,7 @@ ChangingCovariate::ChangingCovariate(std::string name,
 	const ActorSet * pActorSet,
 	int observationCount) : Covariate(name, pActorSet)
 {
+	this->lobservationCount = observationCount;
 	this->lvalues = new double * [pActorSet->n()];
 	this->lmissing = new bool * [pActorSet->n()];
 	

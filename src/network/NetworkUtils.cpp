@@ -42,6 +42,50 @@ int commonActorCount(IncidentTieIterator iter1, IncidentTieIterator iter2)
 
 
 /**
+ * The number of ties of symmetricDifference(pNetwork1, pNetwork2), without
+ * creating that network.
+ */
+int symmetricDifferenceCount(const Network * pNetwork1,
+	const Network * pNetwork2)
+{
+	int count = 0;
+	for (int i = 0; i < pNetwork1->n(); i++)
+	{
+		IncidentTieIterator iter1 = pNetwork1->outTies(i);
+		IncidentTieIterator iter2 = pNetwork2->outTies(i);
+		while (iter1.valid() && iter2.valid())
+		{
+			if (iter1.actor() < iter2.actor())
+			{
+				count++;
+				iter1.next();
+			}
+			else if (iter1.actor() > iter2.actor())
+			{
+				count++;
+				iter2.next();
+			}
+			else
+			{
+				iter1.next();
+				iter2.next();
+			}
+		}
+		while (iter1.valid())
+		{
+			count++;
+			iter1.next();
+		}
+		while (iter2.valid())
+		{
+			count++;
+			iter2.next();
+		}
+	}
+	return count;
+}
+
+/**
  * Creates a new network representing the symmetric difference of the
  * two given networks.
  */

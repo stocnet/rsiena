@@ -70,18 +70,37 @@ siena07Gui <- function(tt, getDocumentation=FALSE)
     label3 <- tcltk::tklabel(frame, text='Quasi-autocorrelations')
     label4 <- tcltk::tklabel(frame, text='Deviation values')
 
+    label0 <- tcltk::tklabel(frame, text='Effect')
+    tcltk::tkgrid.configure(label0, column=0, row=4, padx=10)
     tcltk::tkgrid.configure(label2, column=1, columnspan=2, row=4, padx=10)
     tcltk::tkgrid.configure(label3, column=3, row=4, padx=10)
     tcltk::tkgrid.configure(label4, column=4, row=4, padx=10)
 
+    ## The effect names and the three value columns, one line per parameter,
+    ## scrolled together by one scrollbar (and by the mouse wheel in any).
+    text0 <- tcltk::tktext(frame, height=6, width=30, wrap='none')
     text1 <- tcltk::tktext(frame, height=6, width=14)
-
     text2 <- tcltk::tktext(frame, height=6, width=14)
     text3 <- tcltk::tktext(frame, height=6, width=14)
+    texts <- list(text0, text1, text2, text3)
+    scrollbar <- tcltk::tkscrollbar(frame, orient='vertical',
+        command=function(...) for (w in texts) tcltk::tkyview(w, ...))
+    for (w in texts)
+    {
+        ## (...), not (first, last): tcltk would read named arguments as
+        ## %-substitutions
+        tcltk::tkconfigure(w, yscrollcommand=function(...)
+        {
+            view <- c(...)
+            tcltk::tkset(scrollbar, view[1], view[2])
+            for (other in texts) tcltk::tkyview.moveto(other, view[1])
+        })
+    }
+    tcltk::tkgrid.configure(text0, column=0, row=5, padx=10, pady=5)
     tcltk::tkgrid.configure(text1, column=1, columnspan=2, row=5, padx=20, pady=5)
-
     tcltk::tkgrid.configure(text2, column=3, row=5, padx=20)
     tcltk::tkgrid.configure(text3, column=4, row=5, padx=20)
+    tcltk::tkgrid.configure(scrollbar, column=5, row=5, sticky='ns')
     ilcampo <- tcltk::tclVar()
     tcltk::tcl("image", "create", "photo", ilcampo, file=imagepath)
     frame2 <- tcltk::tkframe(tt, width=300, height=300, relief='ridge')
@@ -92,7 +111,7 @@ siena07Gui <- function(tt, getDocumentation=FALSE)
     tcltk::tkgrab.set(tt)
     tcltk::tcl('update')
     tcltk::tkfocus(tt)
-    list(tt=tt, pb=progressbar, earlyEndPhase2=button2, current=text1,
+    list(tt=tt, pb=progressbar, earlyEndPhase2=button2, names=text0, current=text1,
          quasi=text2, deviations=text3, phase=phase, subphase=subphase,
          iteration=iteration, subphaselabel=subphaselabel,
 		 phaselabel=phaselabel)

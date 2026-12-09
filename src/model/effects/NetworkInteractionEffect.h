@@ -12,6 +12,7 @@
 #ifndef NETWORKINTERACTIONEFFECT_H_
 #define NETWORKINTERACTIONEFFECT_H_
 
+#include <vector>
 #include "NetworkEffect.h"
 
 namespace siena
@@ -36,6 +37,8 @@ public:
 	virtual void preprocessEgo(int ego);
 
 	virtual double calculateContribution(int alter) const;
+	void calculateContributions(const int * alters, int count,
+		double * out) const override;
 	virtual bool egoEffect() const;
 
 protected:
@@ -52,6 +55,10 @@ private:
 	NetworkEffect * lpEffect1;
 	NetworkEffect * lpEffect2;
 	NetworkEffect * lpEffect3;
+
+	// Work buffers for the batched contributions of the components.
+	mutable std::vector<double> lbuffer2;
+	mutable std::vector<double> lbuffer3;
 };
 
 }

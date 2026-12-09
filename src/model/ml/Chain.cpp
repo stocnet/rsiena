@@ -8,6 +8,9 @@
  * Description: This file contains the implementation of the class Chain.
  *****************************************************************************/
 
+#include <atomic>
+#include <limits>
+#include <algorithm>
 #include <vector>
 #include <stdexcept>
 #include <string>
@@ -45,8 +48,16 @@ SEXP getMiniStepDF(const MiniStep& miniStep);
 /**
  * Creates an empty chain.
  */
+namespace
+{
+// Serial numbers of chain objects (chains may be created in threads)
+std::atomic<long> chainSerial(0);
+}
+
 Chain::Chain(Data * pData)
 {
+	this->lserial = ++chainSerial;
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	this->lpFirst = new MiniStep(0, 0);
 	this->lpLast = new MiniStep(0, 0);
 
@@ -97,6 +108,7 @@ Chain::~Chain()
  */
 void Chain::setupInitialState(bool copyValues)
 {
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	delete this->lpInitialState;
 	this->lpInitialState =
 		new State(this->lpData, this->lperiod, copyValues);
@@ -124,6 +136,7 @@ void Chain::clear()
 
 	this->lpFirst->pNext(this->lpLast);
 	this->lpLast->pPrevious(this->lpFirst);
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 
 	this->lminiSteps.clear();
 	this->lminiSteps.push_back(this->lpLast);
@@ -175,6 +188,8 @@ void Chain::insertBefore(MiniStep * pNewMiniStep, MiniStep * pExistingMiniStep)
 
 		this->resetOrderingKeys();
 	}
+	this->lminChangedKey =
+		std::min(this->lminChangedKey, pNewMiniStep->orderingKey());
 
 	// Update the array of diagonal ministeps
 
@@ -227,6 +242,8 @@ void Chain::insertBefore(MiniStep * pNewMiniStep, MiniStep * pExistingMiniStep)
  */
 void Chain::remove(MiniStep * pMiniStep)
 {
+	this->lminChangedKey =
+		std::min(this->lminChangedKey, pMiniStep->orderingKey());
 	MiniStep * pPrevious = pMiniStep->pPrevious();
 	MiniStep * pPreviousWithSameOption = pMiniStep->pPreviousWithSameOption();
 
@@ -239,11 +256,10 @@ void Chain::remove(MiniStep * pMiniStep)
 
 	// Next and previous pointers to ministeps of the same option
 
-	if (this->lfirstMiniStepPerOption[*pMiniStep->pOption()] ==
-		pMiniStep)
+	MiniStep *& rFirst = this->lfirstMiniStepPerOption[*pMiniStep->pOption()];
+	if (rFirst == pMiniStep)
 	{
-		this->lfirstMiniStepPerOption[*pMiniStep->pOption()] =
-			pMiniStep->pNextWithSameOption();
+		rFirst = pMiniStep->pNextWithSameOption();
 	}
 
 	if (pMiniStep->pNextWithSameOption())
@@ -562,7 +578,7 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 		//	{
 		//		Rf_PrintValue(getMiniStepDF(*miniSteps[i]));
 		//	}
-			Rf_error("Cannot create minimal chain due to constraints");
+			throw std::runtime_error("Cannot create minimal chain due to constraints");
 		}
 	}
 }
@@ -601,6 +617,7 @@ void Chain::onReciprocalRateChange(const MiniStep * pMiniStep, double newValue)
  */
 void Chain::changeInitialState(const MiniStep * pMiniStep)
 {
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	//Rprintf("%d change\n",this->lperiod);
 //	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 	if (pMiniStep->networkMiniStep())
@@ -808,11 +825,21 @@ void Chain::clearEndStateDifferences()
 }
 
 /**
+ * Starts a new record of changes (see Chain.h).
+ */
+void Chain::markStateBase()
+{
+	this->lminChangedKey = std::numeric_limits<double>::infinity();
+}
+
+
+/**
  * Assigns new ordering keys for the ministeps of this chain. The new
  * ordering key of a ministep is its index in the list.
  */
 void Chain::resetOrderingKeys()
 {
+	this->lminChangedKey = -std::numeric_limits<double>::infinity();
 	int key = 0;
 	MiniStep * pMiniStep = this->lpFirst;
 
@@ -831,8 +858,9 @@ void Chain::resetOrderingKeys()
  */
 void Chain::updateSameOptionPointersOnInsert(MiniStep * pNewMiniStep)
 {
-	MiniStep * pFirstMiniStep =
+	MiniStep *& rFirstMiniStep =
 		this->lfirstMiniStepPerOption[*pNewMiniStep->pOption()];
+	MiniStep * pFirstMiniStep = rFirstMiniStep;
 
 	if (!pFirstMiniStep ||
 		pFirstMiniStep->orderingKey() > pNewMiniStep->orderingKey())
@@ -846,8 +874,7 @@ void Chain::updateSameOptionPointersOnInsert(MiniStep * pNewMiniStep)
 			pFirstMiniStep->pPreviousWithSameOption(pNewMiniStep);
 		}
 
-		this->lfirstMiniStepPerOption[*pNewMiniStep->pOption()] =
-			pNewMiniStep;
+		rFirstMiniStep = pNewMiniStep;
 	}
 	else
 	{
@@ -1150,8 +1177,7 @@ int Chain::intervalLength(const MiniStep * pFirstMiniStep,
 MiniStep * Chain::firstMiniStepForOption(const Option & rOption) const
 {
 	MiniStep * pMiniStep = 0;
-	map<const Option, MiniStep *>::const_iterator iter =
-		this->lfirstMiniStepPerOption.find(rOption);
+	auto iter = this->lfirstMiniStepPerOption.find(rOption);
 
 	if (iter != this->lfirstMiniStepPerOption.end())
 	{
@@ -1223,7 +1249,7 @@ MiniStep * Chain::pFirstMiniStepForLink(const MiniStep * pLinkMiniStep) const
 	if (pMiniStep != this->lpLast)
 	{
 	//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
-		Rf_error("There is no last ministep.");
+		throw std::runtime_error("There is no last ministep.");
 	}
 	else
 //		Rprintf("last\n")

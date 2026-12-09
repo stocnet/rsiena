@@ -66,13 +66,11 @@ Network::Network(const Network & rNetwork) {
 	// Copy everything from rNetwork
 
 	for (int i = 0; i < this->ln; i++) {
-		this->lpOutTies[i].insert(rNetwork.lpOutTies[i].begin(),
-				rNetwork.lpOutTies[i].end());
+		this->lpOutTies[i] = rNetwork.lpOutTies[i];
 	}
 
 	for (int i = 0; i < this->lm; i++) {
-		this->lpInTies[i].insert(rNetwork.lpInTies[i].begin(),
-				rNetwork.lpInTies[i].end());
+		this->lpInTies[i] = rNetwork.lpInTies[i];
 	}
 
 	this->ltieCount = rNetwork.ltieCount;
@@ -85,40 +83,55 @@ Network::Network(const Network & rNetwork) {
 Network & Network::operator=(const Network & rNetwork) {
 	if (this != &rNetwork) {
 		fireNetworkDisposeEvent();
-		// Empty the current network structure.
 
-		for (int i = 0; i < this->ln; i++) {
-			this->lpOutTies[i].clear();
-		}
+		if (this->ln == rNetwork.ln && this->lm == rNetwork.lm) {
+			// Same dimensions (the usual case: ML resets the network to the
+			// observation for every Metropolis-Hastings step). Assign the
+			// lists in place; vector assignment reuses the existing
+			// capacity, so this avoids reallocating the arrays and most of
+			// the allocations. The result is the same as below.
+			for (int i = 0; i < this->ln; i++) {
+				this->lpOutTies[i] = rNetwork.lpOutTies[i];
+			}
+			for (int i = 0; i < this->lm; i++) {
+				this->lpInTies[i] = rNetwork.lpInTies[i];
+			}
+		} else {
+			// Empty the current network structure.
 
-		for (int i = 0; i < this->lm; i++) {
-			this->lpInTies[i].clear();
-		}
+			for (int i = 0; i < this->ln; i++) {
+				this->lpOutTies[i].clear();
+			}
 
-		// Store the new size of actor sets
+			for (int i = 0; i < this->lm; i++) {
+				this->lpInTies[i].clear();
+			}
 
-		this->ln = rNetwork.ln;
-		this->lm = rNetwork.lm;
+			// Store the new size of actor sets
 
-		// Reallocate the data structures
+			this->ln = rNetwork.ln;
+			this->lm = rNetwork.lm;
 
-		this->deleteArrays();
-		this->allocateArrays();
+			// Reallocate the data structures
 
-		// Copy everything from rNetwork
+			this->deleteArrays();
+			this->allocateArrays();
 
-		for (int i = 0; i < this->ln; i++) {
-			this->lpOutTies[i].insert(rNetwork.lpOutTies[i].begin(),
-					rNetwork.lpOutTies[i].end());
-		}
+			// Copy everything from rNetwork
 
-		for (int i = 0; i < this->lm; i++) {
-			this->lpInTies[i].insert(rNetwork.lpInTies[i].begin(),
-					rNetwork.lpInTies[i].end());
+			for (int i = 0; i < this->ln; i++) {
+				this->lpOutTies[i] = rNetwork.lpOutTies[i];
+			}
+
+			for (int i = 0; i < this->lm; i++) {
+				this->lpInTies[i] = rNetwork.lpInTies[i];
+			}
 		}
 
 		this->ltieCount = rNetwork.ltieCount;
 		this->lmodificationCount++;
+		this->llastChangeSender = -1;
+		this->llastChangeReceiver = -1;
 	}
 
 	if (!isOneMode()) {
@@ -145,8 +158,8 @@ Network * Network::clone() const {
 void Network::allocateArrays() {
 	// Allocate data structures
 
-	this->lpOutTies = new std::map<int, int>[this->ln];
-	this->lpInTies = new std::map<int, int>[this->lm];
+	this->lpOutTies = new TieList[arrayCount(this->ln)];
+	this->lpInTies = new TieList[arrayCount(this->lm)];
 }
 
 /**
@@ -175,23 +188,17 @@ Network::~Network() {
 /**
  * Returns the number of actors acting as tie senders in this network.
  */
-int Network::n() const {
-	return this->ln;
-}
+// Network::n() is now inline in Network.h
 
 /**
  * Returns the number of actors acting as tie receivers in this network.
  */
-int Network::m() const {
-	return this->lm;
-}
+// Network::m() is now inline in Network.h
 
 /**
  * Returns the total number of ties of this network
  */
-int Network::tieCount() const {
-	return this->ltieCount;
-}
+// Network::tieCount() is now inline in Network.h
 
 // ----------------------------------------------------------------------------
 // Section: Basic structural operations
@@ -223,10 +230,10 @@ int Network::changeTieValue(int i, int j, int v, ChangeType type) {
 
 	// Retrieve the old value
 	int oldValue = 0;
-	std::map<int, int>& egoMap = lpOutTies[i];
-	std::map<int, int>::iterator iter = egoMap.lower_bound(j);
+	TieList& egoMap = lpOutTies[i];
+	TieList::iterator iter = egoMap.lower_bound(j);
 	// we found the element
-	if (iter != egoMap.end() && !egoMap.key_comp()(j, iter->first)) {
+	if (iter != egoMap.end() && iter->first == j) {
 		oldValue = iter->second;
 	}
 
@@ -243,24 +250,25 @@ int Network::changeTieValue(int i, int j, int v, ChangeType type) {
 	if (oldValue) {
 		if (v == 0) {
 			// A non-zero tie becomes 0. Just remove the corresponding
-			// entries from the maps. Erasing an element pointed to by
-			// an iterator is potentially faster than removing by key,
+			// entries from the lists. Erasing an element pointed to by
+			// an iterator is faster than removing by key,
 			// since we don't have to find the element.
 			egoMap.erase(iter);
 			this->lpInTies[j].erase(i);
 		} else {
 			// the value of the edge has been changed
 			iter->second = v;
-			this->lpInTies[j][i] = v;
+			this->lpInTies[j].set(i, v);
 		}
 	} else if (v) {
-		// iter points to the element right after j. Using this position
-		// as a hint speeds things up.
-		egoMap.insert(iter, std::map<int, int>::value_type(j, v));
-		lpInTies[j].insert(std::map<int, int>::value_type(i, v));
+		// iter points to the element right after j, where (j, v) belongs.
+		egoMap.insert(iter, TieList::value_type(j, v));
+		lpInTies[j].set(i, v);
 	}
 	// Remember that the network has changed
 	this->lmodificationCount++;
+	this->llastChangeSender = i;
+	this->llastChangeReceiver = j;
 
 	// Act on tie withdrawal or introduction.
 	if (oldValue && !v) {
@@ -301,7 +309,7 @@ int Network::tieValue(int i, int j) const {
 	this->checkReceiverRange(j, "tieValue");
 
 	// Look for the tie
-	std::map<int, int>::const_iterator iter = this->lpOutTies[i].find(j);
+	TieList::const_iterator iter = this->lpOutTies[i].find(j);
 
 	// The default value.
 	int v = 0;
@@ -333,6 +341,8 @@ void Network::clear() {
 
 	// The network has changed
 	this->lmodificationCount++;
+	this->llastChangeSender = -1;
+	this->llastChangeReceiver = -1;
 
 	// fire network clear event
 	fireNetworkClearEvent();
@@ -385,8 +395,8 @@ IncidentTieIterator Network::inTies(int i) const {
 /**
  * Returns an iterator over incoming ties of the actor <i>i</i>, with message
  */
-IncidentTieIterator Network::inTies(int i, std::string mess) const {
-	this->checkReceiverRange(i, mess + " inTies");
+IncidentTieIterator Network::inTies(int i, const char * mess) const {
+	this->checkReceiverRange(i, mess, " inTies");
 	return IncidentTieIterator(this->lpInTies[i]);
 }
 
@@ -547,43 +557,30 @@ int Network::maxTieCount() const {
 // ----------------------------------------------------------------------------
 
 /**
- * Tests if the given actor is in the valid range of senders and throws an
- * std::out_of_range exception, if not.
+ * Throws the std::out_of_range exception for an invalid sender (the check
+ * itself is inline in Network.h).
  */
-void Network::checkSenderRange(int i) const {
-	if (i < 0 || i >= this->ln) {
-		throw std::out_of_range(
-				"The number " + toString(i) + " is not in the range [0,"
-						+ toString(this->ln)
-						+ ") of actors acting as senders of ties");
-	}
+void Network::throwSenderRange(int i) const {
+	throw std::out_of_range(
+			"The number " + toString(i) + " is not in the range [0,"
+					+ toString(this->ln)
+					+ ") of actors acting as senders of ties");
 }
 
 /**
- * Tests if the given actor is in the valid range of receivers and throws an
- * std::out_of_range exception, if not.
+ * Throws the std::out_of_range exception for an invalid receiver, with the
+ * optional message (and suffix) in front, as before.
  */
-void Network::checkReceiverRange(int i) const {
-	if (i < 0 || i >= this->lm) {
-		throw std::out_of_range(
-				"The number " + toString(i) + " is not in the range [0,"
-						+ toString(this->lm)
-						+ ") of nodes acting as receivers of ties");
+void Network::throwReceiverRange(int i, const char * message,
+	const char * suffix) const {
+	std::string prefix;
+	if (message) {
+		prefix = std::string(message) + (suffix ? suffix : "") + ": ";
 	}
-}
-
-
-/**
- * Tests if the given actor is in the valid range of receivers and throws an
- * std::out_of_range exception, if not; with an additional message
- */
-void Network::checkReceiverRange(int i, std::string message) const {
-	if (i < 0 || i >= this->lm) {
-		throw std::out_of_range(
-				message + ": The number " + toString(i) + 
-				" is not in the range [0," + toString(this->lm)
-						+ ") of nodes acting as receivers of ties");
-	}
+	throw std::out_of_range(
+			prefix + "The number " + toString(i) +
+			" is not in the range [0," + toString(this->lm)
+					+ ") of nodes acting as receivers of ties");
 }
 
 /**

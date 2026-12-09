@@ -12,7 +12,7 @@
 #ifndef INCIDENTTIEITERATOR_H_
 #define INCIDENTTIEITERATOR_H_
 
-#include <map>
+#include "TieList.h"
 
 #include "iterators/ITieIterator.h"
 
@@ -77,21 +77,19 @@ public:
 	IncidentTieIterator* clone() const;
 
 private:
-	IncidentTieIterator(const std::map<int, int> & ties);
-	IncidentTieIterator(const std::map<int, int> & ties, int lowerBound);
+	IncidentTieIterator(const TieList & ties);
+	IncidentTieIterator(const TieList & ties, int lowerBound);
 
 
 	/////////////////////////////////////////////////////////
 	//NEVER CHANGE THIS ORDERING!!! CHECK INITIALIZATION LIST
 	/////////////////////////////////////////////////////////
 
-	// Points to the start element
-	std::map<int, int>::const_iterator lstart;
-	// Points to the current element in the underlying map
-	std::map<int, int>::const_iterator lcurrent;
-
-	// Points to the end of the underlying map
-	std::map<int, int>::const_iterator lend;
+	// Pointers into the pairs of the underlying TieList (null for the
+	// dummy iterator): the start, current and end element.
+	const TieList::value_type * lstart;
+	const TieList::value_type * lcurrent;
+	const TieList::value_type * lend;
 };
 
 }

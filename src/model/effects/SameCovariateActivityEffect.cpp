@@ -181,4 +181,52 @@ double SameCovariateActivityEffect::tieStatistic(int alter)
 	}
 }
 
+/**
+ * Batched contributions: the count over the ego's out-ties does not depend
+ * on the alter and is computed once (same values as calculateContribution).
+ */
+void SameCovariateActivityEffect::calculateContributions(const int * alters,
+	int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	double myvalue = this->value(this->ego());
+	const Network * pNetwork = this->pNetwork();
+	double egoCount = 0;
+	for (IncidentTieIterator iter = pNetwork->outTies(this->ego());
+		iter.valid();
+		iter.next())
+	{
+		int h = iter.actor();
+		if (lsame ? lcondition1(h, myvalue) : lcondition2(h, myvalue))
+		{
+			egoCount++;
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		double contribution = 0;
+		if ((lsame) && (lrecip | (fabs(this->value(alter) - myvalue) < EPSILON)))
+		{
+			contribution = egoCount;
+			if (this->outTieExists(alter))
+			{
+				contribution--;
+			}
+		}
+		if ((!lsame) && (lrecip | (fabs(this->value(alter) - myvalue) >= EPSILON)))
+		{
+			contribution = egoCount;
+			if (this->outTieExists(alter))
+			{
+				contribution--;
+			}
+		}
+		out[k] = changeStat(contribution);
+	}
+}
+
 }

@@ -1,0 +1,1158 @@
+diff --git a/src/model/variables/NetworkVariable.cpp b/src/model/variables/NetworkVariable.cpp
+index 91f980f..e0077b6 100644
+--- a/src/model/variables/NetworkVariable.cpp
++++ b/src/model/variables/NetworkVariable.cpp
+@@ -40,7 +40,19 @@
+ #include "model/filters/PermittedChangeFilter.h"
+ #include "model/ml/Chain.h"
+ #include "model/settings/Setting.h"
+-
++#include "model/State.h"
++#include "model/effects/NetworkInteractionEffect.h"
++#include "data/Data.h"
++#include "data/ConstantCovariate.h"
++#include "data/ChangingCovariate.h"
++#include "data/BehaviorLongitudinalData.h"
++
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <map>
++#include <unordered_map>
+ #include <algorithm>
+ #include <vector>
+ #include <cmath>
+@@ -225,6 +237,25 @@ NetworkVariable::NetworkVariable(NetworkLongitudinalData * pData,
+ 	this->lpNetworkCache =
+ 		pSimulation->pCache()->pNetworkCache(this->lpNetwork);
+ 
++	// fast paths by contribution class (see calculateTieFlipContributions)
++	const char * fastMode = getenv("RSIENA_FASTPATH");
++	if (fastMode)
++	{
++		string mode(fastMode);
++		if (mode == "0" || mode == "off")
++		{
++			this->lfastMode = 0;
++		}
++		else if (mode == "check")
++		{
++			this->lfastMode = 2;
++		}
++		else if (mode == "probe")
++		{
++			this->lfastMode = 3;
++		}
++	}
++
+ 	this->lalter = 0;
+ 
+ 	this->lnetworkModelType = NetworkModelType(pData->modelType());
+@@ -263,6 +294,10 @@ NetworkVariable::NetworkVariable(NetworkLongitudinalData * pData,
+  */
+ NetworkVariable::~NetworkVariable()
+ {
++	if (this->lfastMode == 3)
++	{
++		this->writeProbe();
++	}
+ 	for (int i = 0; i < numberSettings(); i++) {
+ 		lsettings[i]->terminateSetting(lpNetwork);
+ 	}
+@@ -455,6 +490,11 @@ void NetworkVariable::initialize(int period)
+ 		(*this->lpNetwork) = (*this->lpData->pNetwork(period));
+ 	}
+ 
++	// the contribution classes are assigned again for this period (the
++	// effects are initialized for it), and nothing kept is valid any more
++	this->lclassesReady = false;
++	this->lsynced = false;
++
+ 	// Initialize the counters with all structural ties, including those to
+ 	// inactive actors.
+ 
+@@ -993,6 +1033,830 @@ void NetworkVariable::calculatePermissibleChanges()
+ }
+ 
+ 
++// ----------------------------------------------------------------------------
++// Section: Fast paths by contribution class
++// ----------------------------------------------------------------------------
++
++namespace
++{
++// The kind of the variable named by an interaction name of an effect.
++string variableKind(const Data * pData, const string & name)
++{
++	if (name.empty())
++	{
++		return "-";
++	}
++	if (pData->pConstantCovariate(name) || pData->pChangingCovariate(name))
++	{
++		return "cov";
++	}
++	if (pData->pBehaviorData(name) || pData->pContinuousData(name))
++	{
++		return "beh";
++	}
++	if (pData->pNetworkData(name))
++	{
++		return "net";
++	}
++	if (pData->pConstantDyadicCovariate(name) ||
++		pData->pChangingDyadicCovariate(name))
++	{
++		return "dyad";
++	}
++	return "?";
++}
++
++bool sameBits(double a, double b)
++{
++	return std::memcmp(&a, &b, sizeof(double)) == 0;
++}
++
++const char * className(int cls)
++{
++	static const char * names[] = {"dense", "N1", "N2", "alter", "category"};
++	return names[cls];
++}
++
++// The classes of the effects, by "function|shortName|kind of interaction1|
++// kind of interaction2" (kinds: - none, cov covariate, beh behavior, net
++// network, dyad dyadic covariate). Established with RSIENA_FASTPATH=probe
++// on several data sets and checked with RSIENA_FASTPATH=check (see
++// dev/CHANGES_robert.md); effects not listed are computed for all alters.
++int tableClass(const string & key)
++{
++	static const std::unordered_map<string, int> table = {
++#include "ContributionClassTable.h"
++	};
++	std::unordered_map<string, int>::const_iterator iter = table.find(key);
++	return iter == table.end() ? 0 : iter->second;
++}
++}
++
++/**
++ * The class of an effect (from the table), and its key. For a user-defined
++ * interaction the class follows from its components: all N1 gives N1; all
++ * N1 or N2 gives N2; all ALTER gives ALTER (the product is then also a
++ * function of the alter's state alone); otherwise DENSE.
++ */
++int NetworkVariable::componentClass(NetworkEffect * pEffect,
++	string & rKey) const
++{
++	NetworkInteractionEffect * pInteraction =
++		dynamic_cast<NetworkInteractionEffect *>(pEffect);
++	if (pInteraction)
++	{
++		int classes[3];
++		int count = 0;
++		rKey += "interaction(";
++		for (int k = 0; k < 3; k++)
++		{
++			NetworkEffect * pComponent = pInteraction->pComponent(k);
++			if (pComponent)
++			{
++				if (k > 0)
++				{
++					rKey += " x ";
++				}
++				classes[count++] = this->componentClass(pComponent, rKey);
++			}
++		}
++		rKey += ")";
++		bool allN1 = true;
++		bool allN = true;
++		bool allAlter = true;
++		for (int k = 0; k < count; k++)
++		{
++			allN1 = allN1 && classes[k] == CC_N1;
++			allN = allN && (classes[k] == CC_N1 || classes[k] == CC_N2);
++			allAlter = allAlter && classes[k] == CC_ALTER;
++		}
++		return allN1 ? CC_N1 : (allN ? CC_N2 : (allAlter ? CC_ALTER : CC_DENSE));
++	}
++	const EffectInfo * pInfo = pEffect->pEffectInfo();
++	const Data * pData = this->pSimulation()->pData();
++	string key = pInfo->effectName() + "|" +
++		variableKind(pData, pInfo->interactionName1()) + "|" +
++		variableKind(pData, pInfo->interactionName2());
++	rKey += key;
++	// a component's contributions are the same in any function: eval
++	return tableClass("eval|" + key);
++}
++
++/**
++ * The categories of the alters for CC_CATEGORY (and the probe): the
++ * distinct (value, missing) of the covariate interaction1 in this period,
++ * or the current value of a behavior variable and its missingness.
++ * categoryCount = 0 if not possible (too many values, other kinds).
++ */
++void NetworkVariable::prepareCategories(ContributionClass & rClass,
++	NetworkEffect * pEffect)
++{
++	rClass.categoryCount = 0;
++	rClass.behaviorValues = 0;
++	rClass.category.clear();
++	if (dynamic_cast<NetworkInteractionEffect *>(pEffect))
++	{
++		return;
++	}
++	const Data * pData = this->pSimulation()->pData();
++	string name = pEffect->pEffectInfo()->interactionName1();
++	if (name.empty())
++	{
++		return;
++	}
++	int m = this->m();
++	int period = this->period();
++	ConstantCovariate * pConstant = pData->pConstantCovariate(name);
++	ChangingCovariate * pChanging = pData->pChangingCovariate(name);
++	BehaviorLongitudinalData * pBehavior = pData->pBehaviorData(name);
++	if (pConstant || (pChanging && period < pChanging->observationCount()))
++	{
++		std::map<pair<double, bool>, int> index;
++		rClass.category.assign(m, -1);
++		for (int a = 0; a < m; a++)
++		{
++			double value = pConstant ? pConstant->value(a) :
++				pChanging->value(a, period);
++			bool missing = pConstant ? pConstant->missing(a) :
++				pChanging->missing(a, period);
++			pair<double, bool> key(value, missing);
++			std::map<pair<double, bool>, int>::iterator iter = index.find(key);
++			if (iter == index.end())
++			{
++				if ((int) index.size() >= 64)
++				{
++					rClass.category.clear();
++					return;
++				}
++				iter = index.insert(make_pair(key, (int) index.size())).first;
++			}
++			rClass.category[a] = iter->second;
++		}
++		rClass.categoryCount = index.size();
++	}
++	else if (pBehavior)
++	{
++		const int * values = this->pSimulation()->pState()->behaviorValues(name);
++		if (!values || pBehavior->max() - pBehavior->min() > 31)
++		{
++			return;
++		}
++		rClass.behaviorValues = values;
++		rClass.behaviorMin = pBehavior->min();
++		rClass.behaviorMissing.assign(m, 0);
++		for (int a = 0; a < m; a++)
++		{
++			rClass.behaviorMissing[a] = pBehavior->missing(period, a) ? 1 : 0;
++		}
++		rClass.categoryCount = 2 * (pBehavior->max() - pBehavior->min() + 1);
++	}
++	rClass.categoryRep.assign(rClass.categoryCount, 0);
++	rClass.categoryStamp.assign(rClass.categoryCount, 0);
++}
++
++/**
++ * The category of the alter (-1: none, the alter is computed).
++ */
++int NetworkVariable::categoryOf(const ContributionClass & rClass,
++	int alter) const
++{
++	if (rClass.behaviorValues)
++	{
++		int c = 2 * (rClass.behaviorValues[alter] - rClass.behaviorMin) +
++			rClass.behaviorMissing[alter];
++		return (c >= 0 && c < rClass.categoryCount) ? c : -1;
++	}
++	return rClass.category.empty() ? -1 : rClass.category[alter];
++}
++
++/**
++ * The class (from the table, or from the components of an interaction) and
++ * the key of an effect in the function of the given type.
++ */
++pair<int, string> NetworkVariable::findContributionClass(
++	NetworkEffect * pEffect, const char * type) const
++{
++	string key;
++	int cls = this->componentClass(pEffect, key);
++	key = string(type) + "|" + key;
++	if (dynamic_cast<NetworkInteractionEffect *>(pEffect) == 0)
++	{
++		cls = tableClass(key);
++	}
++	// N2 is not used outside the probe and check modes: making N2 (the
++	// ties of all neighbours) cost more than it saved (n = 300, 1.7.1)
++	if (cls == CC_N2 && this->lfastMode == 1)
++	{
++		cls = CC_DENSE;
++	}
++	return make_pair(cls, key);
++}
++
++/**
++ * Sets up the class of an effect for the current period.
++ */
++void NetworkVariable::assignContributionClass(ContributionClass & rClass,
++	NetworkEffect * pEffect, ClassChoice & rChoice)
++{
++	rClass = ContributionClass();
++	rClass.key = rChoice.key;
++	rClass.pChoice = &rChoice;
++	rClass.cls = (this->lfastMode == 3) ? CC_DENSE : rChoice.cls;
++	int m = this->m();
++	if (rClass.cls == CC_ALTER || this->lfastMode == 3)
++	{
++		rClass.memo.assign(m, 0);
++		rClass.memoStamp.assign(m, 0);
++	}
++	if (rClass.cls == CC_CATEGORY || this->lfastMode == 3)
++	{
++		this->prepareCategories(rClass, pEffect);
++		if (rClass.cls == CC_CATEGORY && rClass.categoryCount == 0)
++		{
++			rClass.cls = CC_DENSE;
++		}
++	}
++}
++
++/**
++ * Assigns the classes of the evaluation and creation effects for this
++ * period (the endowment effects only concern the alters with a tie, all in
++ * N1, so they are always computed). The probe records of the previous
++ * period are kept.
++ */
++// Probe: adds the records of the current classes to lprobeRecords (by key)
++void NetworkVariable::mergeProbeRecords()
++{
++	for (int f = 0; f < 2; f++)
++	{
++		vector<ContributionClass> & rClasses = f == 0 ?
++			this->levaluationClasses : this->lcreationClasses;
++		for (ContributionClass & rClass : rClasses)
++		{
++			ContributionClass * pRecord = 0;
++			for (ContributionClass & rRecord : this->lprobeRecords)
++			{
++				if (rRecord.key == rClass.key)
++				{
++					pRecord = &rRecord;
++				}
++			}
++			if (!pRecord)
++			{
++				this->lprobeRecords.push_back(ContributionClass());
++				pRecord = &this->lprobeRecords.back();
++				pRecord->key = rClass.key;
++			}
++			pRecord->survive &= rClass.survive;
++			for (int c = 0; c < CC_COUNT; c++)
++			{
++				pRecord->tests[c] += rClass.tests[c];
++			}
++		}
++	}
++	this->levaluationClasses.clear();
++	this->lcreationClasses.clear();
++}
++
++void NetworkVariable::initializeContributionClasses()
++{
++	if (this->lfastMode == 3)
++	{
++		this->mergeProbeRecords();
++	}
++	const vector<Effect *> & rEvaluationEffects =
++		this->pEvaluationFunction()->rEffects();
++	const vector<Effect *> & rCreationEffects =
++		this->pCreationFunction()->rEffects();
++	if (this->levaluationClassKeys.size() != rEvaluationEffects.size() ||
++		this->lcreationClassKeys.size() != rCreationEffects.size())
++	{
++		this->levaluationClassKeys.clear();
++		this->lcreationClassKeys.clear();
++		for (unsigned i = 0; i < rEvaluationEffects.size(); i++)
++		{
++			pair<int, string> found = this->findContributionClass(
++				(NetworkEffect *) rEvaluationEffects[i], "eval");
++			this->levaluationClassKeys.push_back(ClassChoice());
++			this->levaluationClassKeys.back().cls = found.first;
++			this->levaluationClassKeys.back().key = found.second;
++		}
++		for (unsigned i = 0; i < rCreationEffects.size(); i++)
++		{
++			pair<int, string> found = this->findContributionClass(
++				(NetworkEffect *) rCreationEffects[i], "creation");
++			this->lcreationClassKeys.push_back(ClassChoice());
++			this->lcreationClassKeys.back().cls = found.first;
++			this->lcreationClassKeys.back().key = found.second;
++		}
++	}
++	this->levaluationClasses.resize(rEvaluationEffects.size());
++	this->lcreationClasses.resize(rCreationEffects.size());
++	for (unsigned i = 0; i < rEvaluationEffects.size(); i++)
++	{
++		this->assignContributionClass(this->levaluationClasses[i],
++			(NetworkEffect *) rEvaluationEffects[i],
++			this->levaluationClassKeys[i]);
++	}
++	for (unsigned i = 0; i < rCreationEffects.size(); i++)
++	{
++		this->assignContributionClass(this->lcreationClasses[i],
++			(NetworkEffect *) rCreationEffects[i],
++			this->lcreationClassKeys[i]);
++	}
++	this->lpositions.assign(this->m(), 0);
++	this->lpositionTags.assign(this->m(), 0);
++	this->lpositionsAlters = 0;
++	this->lpositionsStamp = 0;
++	for (int f = 0; f < 2; f++)
++	{
++		for (int c = 0; c < 2; c++)
++		{
++			this->lpartitions[f][c].stamp = 0;
++		}
++	}
++	int m = this->m();
++	this->lmarkN1.assign(m, 0);
++	this->lmarkN2.assign(m, 0);
++	this->lactorVersion.assign(m, 0);
++	this->lclassesReady = true;
++}
++
++/**
++ * Per ministep (calculateTieFlipContributions): a new stamp, the versions
++ * of the actors brought up to date with the network (a single tie change
++ * since the last ministep renews the versions of its two actors, anything
++ * else all), and the marks of N1, the alters with a tie to or from ego.
++ */
++void NetworkVariable::startFastMinistep()
++{
++	this->lministepStamp++;
++	this->lmarkN2Ready = false;
++	int count = this->lpNetwork->modificationCount();
++	if (!this->lsynced)
++	{
++		this->lepochVersion = ++this->lversionCounter;
++		this->lsynced = true;
++	}
++	else if (count != this->lsyncedModificationCount)
++	{
++		int sender = this->lpNetwork->lastChangeSender();
++		if (count - this->lsyncedModificationCount == 1 && sender >= 0)
++		{
++			unsigned long long version = ++this->lversionCounter;
++			this->lactorVersion[sender] = version;
++			this->lactorVersion[this->lpNetwork->lastChangeReceiver()] = version;
++		}
++		else
++		{
++			this->lepochVersion = ++this->lversionCounter;
++		}
++	}
++	this->lsyncedModificationCount = count;
++
++	unsigned long long stamp = this->lministepStamp;
++	unsigned long long * marks = this->lmarkN1.data();
++	this->lN1List.clear();
++	for (int direction = 0; direction < 2; direction++)
++	{
++		for (IncidentTieIterator iter = direction == 0 ?
++				this->lpNetwork->outTies(this->lego) :
++				this->lpNetwork->inTies(this->lego);
++			iter.valid(); iter.next())
++		{
++			int a = iter.actor();
++			if (marks[a] != stamp)
++			{
++				marks[a] = stamp;
++				this->lN1List.push_back(a);
++			}
++		}
++	}
++}
++
++/**
++ * The marks of N1 or N2 (== lministepStamp for the members); N2 (N1 and
++ * all actors with a tie to or from a member of N1) is made on first use.
++ */
++const unsigned long long * NetworkVariable::neighbourMarks(int cls)
++{
++	if (cls == CC_N2 && !this->lmarkN2Ready)
++	{
++		unsigned long long stamp = this->lministepStamp;
++		unsigned long long * marks = this->lmarkN2.data();
++		this->lN2List.clear();
++		for (int h : this->lN1List)
++		{
++			if (marks[h] != stamp)
++			{
++				marks[h] = stamp;
++				this->lN2List.push_back(h);
++			}
++			for (int direction = 0; direction < 2; direction++)
++			{
++				for (IncidentTieIterator iter = direction == 0 ?
++						this->lpNetwork->outTies(h) : this->lpNetwork->inTies(h);
++					iter.valid(); iter.next())
++				{
++					int a = iter.actor();
++					if (marks[a] != stamp)
++					{
++						marks[a] = stamp;
++						this->lN2List.push_back(a);
++					}
++				}
++			}
++		}
++		this->lmarkN2Ready = true;
++	}
++	return cls == CC_N2 ? this->lmarkN2.data() : this->lmarkN1.data();
++}
++
++/**
++ * The N1 or N2 partition of the alter list (evaluation or creation) for the
++ * current ministep: the members of N1 / N2 in the list, then the first
++ * alter of the list outside N1 / N2 (representative = its index; -1 if
++ * there is none). Made once per ministep and list.
++ */
++const NetworkVariable::Partition & NetworkVariable::partition(int cls,
++	const int * alters, int count)
++{
++	int list = (alters == this->levaluationAlters.data()) ? 0 : 1;
++	Partition & rPartition = this->lpartitions[list][cls - 1];
++	unsigned long long stamp = this->lministepStamp;
++	if (rPartition.stamp == stamp && rPartition.alters == alters &&
++		rPartition.count == count)
++	{
++		return rPartition;
++	}
++	const unsigned long long * marks = this->neighbourMarks(cls);
++	const vector<int> & rMembers = cls == CC_N1 ? this->lN1List :
++		this->lN2List;
++
++	// positions of the alters in this list
++	if (this->lpositionsStamp != stamp || this->lpositionsAlters != alters)
++	{
++		unsigned long long tag = ++this->lpositionsTag;
++		int * positions = this->lpositions.data();
++		unsigned long long * tags = this->lpositionTags.data();
++		for (int k = 0; k < count; k++)
++		{
++			positions[alters[k]] = k;
++			tags[alters[k]] = tag;
++		}
++		this->lpositionsStamp = stamp;
++		this->lpositionsAlters = alters;
++	}
++	unsigned long long tag = this->lpositionsTag;
++
++	rPartition.gatherAlters.resize(rMembers.size() + 1);
++	rPartition.gatherIndex.resize(rMembers.size() + 1);
++	int gathered = 0;
++	for (int a : rMembers)
++	{
++		if (this->lpositionTags[a] == tag)
++		{
++			rPartition.gatherAlters[gathered] = a;
++			rPartition.gatherIndex[gathered++] = this->lpositions[a];
++		}
++	}
++	rPartition.representative = -1;
++	for (int k = 0; k < count; k++)
++	{
++		if (marks[alters[k]] != stamp)
++		{
++			rPartition.representative = k;
++			rPartition.gatherAlters[gathered] = alters[k];
++			rPartition.gatherIndex[gathered++] = k;
++			break;
++		}
++	}
++	rPartition.gathered = gathered;
++	rPartition.stamp = stamp;
++	rPartition.alters = alters;
++	rPartition.count = count;
++	return rPartition;
++}
++
++/**
++ * The contributions of an effect for the given alters by its class: the
++ * effect's calculateContributions is called for the alters that must be
++ * computed (gathered), the others get the value of a computed alter of the
++ * same class (or kept from an earlier ministep).
++ */
++void NetworkVariable::classContributions(ContributionClass & rClass,
++	NetworkEffect * pEffect, const int * alters, int count, double * out)
++{
++	unsigned long long stamp = this->lministepStamp;
++	this->lgatherAlters.resize(count);
++	this->lgatherIndex.resize(count);
++	this->lgatherValues.resize(count);
++	this->ldeferred.resize(count);
++	int * gatherAlters = this->lgatherAlters.data();
++	int * gatherIndex = this->lgatherIndex.data();
++	double * gatherValues = this->lgatherValues.data();
++	int * deferred = this->ldeferred.data();
++	int gathered = 0;
++	int deferredCount = 0;
++	const unsigned long long * n1 = this->lmarkN1.data();
++
++	if (rClass.cls == CC_N1 || rClass.cls == CC_N2)
++	{
++		// the partition (made once per ministep and list): compute the
++		// neighbours and the representative (last), all others get the
++		// value of the representative
++		const Partition & rPartition = this->partition(rClass.cls, alters,
++			count);
++		if (rPartition.representative < 0)
++		{
++			pEffect->calculateContributions(alters, count, out);
++			return;
++		}
++		pEffect->calculateContributions(rPartition.gatherAlters.data(),
++			rPartition.gathered, gatherValues);
++		std::fill(out, out + count, gatherValues[rPartition.gathered - 1]);
++		const int * index = rPartition.gatherIndex.data();
++		for (int g = 0; g < rPartition.gathered - 1; g++)
++		{
++			out[index[g]] = gatherValues[g];
++		}
++	}
++	else if (rClass.cls == CC_ALTER)
++	{
++		const unsigned long long * versions = this->lactorVersion.data();
++		unsigned long long epoch = this->lepochVersion;
++		double * memo = rClass.memo.data();
++		unsigned long long * memoStamp = rClass.memoStamp.data();
++		for (int k = 0; k < count; k++)
++		{
++			int a = alters[k];
++			unsigned long long kept = memoStamp[a];
++			if (n1[a] != stamp && kept != 0 && kept >= epoch &&
++				kept >= versions[a])
++			{
++				out[k] = memo[a];
++			}
++			else
++			{
++				gatherAlters[gathered] = a;
++				gatherIndex[gathered++] = k;
++			}
++		}
++		pEffect->calculateContributions(gatherAlters, gathered, gatherValues);
++		unsigned long long now = this->lversionCounter;
++		for (int g = 0; g < gathered; g++)
++		{
++			int a = gatherAlters[g];
++			out[gatherIndex[g]] = gatherValues[g];
++			if (n1[a] != stamp)
++			{
++				memo[a] = gatherValues[g];
++				memoStamp[a] = now;
++			}
++		}
++	}
++	else // CC_CATEGORY
++	{
++		int * representatives = rClass.categoryRep.data();
++		unsigned long long * categoryStamp = rClass.categoryStamp.data();
++		for (int k = 0; k < count; k++)
++		{
++			int a = alters[k];
++			int c = n1[a] == stamp ? -1 : this->categoryOf(rClass, a);
++			if (c >= 0 && categoryStamp[c] == stamp)
++			{
++				deferred[deferredCount++] = k;
++				continue;
++			}
++			if (c >= 0)
++			{
++				categoryStamp[c] = stamp;
++				representatives[c] = k;
++			}
++			gatherAlters[gathered] = a;
++			gatherIndex[gathered++] = k;
++		}
++		pEffect->calculateContributions(gatherAlters, gathered, gatherValues);
++		for (int g = 0; g < gathered; g++)
++		{
++			out[gatherIndex[g]] = gatherValues[g];
++		}
++		for (int d = 0; d < deferredCount; d++)
++		{
++			int k = deferred[d];
++			out[k] = out[representatives[this->categoryOf(rClass, alters[k])]];
++		}
++	}
++}
++
++/**
++ * Probe: which classes agree with the contributions computed for all
++ * alters (values). Clears the bit of a class at the first disagreement and
++ * counts the ministeps in which a class was tested.
++ */
++void NetworkVariable::probeContributions(ContributionClass & rClass,
++	const int * alters, int count, const double * values)
++{
++	unsigned long long stamp = this->lministepStamp;
++	for (int cls = CC_N1; cls <= CC_N2; cls++)
++	{
++		const unsigned long long * marks = this->neighbourMarks(cls);
++		int first = -1;
++		bool tested = false;
++		for (int k = 0; k < count; k++)
++		{
++			if (marks[alters[k]] == stamp)
++			{
++				continue;
++			}
++			if (first < 0)
++			{
++				first = k;
++				continue;
++			}
++			tested = true;
++			if (!sameBits(values[k], values[first]))
++			{
++				rClass.survive &= ~(1u << cls);
++			}
++		}
++		if (tested)
++		{
++			rClass.tests[cls]++;
++		}
++	}
++
++	const unsigned long long * n1 = this->lmarkN1.data();
++	const unsigned long long * versions = this->lactorVersion.data();
++	bool tested = false;
++	for (int k = 0; k < count; k++)
++	{
++		int a = alters[k];
++		if (n1[a] == stamp)
++		{
++			continue;
++		}
++		unsigned long long kept = rClass.memoStamp[a];
++		if (kept != 0 && kept >= this->lepochVersion && kept >= versions[a])
++		{
++			tested = true;
++			if (!sameBits(values[k], rClass.memo[a]))
++			{
++				rClass.survive &= ~(1u << CC_ALTER);
++			}
++		}
++		rClass.memo[a] = values[k];
++		rClass.memoStamp[a] = this->lversionCounter;
++	}
++	if (tested)
++	{
++		rClass.tests[CC_ALTER]++;
++	}
++
++	if (rClass.categoryCount > 0)
++	{
++		tested = false;
++		for (int k = 0; k < count; k++)
++		{
++			int a = alters[k];
++			int c = n1[a] == stamp ? -1 : this->categoryOf(rClass, a);
++			if (c < 0)
++			{
++				continue;
++			}
++			if (rClass.categoryStamp[c] != stamp)
++			{
++				rClass.categoryStamp[c] = stamp;
++				rClass.categoryRep[c] = k;
++				continue;
++			}
++			tested = true;
++			if (!sameBits(values[k], values[rClass.categoryRep[c]]))
++			{
++				rClass.survive &= ~(1u << CC_CATEGORY);
++			}
++		}
++		if (tested)
++		{
++			rClass.tests[CC_CATEGORY]++;
++		}
++	}
++	else
++	{
++		rClass.survive &= ~(1u << CC_CATEGORY);
++	}
++}
++
++/**
++ * The contributions of an effect for the given alters, by the mode: fast
++ * (by class), check (both, error on any difference), probe (all alters,
++ * recording which classes hold), or all alters.
++ */
++void NetworkVariable::effectContributions(ContributionClass & rClass,
++	NetworkEffect * pEffect, const int * alters, int count, double * out)
++{
++	if (!this->lfastActive || count == 0 ||
++		(rClass.cls == CC_DENSE && this->lfastMode != 3))
++	{
++		pEffect->calculateContributions(alters, count, out);
++		return;
++	}
++	if (this->lfastMode == 1)
++	{
++		// The first 2 * 32 calls of a period alternate between the class
++		// path and all alters, timed; afterwards the faster one is used
++		// (the class path only if clearly faster). Both give the same
++		// values: the choice affects the time only.
++		const int calibrationCalls = 64;
++		ClassChoice & rChoice = *rClass.pChoice;
++		if (rChoice.calls < calibrationCalls)
++		{
++			bool fast = (rChoice.calls & 1) != 0;
++			std::chrono::steady_clock::time_point start =
++				std::chrono::steady_clock::now();
++			if (fast)
++			{
++				this->classContributions(rClass, pEffect, alters, count, out);
++			}
++			else
++			{
++				pEffect->calculateContributions(alters, count, out);
++			}
++			double elapsed = std::chrono::duration<double>(
++				std::chrono::steady_clock::now() - start).count();
++			(fast ? rChoice.fastTime : rChoice.denseTime) += elapsed;
++			if (++rChoice.calls == calibrationCalls)
++			{
++				rChoice.useFast = rChoice.fastTime < 0.85 * rChoice.denseTime;
++			}
++		}
++		else if (rChoice.useFast)
++		{
++			this->classContributions(rClass, pEffect, alters, count, out);
++		}
++		else
++		{
++			pEffect->calculateContributions(alters, count, out);
++		}
++		return;
++	}
++	pEffect->calculateContributions(alters, count, out);
++	if (this->lfastMode == 3)
++	{
++		this->probeContributions(rClass, alters, count, out);
++		return;
++	}
++	this->lcheckValues.resize(count);
++	this->classContributions(rClass, pEffect, alters, count,
++		this->lcheckValues.data());
++	for (int k = 0; k < count; k++)
++	{
++		if (!sameBits(out[k], this->lcheckValues[k]))
++		{
++			char buffer[200];
++			snprintf(buffer, sizeof(buffer),
++				" (class %s): ego %d, alter %d, %.17g instead of %.17g",
++				className(rClass.cls), this->lego + 1, alters[k] + 1,
++				this->lcheckValues[k], out[k]);
++			throw std::runtime_error("RSIENA_FASTPATH check failed for " +
++				rClass.key + buffer);
++		}
++	}
++}
++
++/**
++ * Probe: appends per effect key the classes that held throughout and the
++ * number of ministeps in which each was tested to the file
++ * RSIENA_FASTPATH_PROBE_FILE.
++ */
++void NetworkVariable::writeProbe() const
++{
++	const char * fileName = getenv("RSIENA_FASTPATH_PROBE_FILE");
++	if (!fileName)
++	{
++		return;
++	}
++	// the current period's records too
++	const_cast<NetworkVariable *>(this)->mergeProbeRecords();
++	FILE * file = fopen(fileName, "a");
++	if (!file)
++	{
++		return;
++	}
++	for (const ContributionClass & rRecord : this->lprobeRecords)
++	{
++		fprintf(file, "%s", rRecord.key.c_str());
++		for (int c = CC_N1; c < CC_COUNT; c++)
++		{
++			fprintf(file, "\t%d\t%lld", (rRecord.survive >> c) & 1,
++				rRecord.tests[c]);
++		}
++		fprintf(file, "\n");
++	}
++	fclose(file);
++}
++
++
+ /**
+  * For each alter, this method calculates the contribution of each evaluation,
+  * endowment, and tie creation effect if a tie from the ego to this alter was
+@@ -1142,6 +2006,46 @@ void NetworkVariable::calculateTieFlipContributions()
+ 		delete permIter;
+ 	}
+ 
++	// Fast paths by contribution class: one-mode, not symmetric, no settings
++	this->lfastActive = this->lfastMode != 0 && curSetting == 0 &&
++		this->loneMode && !this->symmetric();
++	if (this->lfastActive && !this->lclassesReady)
++	{
++		this->initializeContributionClasses();
++		this->lfastIdle = false;
++		this->lfastSettled = false;
++	}
++	if (this->lfastActive && this->lfastMode == 1 && !this->lfastSettled)
++	{
++		// calibration done for all classified effects? If none of them
++		// uses its class path, nothing is kept up to date any more in
++		// this period (the classes are assigned again in the next).
++		bool settled = true;
++		bool anyFast = false;
++		for (int f = 0; f < 2; f++)
++		{
++			for (const ContributionClass & rClass : f == 0 ?
++				this->levaluationClasses : this->lcreationClasses)
++			{
++				if (rClass.cls != CC_DENSE)
++				{
++					settled = settled && rClass.pChoice->calls >= 64;
++					anyFast = anyFast || rClass.pChoice->useFast;
++				}
++			}
++		}
++		this->lfastSettled = settled;
++		this->lfastIdle = settled && !anyFast;
++	}
++	if (this->lfastIdle)
++	{
++		this->lfastActive = false;
++	}
++	if (this->lfastActive)
++	{
++		this->startFastMinistep();
++	}
++
+ 	// The evaluation logits are accumulated in the contiguous array
+ 	// evalLogits (index k) and copied to logits[alter] afterwards; the sign
+ 	// of each alter (-1 for a withdrawal) was stored in pass 1. Every logit
+@@ -1158,8 +2062,16 @@ void NetworkVariable::calculateTieFlipContributions()
+ 	{
+ 		NetworkEffect * pEffect = (NetworkEffect *) rEvaluationEffects[i];
+ 		const double parameter = pEffect->parameter();
+-		pEffect->calculateContributions(evaluationAlters,
+-			evaluationAlterCount, buffer);
++		if (this->lfastActive)
++		{
++			this->effectContributions(this->levaluationClasses[i], pEffect,
++				evaluationAlters, evaluationAlterCount, buffer);
++		}
++		else
++		{
++			pEffect->calculateContributions(evaluationAlters,
++				evaluationAlterCount, buffer);
++		}
+ 		if (storeContributions)
+ 		{
+ 			for (int k = 0; k < evaluationAlterCount; k++)
+@@ -1206,8 +2118,16 @@ void NetworkVariable::calculateTieFlipContributions()
+ 	{
+ 		NetworkEffect * pEffect = (NetworkEffect *) rCreationEffects[i];
+ 		const double parameter = pEffect->parameter();
+-		pEffect->calculateContributions(creationAlters,
+-			creationAlterCount, buffer);
++		if (this->lfastActive)
++		{
++			this->effectContributions(this->lcreationClasses[i], pEffect,
++				creationAlters, creationAlterCount, buffer);
++		}
++		else
++		{
++			pEffect->calculateContributions(creationAlters,
++				creationAlterCount, buffer);
++		}
+ 		for (int k = 0; k < creationAlterCount; k++)
+ 		{
+ 			int a = creationAlters[k];
+diff --git a/src/model/variables/NetworkVariable.h b/src/model/variables/NetworkVariable.h
+index 81c3c2d..e33a488 100644
+--- a/src/model/variables/NetworkVariable.h
++++ b/src/model/variables/NetworkVariable.h
+@@ -12,6 +12,7 @@
+ #ifndef NETWORKVARIABLE_H_
+ #define NETWORKVARIABLE_H_
+ 
++#include <string>
+ #include <vector>
+ 
+ #include "DependentVariable.h"
+@@ -24,6 +25,7 @@ namespace siena
+ // ----------------------------------------------------------------------------
+ 
+ class Network;
++class NetworkEffect;
+ class NetworkLongitudinalData;
+ class NetworkCache;
+ class PermittedChangeFilter;
+@@ -173,6 +175,130 @@ private:
+ 	mutable std::vector<int> lscoreAlters;
+ 	mutable std::vector<int> lscoreTieAlters;
+ 	mutable std::vector<int> lscoreNoTieAlters;
++	// ------------------------------------------------------------------
++	// Fast paths by contribution class (calculateTieFlipContributions).
++	// The class of an effect says for which alters its contribution need
++	// not be computed: for those it equals a value computed with the
++	// effect's own calculateContributions for another alter (or an earlier
++	// ministep), so the contributions, and all results, are identical.
++	//   CC_N1:       constant over the alters without a tie to or from ego
++	//   CC_N2:       constant outside N2 (N1 and the neighbours of N1)
++	//   CC_ALTER:    outside N1 a function of the alter alone, which changes
++	//                only with the alter's ties in this network: kept per
++	//                alter between ministeps
++	//   CC_CATEGORY: outside N1 a function of the alter's value (and
++	//                missingness) of the covariate interaction1, given ego
++	//   CC_DENSE:    all alters computed (as before)
++	// RSIENA_FASTPATH: 0 off, check (compare with all alters; error on any
++	// difference), probe (all dense; record which classes hold, written to
++	// the file RSIENA_FASTPATH_PROBE_FILE).
++	enum { CC_DENSE = 0, CC_N1 = 1, CC_N2 = 2, CC_ALTER = 3, CC_CATEGORY = 4,
++		CC_COUNT = 5 };
++	struct ClassChoice;
++	struct ContributionClass
++	{
++		int cls {CC_DENSE};
++		std::string key;
++		std::vector<double> memo;
++		std::vector<unsigned long long> memoStamp;
++		// CC_CATEGORY: static per alter (-1: none), or from behavior values
++		std::vector<int> category;
++		const int * behaviorValues {};
++		int behaviorMin {};
++		std::vector<char> behaviorMissing;
++		int categoryCount {};
++		std::vector<int> categoryRep;
++		std::vector<unsigned long long> categoryStamp;
++		// probe: classes not contradicted (bit per class), number of tests
++		unsigned survive {~0u};
++		long long tests[CC_COUNT] {};
++		// the class, key and the choice of the faster path (kept)
++		ClassChoice * pChoice {};
++	};
++	// N1 / N2 partition of an alter list, made once per ministep and shared
++	// by the effects of that class: the alters to compute (the neighbours
++	// and one other alter, the representative, at gatherPosition) and
++	// their indices in the list
++	struct Partition
++	{
++		unsigned long long stamp {};
++		const int * alters {};
++		int count {};
++		std::vector<int> gatherAlters;
++		std::vector<int> gatherIndex;
++		int gathered {};
++		int representative {-1};
++	};
++	const Partition & partition(int cls, const int * alters, int count);
++	Partition lpartitions[2][2];
++	// the position of an alter in the list being partitioned (valid if its
++	// tag is lpositionsTag), and the members of N1 and N2 (each once)
++	std::vector<int> lpositions;
++	std::vector<unsigned long long> lpositionTags;
++	unsigned long long lpositionsTag {};
++	const int * lpositionsAlters {};
++	unsigned long long lpositionsStamp {};
++	std::vector<int> lN1List;
++	std::vector<int> lN2List;
++	// the class and key of each effect, found once (the effects stay), and
++	// the choice of path: the first 2 * 32 calls (in fast mode) alternate
++	// between all alters and the class path and time them; the faster is
++	// kept (both give the same values)
++	struct ClassChoice
++	{
++		int cls {};
++		std::string key;
++		int calls {};
++		double denseTime {};
++		double fastTime {};
++		bool useFast {};
++	};
++	std::vector<ClassChoice> levaluationClassKeys;
++	std::vector<ClassChoice> lcreationClassKeys;
++	void initializeContributionClasses();
++	std::pair<int, std::string> findContributionClass(NetworkEffect * pEffect,
++		const char * type) const;
++	void assignContributionClass(ContributionClass & rClass,
++		NetworkEffect * pEffect, ClassChoice & rChoice);
++	int componentClass(NetworkEffect * pEffect, std::string & rKey) const;
++	void prepareCategories(ContributionClass & rClass,
++		NetworkEffect * pEffect);
++	void startFastMinistep();
++	const unsigned long long * neighbourMarks(int cls);
++	void effectContributions(ContributionClass & rClass,
++		NetworkEffect * pEffect, const int * alters, int count, double * out);
++	void classContributions(ContributionClass & rClass,
++		NetworkEffect * pEffect, const int * alters, int count, double * out);
++	void probeContributions(ContributionClass & rClass, const int * alters,
++		int count, const double * values);
++	int categoryOf(const ContributionClass & rClass, int alter) const;
++	void writeProbe() const;
++	void mergeProbeRecords();
++
++	int lfastMode {1};
++	bool lfastActive {};
++	// after calibration: no effect uses its class path in this period
++	bool lfastIdle {};
++	bool lfastSettled {};
++	bool lclassesReady {};
++	std::vector<ContributionClass> levaluationClasses;
++	std::vector<ContributionClass> lcreationClasses;
++	std::vector<ContributionClass> lprobeRecords;
++	unsigned long long lministepStamp {};
++	std::vector<unsigned long long> lmarkN1;
++	std::vector<unsigned long long> lmarkN2;
++	bool lmarkN2Ready {};
++	std::vector<unsigned long long> lactorVersion;
++	unsigned long long lversionCounter {1};
++	unsigned long long lepochVersion {1};
++	int lsyncedModificationCount {};
++	bool lsynced {};
++	std::vector<int> lgatherAlters;
++	std::vector<int> lgatherIndex;
++	std::vector<double> lgatherValues;
++	std::vector<int> ldeferred;
++	std::vector<double> lcheckValues;
++
+ 	// The cache object for repeated access of various structural properties
+ 	// of this network during the simulation.
+ 
+diff --git a/src/model/effects/NetworkInteractionEffect.h b/src/model/effects/NetworkInteractionEffect.h
+index f26113d..b76a8e9 100644
+--- a/src/model/effects/NetworkInteractionEffect.h
++++ b/src/model/effects/NetworkInteractionEffect.h
+@@ -40,6 +40,12 @@ public:
+ 	void calculateContributions(const int * alters, int count,
+ 		double * out) const override;
+ 	virtual bool egoEffect() const;
++	// The interacting effects, k = 0, 1, 2 (0 if a two-way interaction)
++	NetworkEffect * pComponent(int k) const
++	{
++		return k == 0 ? this->lpEffect1 : (k == 1 ? this->lpEffect2 :
++			this->lpEffect3);
++	}
+ 
+ protected:
+ 	virtual void initializeStatisticCalculation();

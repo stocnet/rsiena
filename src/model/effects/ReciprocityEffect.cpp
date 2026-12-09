@@ -61,4 +61,7 @@ double ReciprocityEffect::tieStatistic(int alter)
 	return statistic;
 }
 
+
+SIENA_NETWORK_BATCH_CONTRIBUTIONS(ReciprocityEffect)
+
 }

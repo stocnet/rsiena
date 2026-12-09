@@ -12,9 +12,11 @@
 #ifndef NETWORK_H_
 #define NETWORK_H_
 
-#include <map>
+#include <map> // no longer used here; kept for the files that rely on it
 #include <list>
 #include <string>
+
+#include "TieList.h"
 
 namespace siena {
 
@@ -53,9 +55,10 @@ public:
 	virtual Network * clone() const;
 	virtual ~Network();
 
-	int n() const;
-	int m() const;
-	int tieCount() const;
+	// inline: called in many inner loops
+	int n() const { return this->ln; }
+	int m() const { return this->lm; }
+	int tieCount() const { return this->ltieCount; }
 
 	void setTieValue(int i, int j, int v);
 	int tieValue(int i, int j) const;
@@ -67,7 +70,7 @@ public:
 	TieIterator ties() const;
 	IncidentTieIterator inTies(int i) const;
 	IncidentTieIterator outTies(int i) const;
-	IncidentTieIterator inTies(int i, std::string mess) const;
+	IncidentTieIterator inTies(int i, const char * mess) const;
 	IncidentTieIterator inTies(int i, int lowerBound) const;
 	IncidentTieIterator outTies(int i, int lowerBound) const;
 
@@ -90,14 +93,37 @@ public:
 	void removeNetworkChangeListener(INetworkChangeListener* const listener);
 
 	inline int modificationCount() const;
+	// The tie (sender, receiver) changed by the last modification, if that
+	// modification was a single changeTieValue; -1 after bulk changes
+	// (assignment, clear) and initially.
+	int lastChangeSender() const { return this->llastChangeSender; }
+	int lastChangeReceiver() const { return this->llastChangeReceiver; }
 
 protected:
 	virtual int changeTieValue(int i, int j, int v, ChangeType type);
 	virtual void onTieWithdrawal(int i, int j);
 	virtual void onTieIntroduction(int i, int j);
-	void checkSenderRange(int i) const;
-	void checkReceiverRange(int i) const;
-	void checkReceiverRange(int i, std::string message) const;
+	// Range checks: inline fast path; the error message is only built (out
+	// of line) when the check fails. Before, a std::string message was
+	// constructed on every call of tieValue, inTies, inDegree, ...
+	void checkSenderRange(int i) const
+	{
+		if (i < 0 || i >= this->ln)
+		{
+			this->throwSenderRange(i);
+		}
+	}
+	void checkReceiverRange(int i, const char * message = 0,
+		const char * suffix = 0) const
+	{
+		if (i < 0 || i >= this->lm)
+		{
+			this->throwReceiverRange(i, message, suffix);
+		}
+	}
+	[[noreturn]] void throwSenderRange(int i) const;
+	[[noreturn]] void throwReceiverRange(int i, const char * message,
+		const char * suffix) const;
 	virtual int maxTieCount() const;
 
 	// set of network change listener
@@ -116,15 +142,16 @@ private:
 	// The number of receivers
 	int lm {};
 
-	// An array of maps storing outgoing ties of each sender. A tie (i,j)
-	// with a non-zero value v is stored as a pair (j,v) in lpOutTies[i].
+	// An array of sorted lists storing outgoing ties of each sender. A tie
+	// (i,j) with a non-zero value v is stored as a pair (j,v) in
+	// lpOutTies[i].
 
-	std::map<int, int> * lpOutTies;
+	TieList * lpOutTies;
 
-	// An array of maps storing incoming ties of each receiver. A tie (i,j)
-	// with a non-zero value v is stored as a pair (i,v) in lpInTies[j].
+	// An array of sorted lists storing incoming ties of each receiver. A tie
+	// (i,j) with a non-zero value v is stored as a pair (i,v) in lpInTies[j].
 
-	std::map<int, int> * lpInTies;
+	TieList * lpInTies;
 
 	// The number of ties of this network
 	int ltieCount {};
@@ -133,6 +160,8 @@ private:
 	// is changed.
 
 	int lmodificationCount {};
+	int llastChangeSender {-1};
+	int llastChangeReceiver {-1};
 
 };
 

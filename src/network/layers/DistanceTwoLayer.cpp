@@ -15,6 +15,7 @@
 #include <cmath> 
 
 #include "../IncidentTieIterator.h"
+#include "../../utils/Utils.h"
 #include "../iterators/UnionTieIterator.h"
 #include "../iterators/AdvUnionTieIterator.h"
 
@@ -22,7 +23,7 @@ namespace siena {
 
 using namespace std;
 
-typedef map<int, int> TieMap;
+typedef TieList TieMap;
 
 /**
  * Constructor.
@@ -85,7 +86,7 @@ IncidentTieIterator DistanceTwoLayer::getDistanceTwoNeighbors(int ego) const {
  * @copydoc NetworkLayer::initialize()
  */
 void DistanceTwoLayer::initialize(const Network& rNetwork) {
-	lpAdjacencies = new map<int, int> [rNetwork.n()];
+	lpAdjacencies = new TieList [arrayCount(rNetwork.n())];
 	if (rNetwork.isOneMode()) {
 		initializeOneMode(rNetwork);
 	} else {
@@ -235,7 +236,7 @@ void DistanceTwoLayer::updateSingleTieValue(int ego, int alter, int val) {
 	TieMap::iterator iter = egoMap.lower_bound(alter);
 	// if we found the element update the value and if needed remove
 	// the edge from the layer
-	if (iter != egoMap.end() && !egoMap.key_comp()(alter, iter->first)) {
+	if (iter != egoMap.end() && iter->first == alter) {
 		int newVal = iter->second + val;
 		if (newVal) {
 			iter->second = newVal;

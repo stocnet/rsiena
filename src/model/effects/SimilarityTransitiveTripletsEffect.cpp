@@ -17,6 +17,7 @@
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
 #include "network/CommonNeighborIterator.h"
+#include "network/TwoStepPaths.h"
 
 namespace siena
 {
@@ -82,6 +83,37 @@ double SimilarityTransitiveTripletsEffect::tieStatistic(int alter)
 	}
 
 	return statistic;
+}
+
+/**
+ * Batched contributions (see CovariateTransitiveTripletsEffect): the terms
+ * sim(ego, h) for two-paths ego -> h -> alter are added per alter in the
+ * order of the ego's out-ties, as in calculateContribution, so the values
+ * are identical.
+ */
+void SimilarityTransitiveTripletsEffect::calculateContributions(
+	const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	this->lacc.resize(pNetwork->m());
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		this->lacc[alter] = this->actor_similarity(this->ego(), alter)
+			* this->pTwoPathTable()->get(alter);
+	}
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, true,
+		[](int, int) { return true; },
+		[&](int h) { return this->actor_similarity(this->ego(), h); },
+		this->lacc);
+	for (int k = 0; k < count; k++)
+	{
+		out[k] = this->lacc[alters[k]];
+	}
 }
 
 }

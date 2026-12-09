@@ -13,6 +13,7 @@
 
 #include <vector>
 #include <map>
+#include <unordered_map>
 #include "model/ml/Option.h"
 
 namespace siena
@@ -107,6 +108,15 @@ public:
 
 	// Copy
 	Chain * copyChain() const;
+
+	// Change tracking for MLSimulation::setStateBefore. markStateBase()
+	// starts a new record; minChangedKey() is the smallest ordering key at
+	// which ministeps were inserted or removed since then, or -infinity if
+	// anything else changed (initial state, ordering keys, cleared chain).
+	// serial() identifies this chain object.
+	void markStateBase();
+	double minChangedKey() const { return this->lminChangedKey; }
+	long serial() const { return this->lserial; }
 //	void dumpChain() const;
 
 private:
@@ -164,7 +174,13 @@ private:
 	double lfinalReciprocalRate {};
 
 	// Maps each option to its first ministep in the chain (if any)
-	std::map<const Option, MiniStep *> lfirstMiniStepPerOption;
+	// (hash map: only looked up, never iterated in order)
+	std::unordered_map<Option, MiniStep *, OptionHash, OptionEqual>
+		lfirstMiniStepPerOption;
+
+	// See markStateBase()
+	double lminChangedKey {};
+	long lserial {};
 };
 
 }

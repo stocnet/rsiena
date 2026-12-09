@@ -66,7 +66,7 @@ private:
 
 	void updateSingleTieValue(int ego, int alter, int val);
 
-	std::map<int, int>* lpAdjacencies;
+	TieList* lpAdjacencies;
 };
 
 } /* namespace siena */

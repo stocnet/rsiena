@@ -14,6 +14,7 @@
 #include "utils/Utils.h"
 #include "network/Network.h"
 #include "network/IncidentTieIterator.h"
+#include "network/TwoStepPaths.h"
 #include "network/CommonNeighborIterator.h"
 #include "network/OneModeNetwork.h"
 #include "network/TieIterator.h"
@@ -138,6 +139,50 @@ double HomCovariateTransitiveTripletsEffect::tieStatistic(int alter)
 			}
 	}
 	return statistic;
+}
+
+/**
+ * Batched contributions: in-stars ego -> h <- alter and two-paths
+ * ego -> h -> alter with v_h = v_ego are counted for all alters in one pass
+ * over the ego's out-ties (integer counts, so the same values as
+ * calculateContribution).
+ */
+void HomCovariateTransitiveTripletsEffect::calculateContributions(
+	const int * alters, int count, double * out) const
+{
+	if (count <= 0)
+	{
+		return;
+	}
+	const Network * pNetwork = this->pNetwork();
+	this->linStars.assign(pNetwork->n(), 0);
+	this->ltwoPaths.assign(pNetwork->n(), 0);
+	double egoValue = this->value(this->ego());
+	// in 2-stars ego -> h <- alter (homXTransRecTrip also needs ego -> h >= 1)
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, false,
+		[&](int h, int egoTieValue) {
+			return fabs(this->value(h) - egoValue) < EPSILON &&
+				(!this->lreciprocal || egoTieValue >= 1);
+		}, UnitWeight(), this->linStars);
+	// 2-paths ego -> h -> alter
+	addTwoStepPaths(pNetwork->outTies(this->ego()), pNetwork, true,
+		[&](int h, int) { return fabs(this->value(h) - egoValue) < EPSILON; },
+		UnitWeight(), this->ltwoPaths);
+	for (int k = 0; k < count; k++)
+	{
+		int alter = alters[k];
+		int contribution1 = 0;
+		if (fabs(this->value(alter) - egoValue) < EPSILON)
+		{
+			contribution1 = this->linStars[alter];
+			if (!this->lreciprocal ||
+				pNetwork->tieValue(this->ego(), alter) >= 1)
+			{
+				contribution1 += this->ltwoPaths[alter];
+			}
+		}
+		out[k] = contribution1;
+	}
 }
 
 }

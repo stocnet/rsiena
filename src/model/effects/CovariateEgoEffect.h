@@ -24,12 +24,14 @@ class CovariateEgoEffect : public CovariateDependentNetworkEffect
 {
 public:
 	explicit CovariateEgoEffect(const EffectInfo * pEffectInfo,
-					const bool leftThresholded, const bool rightThresholded);
+					const bool leftThresholded, const bool rightThresholded,
+					const bool nc);
 	CovariateEgoEffect(const EffectInfo * pEffectInfo,
 					const bool leftThresholded, const bool rightThresholded,
-					const bool simulatedState);
+					const bool simulatedState, const bool nc);
 
 	virtual double calculateContribution(int alter) const;
+	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS
 	virtual bool egoEffect() const;
 
 protected:
@@ -40,6 +42,7 @@ private:
 	bool lleftThresholded {};
 	bool lrightThresholded {};
 	double lthreshold {};
+	double lnc{};
 };
 
 }
