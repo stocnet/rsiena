@@ -63,8 +63,10 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 	lib <- normalizePath(lib, winslash = "/", mustWork = TRUE)
 	if (is.null(jobs))
 	{
+		## at most 8: more parallel compiles gain little (most of the time
+		## is in the link), and make has hung with 23 jobs on Windows
 		jobs <- parallel::detectCores()
-		jobs <- if (is.na(jobs)) 2L else max(1L, jobs - 1L)
+		jobs <- if (is.na(jobs)) 2L else min(8L, max(1L, jobs - 1L))
 	}
 	jobs <- as.integer(jobs)
 	if (length(jobs) != 1 || is.na(jobs) || jobs < 1)
@@ -110,6 +112,17 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 			if (final) extraMakevars)
 	}
 
+	if (!quiet)
+	{
+		ltoNote(paste0("Compiling with ", jobs, " jobs at the same time. ",
+				"Rarely, the build tool (make) hangs: then nothing happens and ",
+				"the computer is idle (no CPU use) for more than 5 minutes.\n",
+				"If that happens: end the process \"make", if (windows) ".exe",
+				"\" (", if (windows) "in the Task Manager" else "with kill",
+				"), stop install_lto() (Esc, or Stop in RStudio), and run it ",
+				"again with fewer jobs, for example install_lto(jobs = 4)."))
+	}
+
 	profileFlags <- character(0)
 	if (pgo)
 	{
@@ -119,8 +132,8 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 					"RSiena is compiled twice. In between, it runs a few short ",
 					"estimations, so that the compiler learns which parts of ",
 					"the code are used most.\nThis takes extra time: one more ",
-					"build and about half a minute of training (more on ",
-					"computers with few cores)."))
+					"build and time for training. The whole process can take ",
+					"several minutes depending on your machine."))
 		}
 		pdir <- ltoFlagPath(file.path(work, "profile"))
 		dir.create(pdir, showWarnings = FALSE)

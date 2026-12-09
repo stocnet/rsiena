@@ -1678,3 +1678,15 @@ another random stream); the two 1.7.1 builds are identical to each other in
 every model. `multi_siena`: the chains diverge from the first steps
 (`fastExp`, 9.5) and nmain 100 is too short to compare them; the agreement
 of the posteriors with multiSiena is checked in 9.5 and 10.2.
+
+**`make` hung in `install_lto()` (9 December 2026).** Run from RStudio with
+the default of 23 jobs (24 logical cores), step 1 compiled 166 of the object
+files in 13 seconds and then stopped: `make` (Rtools' MSYS make) had no
+child processes and used no CPU, all 34 of its threads waiting, for 30
+minutes; memory was free (15 of 32 GB). The jobs had ended, but `make` did
+not start the next ones. Not seen in about 20 builds with 12 jobs here, and
+one earlier build with 23 jobs went through. Now: the default is at most
+8 jobs (with LTO most of the time is in the link), and `install_lto()`
+prints, in color, what to do if nothing happens for 5 minutes (end
+`make.exe` in the Task Manager, stop the function, run it again with
+`jobs = 4`); also in the help page.
