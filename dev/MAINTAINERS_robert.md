@@ -54,6 +54,7 @@ checks is in section 5.
 | 14.5 | `cycle4` p=2: statistic sum of sqrt per tie, change statistic of sqrt of total | new effect question | which one? |
 | 14.6 | Primary setting effects: statistic of another kind than the change statistic | definition | which one? |
 | 14.7 | `transRecTrip2`: change statistic is half the change of the statistic | definition | parameter scale |
+| 14.8 | Brute-force check of all change statistics; generic alter-function effects and `XXW` | definition | elementary or whole change? |
 
 ## 1. Effect definitions: description, manual and C++ code
 
@@ -1115,3 +1116,34 @@ which is symmetric in j and h, so a tie i -> a changes it by
 same with the parameter doubled, so estimates of this parameter are twice
 what the manual's statistic implies. Question: halve the statistic (or the
 manual's formula), or double the change statistic?
+
+### 14.8 Change statistics compared with the actors' own statistics
+
+`dev/check_change_statistics.R` compares, for all 275 one-mode network
+evaluation effects (s50, two covariates, a dyadic covariate), the change
+contribution of each tie toggle with the change of the ego's own
+statistic. On branch 1.7.2, 53 effects differ (on 1.7.1 also the effects
+corrected in 1.7.2). Classified:
+- by design, documented: the elementary effects (`transTrip1`,
+  `transTrip2`, `XWX1`, `XWX2`, `gwesp*`, the `_ego` effects, `inPop_dya`,
+  `Jin`, `Jout`, `sameXVInPop`, `sameXVInPop2`, and `transTrip.FR`,
+  `transTrip.FE`, `transTrip.EE`, which the manual in 1.7.2 now calls
+  elementary) and the gratification effects (`antiIso`, `antiInIso`,
+  `in2Plus`/`antiInIso2`, `in3Plus`);
+- the statistic counts each configuration once (`cycle3`, `cycle4`,
+  `sharedPop`, `sameXCycle4`, `sameInXCycle4`): only the scale of the
+  moments differs;
+- the `.c` effects: only because the mean degree used for centering
+  changes with the test network (an artefact of the check);
+- already asked: `constraint_alter0` (14.1), `primCompress`,
+  `nonPCompress` (14.6), `transRecTrip2` (14.7);
+- **open**: the generic alter-function effects `inPopX` (misses v_i),
+  `outActX` (gives W_i instead of W_i + (x_i+ + 1) v_j), `simDist2`,
+  `homXTransRecTrip`, `from.w.ind`: documented as evaluation effects but
+  computed with the alter function in the current state, i.e. as
+  elementary effects. And `XXW`: the contribution is the sum of an in-star
+  term (sum_h w_ih x_jh, the change of the manual's statistic) and an
+  out-star term (sum_h x_hi w_hj, the change of other actors'
+  statistics), while the statistic is the out-star term only.
+Question: should these be documented as elementary (and `XXW`'s statistic
+corrected), or should the code count the whole change?
