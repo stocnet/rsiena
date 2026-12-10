@@ -67,9 +67,11 @@ set_effect.sienaEffects <- function(x, shortNames, type="eval",
 		setEffect(x, shn2, parameter = parameter,
 			fix=fix, test=test, random=random, initialValue = initialValue,
 			timeDummy = timeDummy, include = include,
-			name = depvar, type = type, interaction1 = covar1, interaction2 = covar2, 
+			name = depvar, type = type, 
+			interaction1 = covar1, interaction2 = covar2, 
 			effect1=effect1, effect2=effect2, effect3=effect3,
-			period=period, group=group, character=TRUE, verbose = verbose)
+			period=period, group=group, 
+			character=(is.character(shn2)), verbose = verbose)
 	}
 	else
 	{
@@ -77,8 +79,9 @@ set_effect.sienaEffects <- function(x, shortNames, type="eval",
 		{
 			warning("For more than one shortName, function set_effect does not consider parameters")
 		}		
-		includeEffects(x, shn2, include = TRUE, name = depvar, type = type,
-			interaction1 = covar1, interaction2 = covar2, fix=fix, test=test, character=TRUE,
+		includeEffects(x, shn2, include = include, name = depvar, type = type,
+			interaction1 = covar1, interaction2 = covar2, 
+			fix=fix, test=test, character=TRUE,
 			verbose = verbose)
 	}
 }

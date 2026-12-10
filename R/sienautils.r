@@ -719,7 +719,7 @@ sienaDataConstraint <- function(x, net1, net2,
     net1 <- deparse(substitute(net1))
     net2 <- deparse(substitute(net2))	
  # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", net1) ||  grepl("%>%|\\|>", net2))
+	if (grepl("%>%|\\|>", net1[[1]]) ||  grepl("%>%|\\|>", net2[[2]]))
 	{
 		stop("Cannot auto-generate filename from piped data. Please apply this function to net1 and net2 with a name.") 
 	}
@@ -768,7 +768,7 @@ make_constraint.sienadata <- function(x, net1, net2,
     net1 <- deparse(substitute(net1))
     net2 <- deparse(substitute(net2))	
  # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", net1) ||  grepl("%>%|\\|>", net2))
+	if (grepl("%>%|\\|>", net1[[1]]) ||  grepl("%>%|\\|>", net2[[1]]))
 	{
 		stop("Cannot auto-generate filename from piped data. Please apply this function to net1 and net2 with a name.") 
 	}
@@ -782,7 +782,7 @@ make_constraint.sienaGroup <- function(x, net1, net2,
     net1 <- deparse(substitute(net1))
     net2 <- deparse(substitute(net2))	
  # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", net1) ||  grepl("%>%|\\|>", net2))
+	if (grepl("%>%|\\|>", net1[[1]]) ||  grepl("%>%|\\|>", net2[[1]]))
 	{
 		stop("Cannot auto-generate filename from piped data. Please apply this function to net1 and net2 with a name.") 
 	}

@@ -3,7 +3,7 @@
 \alias{maxlikec}
 \alias{initializeFRAN}
 \alias{terminateFRAN}
-\title{Versions of FRAN}
+\title{Internal versions of FRAN}
 \description{
  The functions to be called as "FRAN" by \code{\link{siena}}
  and \code{\link{siena07}}.

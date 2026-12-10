@@ -17,7 +17,7 @@
 \alias{behModelType}
 
 \title{Functions to create objects containing various aspects of
-  algorithm specifications for parameter estimation in RSiena}
+  algorithm specifications for parameter estimation}
 \description{
   Create objects containing various aspects of
   algorithm specifications for parameter estimation in RSiena.  \cr

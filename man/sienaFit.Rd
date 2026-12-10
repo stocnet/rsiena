@@ -72,7 +72,7 @@ siena_table(x, type="tex",
     estimate/standard error estimate) to \code{siena_table}.}
   \item{sig}{Boolean: adds symbols (daggers and asterisks) indicating
     significance levels for the parameter estimates to \code{siena_table}.}
-  \item{d}{The number of decimals places used in \code{siena_table}.}
+  \item{d}{The number of decimal places used in \code{siena_table}.}
   \item{caption}{
     See documentation for \code{\link[xtable]{xtable}}.}
   \item{label}{
@@ -135,7 +135,8 @@ siena_table(x, type="tex",
 \author{Ruth Ripley, Charlotte Greenan, Tom Snijders}
 
 \seealso{\code{\link[xtable]{xtable}},
- \code{\link[xtable]{print.xtable}}, \code{\link{siena}}}
+ \code{\link[xtable]{print.xtable}}, \code{\link{combi_sienaFit}}, 
+ \code{\link{siena}}}
 \examples{
 myalgorithm <- set_algorithm_saom(nsub=2, n3=100)
 mynet <-  as_dependent_rsiena(array(c(tmp3, tmp4), dim=c(32, 32, 2)))

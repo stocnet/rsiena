@@ -30,20 +30,27 @@ Type 'q()' to quit R.
 > alg_alg <- set_algorithm_saom(cond=FALSE, seed=3, n3=50, nsub=2, findiff=TRUE)
 > ans <- siena(data=mydata, effects=myeff, batch=TRUE, silent=TRUE,
 +          control_algo=alg_alg)
-> ans
-Estimates, standard errors and convergence t-ratios
-
-                                      Estimate   Standard   Convergence 
-                                                   Error      t-ratio   
-  1. rate basic rate parameter mynet1  3.0698  ( 0.5547   )    0.1595   
-  2. eval outdegree (density)         -1.1423  ( 0.2848   )   -0.1137   
-  3. eval reciprocity                  1.7361  ( 0.5143   )   -0.0993   
-
-Overall maximum convergence ratio:    0.2337 
-
-
-Total of 388 iteration steps.
-
+> write_result(ans, sig=TRUE, fileName="")
+\begin{tabular}{l | r@{.}l r@{.}l  | }
+\hline
+\rule{0pt}{2ex}\relax
+Effect &\multicolumn{2}{c}{par.}&\multicolumn{2}{c }{ (s.e.) }  \\[0.5ex]
+\hline
+\rule{0pt}{2ex}\relax
+basic rate parameter mynet1  &   3 & 070 & (0 & 555)\\
+\hline
+\rule{0pt}{2ex}\relax
+outdegree (density)          & --1 & 142$^{\ast\ast\ast}$ & (0 & 285)\\
+reciprocity                  &   1 & 736$^{\ast\ast\ast}$ & (0 & 514)\\
+\hline
+\multicolumn{5}{l}{\footnotesize{$^\dagger$ $p$ $<$ 0.1;
+				$^\ast$ $p$ $<$ 0.05; $^{\ast\ast}$ $p$ $<$ 0.01;
+				$^{\ast\ast\ast}$ $p$ $<$ 0.001;}}\\
+\multicolumn{5}{l}
+   {\footnotesize{convergence $t$ ratios all $<$ 0.16.}}\\
+\multicolumn{5}{l}{\footnotesize{Overall maximum convergence ratio 0.24.}}
+\end{tabular}
+Results written to  .
 > (myeff <- set_effect(myeff, list(transTrip, cycle4)))
   effectNumber effectName          shortName include fix   test  initialValue
 1  20          transitive triplets transTrip TRUE    FALSE FALSE          0  
@@ -1846,8 +1853,9 @@ Total of 307 iteration steps.
 
 > ## delete output files
 > if (file.exists('mydata_out.txt')){unlink('mydata_out.txt')}
+> if (file.exists('mydata_report.txt')){unlink('mydata_report.txt')}
 > if (file.exists('effects.html')){unlink('effects.html')}
 > 
 > proc.time()
    user  system elapsed 
-  41.06    1.31   43.21 
+  40.67    1.35   42.65 

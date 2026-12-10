@@ -1363,7 +1363,7 @@ write_report.sienadata <- function(x, outputName=NULL, ...)
 {	
 	dataName <- deparse(substitute(x))
 # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", dataName)) 
+	if (grepl("%>%|\\|>", dataName[[1]])) 
 	{
 		stop("Cannot auto-generate filename from piped data. Please provide filename explicitly.") 
 	}
