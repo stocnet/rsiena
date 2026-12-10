@@ -18,7 +18,7 @@ namespace siena
 {
 
 /**
- * Outdegree effect defined as the product of the ego with ths number of
+ * Outdegree effect defined as the product of the ego with the number of
  * its outward neighbors (with respect to a certain network).
  */
 class OutdegreeEffect : public NetworkDependentBehaviorEffect

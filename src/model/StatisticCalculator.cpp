@@ -296,17 +296,21 @@ double StatisticCalculator::totalDistance(int period) const
 /**
  * Returns the simulated setting distance for the given network and period.
  */
-int StatisticCalculator::settingDistance(LongitudinalData * pData,
+double StatisticCalculator::settingDistance(LongitudinalData * pData,
 	string setting, int period) const
 {
-	int value = 0;
-	map<LongitudinalData *, map<string, int *> >::const_iterator iter=
+	double value = 0;
+	map<LongitudinalData *, map<string, double *> >::const_iterator iter=
  		this->lsettingDistances.find(pData);
 
 	if (iter != this->lsettingDistances.end())
 	{
-		map<string, int *>::const_iterator iter1 =
+		map<string, double *>::const_iterator iter1 =
 			iter->second.find(setting);
+		if (iter1 == iter->second.end())
+		{
+			throw invalid_argument("Unknown setting: " + setting);
+		}
 		value = iter1->second[period];
 	}
 	else
@@ -450,16 +454,21 @@ void StatisticCalculator::calculateStatistics()
 		}
 	}
 
-	// clean up created data not owned by states
-	for (unsigned i = 0; i < rVariables.size(); i++)
+	// clean up created data not owned by states; also for the simulated
+	// variables, which calculateStatisticsInitNetwork copies as well (these
+	// copies leaked)
+	for (const vector<LongitudinalData *> * pVariables :
+		{&rVariables, &rSimVariables})
 	{
-		NetworkLongitudinalData * pNetworkData =
-			dynamic_cast<NetworkLongitudinalData *>(rVariables[i]);
-		string name = rVariables[i]->name();
-
-		if (pNetworkData)
+		for (LongitudinalData * pData : *pVariables)
 		{
-			const Network * pNetwork = this->lpStateLessMissingsEtc->pNetwork(name);
+			if (!dynamic_cast<NetworkLongitudinalData *>(pData))
+			{
+				continue;
+			}
+			string name = pData->name();
+			const Network * pNetwork =
+				this->lpStateLessMissingsEtc->pNetwork(name);
 			// not a copy if calculateStatisticsInitNetwork used the current
 			// network itself
 			if (pNetwork != this->lpState->pNetwork(name))
@@ -606,7 +615,7 @@ void StatisticCalculator::calculateNetworkEvaluationStatistics(
 // The component of lpPredictorState corresponding to this dependent network.
 // the modified lpPredictorState is then used to initialize the effects.
 // For option NETCONTEMP, the entire pCurrentLessMissingsEtc is used to initialize.
-// for option NETCONTEMP, the replacement in this->lpPredictorState is supefluous
+// for option NETCONTEMP, the replacement in this->lpPredictorState is superfluous
 // but I left it in to change as little as possible for enabling this option.
 	string name = pNetworkData->name();
 	const Network * pPredictorNetwork = this->lpPredictorState->pNetwork(name);	
@@ -1531,9 +1540,9 @@ void StatisticCalculator::calculateBehaviorRateStatistics(
 	const vector<EffectInfo *> & rRateEffects =
 		this->lpModel->rRateEffects(pBehaviorData->name());
 
-	for (unsigned i = 0; i < rRateEffects.size(); i++)
+	for (unsigned e = 0; e < rRateEffects.size(); e++)
 	{
-		EffectInfo *pEffectInfo = rRateEffects[i];
+		EffectInfo *pEffectInfo = rRateEffects[e];
 		// double parameter = pEffectInfo->parameter(); // not used
 		string effectName = pEffectInfo->effectName();
 		string interactionName = pEffectInfo->interactionName1();
@@ -1831,10 +1840,10 @@ void StatisticCalculator::calcDifferences(
 	std::map<pair<int, int>, std::vector<int> >* map = new std::map<
 			pair<int, int>, std::vector<int> >();
 	// since setting i=0 has to be the universal setting and this setting
-	// can explain every edge we just store it in the map
-	// TODO: This is a dependency we want to get rid off (currently user has
-	// to ensure that the first setting is the universal setting ... otherwise
-	// this will cause missbehaviour)
+	// can explain every edge we just store it in the map.
+	// That setting 0 is the universal one and setting 1 the primary one is
+	// checked when the data are set up (setupOneModeGroup in
+	// siena07internals.cpp stops with an error otherwise).
 	for (TieIterator iter = pDifference->ties(); iter.valid(); iter.next())
 	{
 		// vector<int>(1) creates an entry with 0
@@ -1958,7 +1967,7 @@ void StatisticCalculator::calcDifferences(
 	{
 		if (!this->lsettingDistances[pNetworkData][rSettingNames[i].getId()])
 		{
-			int * array = new int[pNetworkData->observationCount() - 1];
+			double * array = new double[pNetworkData->observationCount() - 1];
 			this->lsettingDistances[pNetworkData][rSettingNames[i].getId()] =
 					array;
 		}
@@ -1989,8 +1998,9 @@ void StatisticCalculator::calcDifferences(
 	// store distances
 	for (unsigned i = 0; i < rSettingNames.size(); i++)
 	{
+		// not cut to an integer (with normSetRates the counts are fractions)
 		this->lsettingDistances[pNetworkData][rSettingNames[i].getId()][this->lperiod] =
-				(int) distances[i];
+				distances[i];
 	}
 	delete[] distances;
 }

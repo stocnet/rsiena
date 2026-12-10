@@ -26,3 +26,5 @@ man/Show.*
 ^\.vscode$
 ^update_sources_unix\.sh$
 Rsiena.Rcheck/*
+^[^/]*_out\.txt$
+^[^/]*_report\.txt$

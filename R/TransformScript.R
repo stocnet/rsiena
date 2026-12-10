@@ -5,8 +5,8 @@
 # *
 # * File: transformScript.r
 # *
-# * Description: This module contains the code for the meta analysis of a
-# * collection of Siena fits.
+# * Description: This module contains transformScript, which transforms
+# * scripts to the new function names of RSiena 1.6.
 # *****************************************************************************/
 
 ##@transformScript transform R scripts to the new names
@@ -95,7 +95,6 @@ namePairs <- list(c("sienaDependent", "as_dependent_rsiena"),
    c("updateSpecification", "update_specification"),
    c("extract.posteriorMeans", "extract_posteriorMeans"),
 	c("glueBayes", "multi_glue"),
-	c("extract.posteriorMeans", "extract_posteriorMeans"),
 	c("simpleBayesTest", "test_parameter"),
 	c("multipleBayesTest", "test_parameter"),
 	c("testedPar", "tested"),
@@ -148,14 +147,16 @@ Reduce2 <- function(x, i=NULL){
 # and replaces it by namePairs[[h]][[2]]
 # reports this as line i in file logfile and in array found
 	out <- x
-	for (h in 1:length(namePairs))
+	for (h in seq_along(namePairs))
 	{
-		find <- grep(namePairs[[h]][[1]], out, useBytes=TRUE)
-		if  (any(find))
+		## (all occurrences, as fixed strings; sub replaced only the first)
+		matched <- grepl(namePairs[[h]][[1]], out, fixed=TRUE, useBytes=TRUE)
+		if  (any(matched))
 		{
 			write(paste("line ", i,'; found and replaced ', namePairs[[h]][[1]]),
 							file=logfile, append=TRUE)
-			out <- sub(namePairs[[h]][[1]], namePairs[[h]][[2]], out)
+			out <- gsub(namePairs[[h]][[1]], namePairs[[h]][[2]], out,
+				fixed=TRUE)
 			found[h] <<- found[h]+1
 		}
 	}
@@ -168,14 +169,16 @@ Reduce22 <- function(x, i=NULL){
 # and replaces it by furtherNamePairs[[h]][[2]]
 # reports this as line i in file logfile and in array found
 	out <- x
-	for (h in 1:length(furtherNamePairs))
+	for (h in seq_along(furtherNamePairs))
 	{
-		find <- grep(furtherNamePairs[[h]][1], out, useBytes=TRUE)
-		if  (any(find))
+		matched <- grepl(furtherNamePairs[[h]][1], out, fixed=TRUE,
+			useBytes=TRUE)
+		if  (any(matched))
 		{
 			write(paste("line ", i,'; found and replaced ', 
 			            furtherNamePairs[[h]][[1]]), file=logfile, append=TRUE)
-			out <- sub(furtherNamePairs[[h]][1], furtherNamePairs[[h]][2], out)
+			out <- gsub(furtherNamePairs[[h]][1], furtherNamePairs[[h]][2], out,
+				fixed=TRUE)
 			furtherfound[h] <<- furtherfound[h]+1
 		}
 	}
@@ -368,7 +371,7 @@ transformCommand <- function(funName, oldscript, i, logfile)
 		ii <- TheLines[[2]]
 		if (ii > length(oldscript))
 		{
-			newline <- paste("### The folliwng command is incomplete: ", newline, sep="")
+			newline <- paste("### The following command is incomplete: ", newline, sep="")
 		}
 		else
 		{
@@ -423,7 +426,7 @@ transformCommand <- function(funName, oldscript, i, logfile)
 			{
 				write("NOTE SCRIPT For simulate, nsim=100 is arbitrary; please modify." ,
 								file=logfile, append=TRUE)
-				cat("NOTE: For simulate (replacing simulateData), nsim=100 is arbitrary; please modify.\n" )
+				sienaMessage("NOTE: For simulate (replacing simulateData), nsim=100 is arbitrary; please modify.\n" )
 			}
 		}
 		write("lines \r", file=logfile, append=TRUE)
@@ -571,8 +574,6 @@ zsiena07 <- function(alg, data=NULL, effects=NULL, batch=FALSE,
 		returnChains=FALSE, returnDataFrame=FALSE,
 		returnChangeContributions=FALSE, ...)
 {
-# default algorithm:
-	defalg <- sienaAlgorithmCreate(silent=TRUE)
 	algname <- deparse(substitute(alg))	
 	available <- suppressWarnings(!inherits(try(alg, silent=TRUE),
 									"try-error"))
@@ -583,10 +584,10 @@ zsiena07 <- function(alg, data=NULL, effects=NULL, batch=FALSE,
 	if (!available) 
 	{ # not available from a previous run of zsienaAlgorithmCreate in this script
 		alg <- sienaAlgorithmCreate(silent=TRUE)
-		cat("The algorithm for siena07 is not available in this script.\n")
-		cat("The name given in the script is ",algname ,".\n")
-		cat("If", algname, "is not a default algorithm object,\n ")
-		cat("you either have to supply it in the old script, or modify the new script.\n")
+		sienaMessage("The algorithm for siena07 is not available in this script.\n")
+		sienaMessage("The name given in the script is ",algname ,".\n")
+		sienaMessage("If", algname, "is not a default algorithm object,\n ")
+		sienaMessage("you either have to supply it in the old script, or modify the new script.\n")
 		write(paste("\nAlgorithm ", algname, "of siena07 not found.", sep=" "),
 						file=logfile, append=TRUE)
 		commentline <- paste("### Algorithm ", algname,
@@ -685,7 +686,7 @@ zsiena07 <- function(alg, data=NULL, effects=NULL, batch=FALSE,
 	}
 	if (hasArg("cl"))
 	{
-		text0 <- c(text0, arr(cl, substitute()))
+		text0 <- c(text0, arr("cl", deparse1(substitute(cl))))
 	}
 	if (hasArg(prevAns))
 	{
@@ -1134,17 +1135,15 @@ zsienaBayes <- function(data, effects, algo, saveFreq=100,
 	algname <- deparse(substitute(algo))
 	if (!exists(algname)) # Is it available?
 	{ # not available from a previous run of zsienaAlgorithmCreate in this script
-		alg <- sienaAlgorithmCreate(silent=TRUE)
-		cat("The algorithm for sienaBayes is not available in this script.\n")
-		cat("The name given in the script is ",algname ,".\n")
-		cat("If", algname, "is not a default algorithm object,\n ")
-		cat("you either have to supply it in the old script, or modify the new script.\n")
+		sienaMessage("The algorithm for sienaBayes is not available in this script.\n")
+		sienaMessage("The name given in the script is ",algname ,".\n")
+		sienaMessage("If", algname, "is not a default algorithm object,\n ")
+		sienaMessage("you either have to supply it in the old script, or modify the new script.\n")
 		write(paste("\nAlgorithm ", algname, "of sienaBayes not found.", sep=" "),
 						file=logfile, append=TRUE)
 		commentline <- paste("### Algorithm ", algname,
 							"is not available in this script. ###", sep="")
 		alg_model_text <- NULL
-		alg_out_text <- NULL
 		alg_alg_text <- NULL
 	}
 	else
@@ -1300,7 +1299,7 @@ zsimulateData <- function(g, x, xd, thin=1, nstart=x$nwarm,
 # To enforce "silent=TRUE" in calls of sienaAlgorithmCreate:
 FromTransformScript <- TRUE
 
-cat("Processing ", deparse1(substitute(theoldscript)), ".\n")
+sienaMessage("Processing ", deparse1(substitute(theoldscript)), ".\n")
 # write beginning of log file:
 write(c(paste("This is file  ", deparse1(substitute(logfile)), sep=""),
 		"log file for function TransformScript ",
@@ -1366,83 +1365,17 @@ repeat{
 							file=logfile, append=TRUE)
 		write("lines ", file=logfile, append=TRUE)
 	}
-	theTransform <- transformCommand("siena07", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
+	for (funName in c("siena07", "sienaBayes", "simulateData", "varCovar",
+		"coDyadCovar", "includeEffects", "setEffect", "includeInteraction",
+		"sienaRI", "Multipar.RSiena", "Wald.RSiena", "testSame.RSiena",
+		"score.Test"))
 	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("sienaBayes", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("simulateData", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("varCovar", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("coDyadCovar", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("includeEffects", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("setEffect", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("includeInteraction", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("sienaRI", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("Multipar.RSiena", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline)) 
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("Wald.RSiena", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("testSame.RSiena", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
-	}
-	theTransform <- transformCommand("score.Test", thenewscript, i, logfile)
-	i <- theTransform$i
-	if (!is.null(theTransform$newline))
-	{
-		thenewerscript <- c(thenewerscript, theTransform$newline)
+		theTransform <- transformCommand(funName, thenewscript, i, logfile)
+		i <- theTransform$i
+		if (!is.null(theTransform$newline))
+		{
+			thenewerscript <- c(thenewerscript, theTransform$newline)
+		}
 	}
 	if (sumfound == sum(found))
 	{
@@ -1499,7 +1432,7 @@ if (fileName=="")
 {
 	fileName <- "console"
 }
-cat("New script written to",  fileName, "; log file is",
+sienaMessage("New script written to",  fileName, "; log file is",
 		logfile, ". \n")
 invisible(script)
 }

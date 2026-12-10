@@ -12,14 +12,14 @@ bibentry(bibtype = "Misc",
          address = "Groningen, The Netherlands",
          organization = "University of Groningen",
          note = vers,
-         url = meta$URL,
+         url = trimws(strsplit(meta$URL, ",")[[1]][1]),
          textVersion =
             paste("Tom A.B. Snijders, Ruth M. Ripley, Krists Boitmanis,
             Christian Steglich, Nynke M.D. Niezink, Felix Schoenenberger, Viviana Amati, 
             and Daniel Gotthardt, ",
             year,
             ". RSiena - Simulation Investigation for Empirical Network Analysis, ",
-            vers, ". ", meta$URL, sep="")
+            vers, ". ", trimws(strsplit(meta$URL, ",")[[1]][1]), sep="")
 )
 
 bibentry(bibtype = "Manual",
@@ -33,11 +33,11 @@ bibentry(bibtype = "Manual",
          address = "Groningen, The Netherlands",
          organization = "University of Groningen",
          note = vers,
-         url = meta$URL,
+         url = trimws(strsplit(meta$URL, ",")[[1]][1]),
          textVersion =
          paste("Tom A.B. Snijders, Ruth Ripley, Zsofia Boda,
                            Andras Voros, and Paulina Preciado, ",
                year,
                ". Manual for RSiena. ",
-               vers, ". ", meta$URL, sep="")
+               vers, ". ", trimws(strsplit(meta$URL, ",")[[1]][1]), sep="")
 )

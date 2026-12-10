@@ -24,6 +24,7 @@ public:
 	SameCovariateTwoPathFunction(std::string networkName,
 		std::string covariateName, bool same, bool excludeMissing);
 		
+	using CovariateNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

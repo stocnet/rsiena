@@ -72,6 +72,7 @@ Network::Network(const Network & rNetwork) {
 	for (int i = 0; i < this->lm; i++) {
 		this->lpInTies[i] = rNetwork.lpInTies[i];
 	}
+	this->setDenseFromLists(false);
 
 	this->ltieCount = rNetwork.ltieCount;
 	this->lmodificationCount = 0;
@@ -90,12 +91,14 @@ Network & Network::operator=(const Network & rNetwork) {
 			// lists in place; vector assignment reuses the existing
 			// capacity, so this avoids reallocating the arrays and most of
 			// the allocations. The result is the same as below.
+			this->setDenseFromLists(true);
 			for (int i = 0; i < this->ln; i++) {
 				this->lpOutTies[i] = rNetwork.lpOutTies[i];
 			}
 			for (int i = 0; i < this->lm; i++) {
 				this->lpInTies[i] = rNetwork.lpInTies[i];
 			}
+			this->setDenseFromLists(false);
 		} else {
 			// Empty the current network structure.
 
@@ -126,6 +129,7 @@ Network & Network::operator=(const Network & rNetwork) {
 			for (int i = 0; i < this->lm; i++) {
 				this->lpInTies[i] = rNetwork.lpInTies[i];
 			}
+			this->setDenseFromLists(false);
 		}
 
 		this->ltieCount = rNetwork.ltieCount;
@@ -160,6 +164,26 @@ void Network::allocateArrays() {
 
 	this->lpOutTies = new TieList[arrayCount(this->ln)];
 	this->lpInTies = new TieList[arrayCount(this->lm)];
+	size_t cells = (size_t) this->ln * this->lm;
+	this->lpDense = (cells > 0 && cells <= DENSE_MAX_SIZE) ?
+		new int[cells]() : 0;
+}
+
+/**
+ * Writes the ties of lpOutTies into the dense matrix (if there is one), or,
+ * with zero, sets their cells back to 0. Both take time proportional to the
+ * number of ties, not to n * m.
+ */
+void Network::setDenseFromLists(bool zero) {
+	if (!this->lpDense) {
+		return;
+	}
+	for (int i = 0; i < this->ln; i++) {
+		int * row = this->lpDense + (size_t) i * this->lm;
+		for (const TieList::value_type & tie : this->lpOutTies[i]) {
+			row[tie.first] = zero ? 0 : tie.second;
+		}
+	}
 }
 
 /**
@@ -168,9 +192,11 @@ void Network::allocateArrays() {
 void Network::deleteArrays() {
 	delete[] this->lpOutTies;
 	delete[] this->lpInTies;
+	delete[] this->lpDense;
 
 	this->lpOutTies = 0;
 	this->lpInTies = 0;
+	this->lpDense = 0;
 }
 
 /**
@@ -265,6 +291,9 @@ int Network::changeTieValue(int i, int j, int v, ChangeType type) {
 		egoMap.insert(iter, TieList::value_type(j, v));
 		lpInTies[j].set(i, v);
 	}
+	if (this->lpDense) {
+		this->lpDense[(size_t) i * this->lm + j] = v;
+	}
 	// Remember that the network has changed
 	this->lmodificationCount++;
 	this->llastChangeSender = i;
@@ -304,10 +333,8 @@ void Network::onTieIntroduction(int i, int j) {
 /**
  * Returns the value of the tie from <i>i</i> to <i>j</i>. The default is 0.
  */
-int Network::tieValue(int i, int j) const {
-	this->checkSenderRange(i);
-	this->checkReceiverRange(j, "tieValue");
-
+int Network::searchTieValue(int i, int j) const {
+	// (tieValue, inline in Network.h, has checked the range.)
 	// Look for the tie
 	TieList::const_iterator iter = this->lpOutTies[i].find(j);
 
@@ -328,6 +355,7 @@ int Network::tieValue(int i, int j) const {
 void Network::clear() {
 	// Clear the maps and reset the various degree counters.
 
+	this->setDenseFromLists(true);
 	for (int i = 0; i < this->ln; i++) {
 		this->lpOutTies[i].clear();
 	}

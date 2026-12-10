@@ -77,6 +77,10 @@ void CatCovariateActivityEffect::initialize(const Data * pData,
 	}
 	this->lcovMax = max;
 	this->lcovMax++;
+	// initialize runs for every period: delete the arrays of the last one
+	// (they leaked)
+	delete[] this->lpNumberTieValues;
+	delete[] this->lpAllCovariateTies;
 	this->lpNumberTieValues = new int[this->lcovMax] {};
 	this->lpAllCovariateTies  = new double[this->lcovMax] {};
 	for (int b = 0; b < this->lcovMax; b++)

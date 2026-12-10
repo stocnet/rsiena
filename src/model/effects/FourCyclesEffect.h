@@ -37,6 +37,7 @@ public:
 	FourCyclesEffect(const EffectInfo * pEffectInfos);
 	virtual ~FourCyclesEffect();
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

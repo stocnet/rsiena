@@ -80,10 +80,10 @@ createEffects <- function(effectGroup, xName=NULL, yName=NULL, zName = NULL,
 ##@DoubleAttributesChecked utility function for getEffects
 DoubleAttributesChecked <- function(cova1, cova2)
 {
-	if (is.null(attr(cova1,"lowIntegers")) | is.null(attr(cova2,"lowIntegers")))
+	if (is.null(attr(cova1,"lowIntegers")) || is.null(attr(cova2,"lowIntegers")))
 	{	
 		(lowIntegers(cova1, attr(cova1, "centered")) && 
-						lowIntegers(cova2, attr(cova1, "centered")))
+						lowIntegers(cova2, attr(cova2, "centered")))
 #		stop("Please use function sienaDataCreate for RSiena version at least 1.4.10")
 	}
 	else
@@ -171,7 +171,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 		
 		allDyadicCovars <- c(xx$dycCovars, xx$dyvCovars)
 		
-		for (j in seq(along = allDyadicCovars))
+		for (j in seq_along(allDyadicCovars))
 		{
 			if (attr(allDyadicCovars[[j]], "type") == "oneMode" &&
 				attr(allDyadicCovars[[j]], 'nodeSet')[1] == nodeSet)
@@ -188,7 +188,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 # Pre-1.6.13 the following construction was used also for xx$dycCovars.
 # This was replaced by the above.
 # If it works OK, then the following may be dropped.
-#		for (j in seq(along = xx$dyvCovars))
+#		for (j in seq_along(xx$dyvCovars))
 #		{
 #			if (attr(xx$dyvCovars[[j]], "type") == "oneMode" &&
 #				attr(xx$dyvCovars[[j]], 'nodeSet')[1] == nodeSet)
@@ -203,16 +203,14 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 #			}
 #		}
 #browser()
-		for (j in seq(along = allDyadicCovars))
+		for (j in seq_along(allDyadicCovars))
 		{
-			wNodeSets <- attr(allDyadicCovars[[j]], "nodeSet")
 			wIsOneMode <- (attr(allDyadicCovars[[j]], "type") == "oneMode" &&
 				attr(allDyadicCovars[[j]], 'nodeSet')[1] == nodeSet)
 			if (wIsOneMode)
 			{
-				for (k in seq(along = allDyadicCovars))
+				for (k in seq_along(allDyadicCovars))
 				{
-					zNodeSets <- attr(allDyadicCovars[[k]], "nodeSet")
 					zIsOneMode <- (attr(allDyadicCovars[[k]], "type") == "oneMode" &&
 						attr(allDyadicCovars[[k]], 'nodeSet')[1] == nodeSet)
 					if (zIsOneMode)
@@ -230,7 +228,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			}
 		}
 
-		for (j in seq(along = xx$cCovars))
+		for (j in seq_along(xx$cCovars))
 		{
 			if (attr(xx$cCovars[[j]], 'nodeSet') == nodeSet)
 			{
@@ -241,7 +239,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				objEffects <-  rbind(objEffects, tmp$objEff)
 				rateEffects <- rbind(rateEffects, tmp$rateEff)
 
-				for (jj in seq(along = xx$cCovars))
+				for (jj in seq_along(xx$cCovars))
 				{
 					if ((jj != j) && 
 					(DoubleAttributesChecked(xx$cCovars[[j]], xx$cCovars[[jj]])))
@@ -251,7 +249,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 						objEffects <-  rbind(objEffects, tmp$objEff)
 					}
 				}
-				for (jj in seq(along = xx$vCovars))
+				for (jj in seq_along(xx$vCovars))
 				{
 					if (DoubleAttributesChecked(xx$cCovars[[j]], xx$vCovars[[jj]]))
 					{
@@ -262,7 +260,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				}
 # I did not do the following, because it would lead to too many
 # unneeded effects. Keep it as an example of how it could be done.
-#				for (jj in seq(along = xx$depvars))
+#				for (jj in seq_along(xx$depvars))
 #				{
 #					if (types[jj] =='behavior')
 #					{
@@ -273,7 +271,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 #				}
 			}
 		}
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			if (types[j] %in% c('behavior', 'continuous') &&
 				attr(xx$depvars[[j]], 'nodeSet') == nodeSet)
@@ -286,7 +284,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				rateEffects <- rbind(rateEffects, tmp$rateEff)
 			}
 		}
-		for (j in seq(along=xx$vCovars))
+		for (j in seq_along(xx$vCovars))
 		{			
 			if (attr(xx$vCovars[[j]], 'nodeSet') == nodeSet)
 			{
@@ -299,18 +297,16 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			}
 		}
 
-		if (length(xx$cCovars) + length(xx$vCovars) +
-			length(xx$dycCovars) + length(xx$dyvCovars) +
-			length(types=='behavior') + length(types=='continuous') > 0)
-		{
-			interaction <- createEffects("unspecifiedNetInteraction",
-				name=varname,
-				groupName=groupName, group=group,
-				netType=netType)
-			objEffects <-  rbind(objEffects, interaction[rep(1:nrow(interaction), nintn), ])
-		}
+		# Always (the condition here was length(types == 'behavior') > 0,
+		# true for every data set): interactions of network effects also
+		# need these rows.
+		interaction <- createEffects("unspecifiedNetInteraction",
+			name=varname,
+			groupName=groupName, group=group,
+			netType=netType)
+		objEffects <-  rbind(objEffects, interaction[rep(seq_len(nrow(interaction)), nintn), ])
 
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			otherName <- names(xx$depvars)[j]
 			if (types[j] == 'oneMode' &&
@@ -343,7 +339,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				}
 			}
 
-			for (k in seq(along=xx$depvars))
+			for (k in seq_along(xx$depvars))
 			{
 				# This is an effect group that can be used
 				# for any three dependent networks, provided the first is one-mode;
@@ -382,7 +378,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			}
 			if ((!(types[j] %in% c('behavior', 'continuous'))) && (varname != otherName))
 			{
-				for (k in seq(along=xx$cCovars))
+				for (k in seq_along(xx$cCovars))
 				{
 					objEffects <-
 						rbind(objEffects,
@@ -393,7 +389,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								attr(xx$cCovars[[k]], 'nodeSet'),
 								name=varname))
 				}
-				for (k in seq(along=xx$vCovars))
+				for (k in seq_along(xx$vCovars))
 				{
 					objEffects <-
 						rbind(objEffects,
@@ -404,7 +400,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								attr(xx$vCovars[[k]], 'nodeSet'),
 								name=varname))
 				}
-				for (k in seq(along = xx$dycCovars))
+				for (k in seq_along(xx$dycCovars))
 				{
 					if (attr(xx$dycCovars[[k]], "type") == "oneMode" &&
 						attr(xx$dycCovars[[k]], 'nodeSet')[1] == nodeSet)
@@ -417,7 +413,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								group=group, netType=netType))
 					}
 				}
-				for (k in seq(along = xx$dyvCovars))
+				for (k in seq_along(xx$dyvCovars))
 				{
 					if (attr(xx$dyvCovars[[k]], "type") == "oneMode" &&
 						attr(xx$dyvCovars[[k]], 'nodeSet')[1] == nodeSet)
@@ -430,7 +426,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								group=group, netType=netType))
 					}
 				}
-				for (k in seq(along = xx$dycCovars))
+				for (k in seq_along(xx$dycCovars))
 				{
 					nodset_j <- ifelse((attr(xx$depvars[[j]], "type") == "oneMode"), 
 								attr(xx$depvars[[j]], 'nodeSet'), attr(xx$depvars[[j]], 'nodeSet')[2])
@@ -444,7 +440,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								group=group, netType=netType))
 					}
 				}
-				for (k in seq(along = xx$dyvCovars))
+				for (k in seq_along(xx$dyvCovars))
 				{
 					nodset_j <- ifelse((attr(xx$depvars[[j]], "type") == "oneMode"), 
 								attr(xx$depvars[[j]], 'nodeSet'), attr(xx$depvars[[j]], 'nodeSet')[2])
@@ -458,7 +454,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								group=group, netType=netType))
 					}
 				}
-				for (k in seq(along=xx$depvars))
+				for (k in seq_along(xx$depvars))
 				{
 					if (types[k] %in% c('behavior', 'continuous'))
 					{
@@ -523,7 +519,6 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			objEffects[objEffects$shortName == 'recip'&
 				objEffects$type == 'eval', 'include'] <- TRUE
 		}
-		rateEffects$basicRate[1:observations] <- TRUE
 		
 		useSettingsModel <- (!is.null(attr(depvar,"settingsinfo")))
 		if (useSettingsModel)
@@ -548,13 +543,9 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			settingIds <- sapply(attr(depvar,"settingsinfo"), function(s) s$id)
 			nbrSettings <- length(settingIds)
 
-			if ("primary" %in% settingIds) {
-			# see above, already done if useSettingsModel before this was reduced.
-			}
-
 			# duplicate rate effects, split by periods
 			setRate <- rateEffects[1:observations, ]
-			setRate <- setRate[rep(1:nrow(setRate), each=nbrSettings), ]
+			setRate <- setRate[rep(seq_len(nrow(setRate)), each=nbrSettings), ]
 			setRateByPeriod <- split(setRate, list(setRate$group, setRate$period))
 
 			# for each period, set "setting" and modify "effectName"
@@ -611,7 +602,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			groupName=groupName, group=group,
 			netType=netType)
 
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			if (types[j] == "oneMode" &&
 				attr(xx$depvars[[j]], "nodeSet") == nodeSet)
@@ -625,7 +616,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 							groupName=groupName, group=group,
 							netType=netType)
 					tmpObjEffects2 <- NULL
-					for (k in seq(along=xx$depvars))
+					for (k in seq_along(xx$depvars))
 					{
 						if ((j != k) && (types[k] == "oneMode") &&
 							(attr(xx$depvars[[k]], "symmetric")) &&
@@ -661,7 +652,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 							groupName=groupName, group=group,
 							netType=netType)
 					tmpObjEffects2 <- NULL
-					for (k in seq(along=xx$depvars))
+					for (k in seq_along(xx$depvars))
 					{
 						if ((k != j) && (types[k] == "oneMode") &&
 							(!attr(xx$depvars[[k]], "symmetric")) &&
@@ -709,7 +700,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 							netType=netType)
 				}
 				# Now irrespective of (attr(xx$depvars[[j]], "symmetric"))
-				for (k in seq(along = xx$dycCovars))
+				for (k in seq_along(xx$dycCovars))
 				{
 					if (attr(xx$dycCovars[[k]], "type") == "oneMode" &&
 						attr(xx$dycCovars[[k]], 'nodeSet')[1] == nodeSet)
@@ -722,7 +713,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 						tmpObjEffects2 <- rbind(tmpObjEffects2, tmpObjEffects3)
 					}
 				}
-				for (k in seq(along = xx$dyvCovars))
+				for (k in seq_along(xx$dyvCovars))
 				{
 					if (attr(xx$dyvCovars[[k]], "type") == "oneMode" &&
 						attr(xx$dyvCovars[[k]], 'nodeSet')[1] == nodeSet)
@@ -763,7 +754,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 						groupName=groupName, group=group,
 						netType=netType)
 				tmpObjEffects2 <- NULL
-				for (k in seq(along=xx$depvars))
+				for (k in seq_along(xx$depvars))
 				{
 					if ((k != j) && (types[k] == "bipartite") &&
 						(attr(xx$depvars[[k]], "nodeSet")[1] == nodeSet) &&
@@ -811,7 +802,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				rateEffects <- rbind(rateEffects, tmpRateEffects)
 			}
 		}
-		for (j in seq(along = xx$cCovars))
+		for (j in seq_along(xx$cCovars))
 		{
 			if (attr(xx$cCovars[[j]], 'nodeSet') == nodeSet)
 			{
@@ -828,7 +819,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				objEffects<- rbind(objEffects, tmp$objEff)
 			}
 		}
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			if (types[j] %in% c('behavior', 'continuous') &&
 				attr(xx$depvars[[j]], 'nodeSet') == nodeSet)
@@ -839,7 +830,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				rateEffects<- rbind(rateEffects, tmp$rateEff)
 			}
 		}
-		for (j in seq(along=xx$vCovars))
+		for (j in seq_along(xx$vCovars))
 		{
 			if (attr(xx$vCovars[[j]], 'nodeSet') == nodeSet)
 			{
@@ -860,7 +851,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			varname, name=varname,
 			groupName=groupName, group=group,
 			netType=netType)
-		objEffects <- rbind(objEffects, interaction[rep(1:nrow(interaction), behNintn),])
+		objEffects <- rbind(objEffects, interaction[rep(seq_len(nrow(interaction)), behNintn),])
 
 		## get starting values
 		starts <- getBehaviorStartingVals(depvar)
@@ -923,9 +914,9 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 
         objEffects <- fbicEffects <- wEffects <- NULL # general effects, feedback
                                                       # and intercept, wiener
-        for (j in seq(along=varnames)) # for all continuous variables
+        for (j in seq_along(varnames)) # for all continuous variables
         {
-			for (k in seq(along=varnames))
+			for (k in seq_along(varnames))
             {
 				fbicEffects <- rbind(fbicEffects, createEffects("continuousFeedback",
                                 xName = varnames[j], yName = varnames[k],
@@ -941,7 +932,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 							xName = varnames[j], name = varnames[j],
 							groupName=groupName, group=group, netType=netType))
 
-            for (k in seq(along=xx$depvars))  # corrected version 1.4.5.
+            for (k in seq_along(xx$depvars))  # corrected version 1.4.5.
             {
                 if (types[k] == "oneMode" &&
                     attr(xx$depvars[[k]], "nodeSet") == nodeSet)
@@ -986,7 +977,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 					objEffects <- rbind(objEffects, tmpObjEffects)
 				}
             }
-            for (k in seq(along = xx$cCovars))
+            for (k in seq_along(xx$cCovars))
             {
                 if (attr(xx$cCovars[[k]], 'nodeSet') == nodeSet)
                 {
@@ -995,7 +986,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
                     objEffects <- rbind(objEffects, tmp$objEff)
                 }
             }
-            for (k in seq(along=xx$depvars))
+            for (k in seq_along(xx$depvars))
             {
                 if (types[k] %in% c('behavior', 'continuous') &&
                     attr(xx$depvars[[k]], 'nodeSet') == nodeSet)
@@ -1006,7 +997,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
                     objEffects <- rbind(objEffects, tmp$objEff)
                 }
             }
-            for (k in seq(along=xx$vCovars))
+            for (k in seq_along(xx$vCovars))
             {
                 if (attr(xx$vCovars[[k]], 'nodeSet') == nodeSet)
                 {
@@ -1050,7 +1041,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 
         starts <- getContinuousStartingVals(groupDepvars, onePeriodSde)
         wEffects$initialValue <- starts$startWiener
-		rateEffects$initialValue[1:length(starts$startScale)] <- starts$startScale
+		rateEffects$initialValue[seq_along(starts$startScale)] <- starts$startScale
 		fbicEffects$initialValue <- starts$startFbic
 
         list(effects = rbind(rateEffects, wEffects, fbicEffects, objEffects),
@@ -1070,7 +1061,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			groupName=groupName, group=group,
 			netType=netType)
 
-		for (j in seq(along = xx$dycCovars))
+		for (j in seq_along(xx$dycCovars))
 		{
 			if (attr(xx$dycCovars[[j]], "type") == "bipartite" &&
 				all(nodeSets == attr(xx$dycCovars[[j]], 'nodeSet')))
@@ -1105,7 +1096,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
                         netType=netType))
             }
 		}
-		for (j in seq(along = xx$dyvCovars))
+		for (j in seq_along(xx$dyvCovars))
 		{
 			if (attr(xx$dyvCovars[[j]], "type") == "bipartite" &&
 				all(nodeSets == attr(xx$dyvCovars[[j]], 'nodeSet')))
@@ -1128,6 +1119,18 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 						groupName=groupName, group=group,
 						netType=netType))
 			}
+			# (WXX was only offered for constant dyadic covariates)
+			if (attr(xx$dyvCovars[[j]], "type") == "oneMode" &&
+				(nodeSets[1] == attr(xx$dyvCovars[[j]], 'nodeSet')[1]) &&
+				(nodeSets[1] == attr(xx$dyvCovars[[j]], 'nodeSet')[2]) )
+			{
+				objEffects <- rbind(objEffects,
+					createEffects("dyadFirstBipartiteObjective",
+						names(xx$dyvCovars)[j],
+						name=varname,
+						groupName=groupName, group=group,
+						netType=netType))
+			}
 		}
 
 		# For effect WXZX (or others of this type, if any). 
@@ -1135,7 +1138,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 		# Z is a one-mode dyadic covariate on the second mode of X. 
 		# Constant and changing covariates are allowed.
 		allDyadicCovars <- c(xx$dycCovars, xx$dyvCovars)
-		for (j in seq(along = allDyadicCovars))
+		for (j in seq_along(allDyadicCovars))
 		{
 			wNodeSets <- attr(allDyadicCovars[[j]], "nodeSet")
 			wIsFirstMode <-
@@ -1144,7 +1147,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 
 			if (wIsFirstMode)
 			{
-				for (k in seq(along = allDyadicCovars))
+				for (k in seq_along(allDyadicCovars))
 				{
 					zNodeSets <- attr(allDyadicCovars[[k]], "nodeSet")
 					zIsSecondMode <-
@@ -1166,7 +1169,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				}
 			}
 		}
-		for (j in seq(along = xx$cCovars))
+		for (j in seq_along(xx$cCovars))
 		{
 			covNodeset <- match(attr(xx$cCovars[[j]], "nodeSet"),
 				nodeSets)
@@ -1180,7 +1183,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 					covNodeset, name=varname)
 				objEffects <- rbind(objEffects, tmp$objEff)
 				rateEffects <- rbind(rateEffects, tmp$rateEff)				
-				for (jj in seq(along = xx$cCovars))
+				for (jj in seq_along(xx$cCovars))
 				{
 					if ((jj != j) & (nodeSets[1]==attr(xx$cCovars[[j]], "nodeSet"))
 									& (nodeSets[2]==attr(xx$cCovars[[jj]], "nodeSet"))
@@ -1191,7 +1194,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 						objEffects <-  rbind(objEffects, tmp$objEff)
 					}
 				}
-				for (jj in seq(along = xx$vCovars))
+				for (jj in seq_along(xx$vCovars))
 				{
 					if ((nodeSets[1]==attr(xx$cCovars[[j]], "nodeSet"))
 									& (nodeSets[2]==attr(xx$vCovars[[jj]], "nodeSet"))									
@@ -1204,7 +1207,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				}						
 			}
 		}
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			if (types[j] %in% c('behavior', 'continuous'))
 			{
@@ -1222,7 +1225,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				}
 			}
 		}
-		for (j in seq(along=xx$vCovars))
+		for (j in seq_along(xx$vCovars))
 		{
 			covNodeset <- match(attr(xx$vCovars[[j]], "nodeSet"),
 				nodeSets)
@@ -1238,18 +1241,16 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				rateEffects <- rbind(rateEffects, tmp$rateEff)
 			}
 		}
-		if (length(xx$cCovars) + length(xx$vCovars) +
-			length(xx$dycCovars) + length(xx$dyvCovars) +
-			length(types=='behavior') + length(types=='continuous') > 0)
-		{
-			interaction <- createEffects("unspecifiedNetInteraction",
-				name=varname,
-				groupName=groupName, group=group,
-				netType=netType)
-			objEffects <-  rbind(objEffects, interaction[rep(1:nrow(interaction), nintn), ])
-		}
+		# Always (the condition here was length(types == 'behavior') > 0,
+		# true for every data set): interactions of network effects also
+		# need these rows.
+		interaction <- createEffects("unspecifiedNetInteraction",
+			name=varname,
+			groupName=groupName, group=group,
+			netType=netType)
+		objEffects <-  rbind(objEffects, interaction[rep(seq_len(nrow(interaction)), nintn), ])
 
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			otherName <- names(xx$depvars)[j]
 			if (types[j] == 'oneMode' &&
@@ -1290,7 +1291,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			}
 			if (!(types[j] %in% c('behavior', 'continuous'))) # other networks, irrespective of onemode/symmetric/twomode
 			{
-				for (k in seq(along=xx$cCovars))
+				for (k in seq_along(xx$cCovars))
 				{
 					objEffects <- rbind(objEffects,
 							covarNetNetEff(otherName,
@@ -1300,7 +1301,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 							attr(xx$cCovars[[k]], 'nodeSet'),
 							name=varname))
 				}
-				for (k in seq(along=xx$vCovars))
+				for (k in seq_along(xx$vCovars))
 				{
 					objEffects <- rbind(objEffects,
 							covarNetNetEff(otherName,
@@ -1310,7 +1311,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 							attr(xx$vCovars[[k]], 'nodeSet'),
 							name=varname))
 				}
-				for (k in seq(along = xx$dycCovars))
+				for (k in seq_along(xx$dycCovars))
 				{
 					nodset_j <- ifelse((attr(xx$depvars[[j]], "type") == "oneMode"), 
 								attr(xx$depvars[[j]], 'nodeSet'), attr(xx$depvars[[j]], 'nodeSet')[2])
@@ -1324,7 +1325,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								group=group, netType=netType))
 					}
 				}
-				for (k in seq(along = xx$dyvCovars))
+				for (k in seq_along(xx$dyvCovars))
 				{
 					nodset_j <- ifelse((attr(xx$depvars[[j]], "type") == "oneMode"), 
 								attr(xx$depvars[[j]], 'nodeSet'), attr(xx$depvars[[j]], 'nodeSet')[2])
@@ -1338,7 +1339,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 								group=group, netType=netType))
 					}
 				}
-				for (k in seq(along=xx$depvars))
+				for (k in seq_along(xx$depvars))
 				{
 					if (types[k] %in% c('behavior', 'continuous'))
 					{
@@ -1388,8 +1389,6 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			objEffects <-
 				objEffects[!objEffects$shortName == "density", ]
 		}
-
-		rateEffects$basicRate[1:observations] <- TRUE
 
 		list(effects=rbind(rateEffects = rateEffects, objEffects = objEffects),
 			starts=starts)
@@ -1474,7 +1473,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 		{
 			covObjEffects <-
 				createEffects("covarBipartiteObjective", covarname,
-					name=varname,
+					name=name,
 					groupName=groupName, group=group,
 					netType=netType)
 			# restrict to covariates on first node set, but also include sameX
@@ -1487,14 +1486,15 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 					"sameXOutAct", "diffXOutAct", "crossXOutAct",
 					"sameXCycle4", "inPopX", "inActX", "avGroupEgoX", "totGroupEgoX"), ]
 			covRateEffects <- createEffects("covarBipartiteRate", covarname,
-				name=varname,
+				name=name,
 				groupName=groupName, group=group,
 				netType=netType)
 		}
-		else if (tr | poszvar) # positive variance of z, or any z missing
+		else
 		{
+			# (poszvar and moreThan2 no longer restrict this, since 1.1-306)
 			covObjEffects <- createEffects("covarBipartiteObjective", covarname,
-				name=varname,
+				name=name,
 				groupName=groupName, group=group,
 				netType=netType)
 			# restrict to covariates on second node set
@@ -1503,15 +1503,6 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				c("altX", "altSqX",  "altLThresholdX", "altRThresholdX",
 					"homXOutAct", "homXOutAct2", "altXOutAct",
 					"inActX", "outActX", "sameInXCycle4"), ]
-			if (!tr & (!moreThan2))
-			{
-				covObjEffects <-
-					covObjEffects[!covObjEffects$shortName %in% c("altSqX"), ]
-			}
-		}
-		else
-		{
-			covObjEffects <- NULL
 		}
 
 		list(objEff=covObjEffects, rateEff=covRateEffects)
@@ -1541,7 +1532,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 		## appropriate network
 		if (!same)
 		{
-			for (j in seq(along=xx$depvars))
+			for (j in seq_along(xx$depvars))
 			{
 				if (types[j] == 'oneMode' &&
 					attr(xx$depvars[[j]], 'nodeSet') == nodeSet)
@@ -1592,7 +1583,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 	covBBehEff<- function(varname, covarname, nodeSetB, name)
 	{
 		covObjEffects <-  NULL
-		for (j in seq(along=xx$depvars))
+		for (j in seq_along(xx$depvars))
 		{
 			if ((types[j] == "bipartite" &&
 					attr(xx$depvars[[j]], 'nodeSet')[2] == nodeSetB))
@@ -1751,7 +1742,8 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 	{
 		groupx <- FALSE
 	}
-	tr <- TRUE; # supersedes restrictions by poszvar and moreThan2; 1.1-306
+	# (Since 1.1-306 poszvar and moreThan2 no longer restrict the covariate
+	# effects; the variable tr that switched this off is removed.)
 	## validate the object?
 	## find the total number of periods to be processed = local var observations
 	## then process the first or only data object. Fill in starting values
@@ -1849,13 +1841,9 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 		varnames <- names(xx$depvars)[contIndices]
         	depvars <- xx$depvars[contIndices]
 		tmp <- continuousNet(depvars,varnames)
+		# (all the effects of continuous variables are in effects[[n+1]])
 		effects[[n+1]] <- tmp$effects
 		attr(effects[[n+1]], 'starts') <- tmp$starts
-		for (i in contIndices)
-		{
-			# all the continuous variable specific effects are currently
-			# also part of effects[[n+1]]
-		}
 	}
 	## add starting values for the other objects
 	if (groupx && length(x) > 1)
@@ -1913,7 +1901,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 									}
 									untrimmed <- tendency
 									tendency <- ifelse(tendency < -3.0, -3.0,
-										ifelse(tendency > 3/0, 3.0, tendency))
+										ifelse(tendency > 3.0, 3.0, tendency)) # was 3/0 (Inf)
 									use <- (effects[[eff]]$shortName == "linear" &
 										effects[[eff]]$type == "eval")
 									effects[[eff]][use, c("include", "initialValue",
@@ -2034,7 +2022,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 				varnames <- names(xx$depvars)[contIndices]
 				depvars <- xx$depvars[contIndices]
 				
-				for (i in 1:nContinuous) ## check whether all continous vars match
+				for (i in 1:nContinuous) ## check whether all continuous vars match
 				{
 					eff <- match(varnames[i], names(effects))
 					if (is.na(eff))
@@ -2053,7 +2041,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 		}
 	}
 	effects <- do.call(rbind, effects)
-	effects <- cbind(effects, effectNumber=1:nrow(effects))
+	effects <- cbind(effects, effectNumber=seq_len(nrow(effects)))
 	cl <- class(effects)
 	if (groupx)
 		class(effects) <- c('sienaGroupEffects','sienaEffects', cl)
@@ -2063,7 +2051,7 @@ getEffects <- function(x, nintn = 10, behNintn=4, getDocumentation=FALSE, onePer
 			function(x)paste(x[1:2], collapse='.')),
 		effects$type, sep='.')
 	mytab <- table(myrownames)
-	for (i in 1:length(mytab))
+	for (i in seq_along(mytab))
 	{
 		myrownames[myrownames == names(mytab)[i]] <-
 			paste(myrownames[myrownames == names(mytab)[i]], 1:mytab[i], sep=".")
@@ -2089,7 +2077,7 @@ getBehaviorStartingVals <- function(depvar)
 	{
 		rr <- range(depvar, na.rm=TRUE)
 		dif <- t(diff(t(depvar))) ##calculate column differences
-		tmp <- sapply(1:ncol(dif), function(x, y, z){
+		tmp <- sapply(seq_len(ncol(dif)), function(x, y, z){
 			mintab <- c("FALSE"=0, "TRUE" = 0)
 			mintab[1] <- 1 + sum(dif[z[, x] == rr[1], x] == 0, na.rm=TRUE)
 			mintab[2] <- 1 + sum(dif[z[, x] == rr[1], x] > 0, na.rm=TRUE)
@@ -2197,9 +2185,9 @@ getContinuousStartingVals <- function(groupDepvars, onePeriodSde)
 	}
 
 	if (onePeriodSde)
-		fit <- optim(theta <- c(-0.5, 3, 1), LLonePeriodSde, hessian = TRUE)
+		fit <- optim(c(-0.5, 3, 1), LLonePeriodSde, hessian = TRUE)
 	else
-		fit <- optim(theta <- c(-0.5, 3, rep(1, nPeriods)), LL, hessian = TRUE,
+		fit <- optim(c(-0.5, 3, rep(1, nPeriods)), LL, hessian = TRUE,
 				method = "BFGS", control = list(maxit = 10000))
 
 	if (fit$convergence != 0)
@@ -2207,8 +2195,8 @@ getContinuousStartingVals <- function(groupDepvars, onePeriodSde)
 
 	## NN: still prints the SDE initial parameters and standard errors when getEffects
 	##     is called
-	cat("SDE init parameters: ", fit$par, '\n')
-	cat("SDE par stand errors:", sqrt(diag(solve(fit$hessian))), '\n')
+	sienaMessage("SDE init parameters: ", fit$par, '\n')
+	sienaMessage("SDE par stand errors:", sqrt(diag(solve(fit$hessian))), '\n')
 
 	if (onePeriodSde) # return: tau, g, a, b0
 		list(startScale = 1, startWiener = fit$par[3], startFbic = fit$par[1:2])
@@ -2400,7 +2388,9 @@ getBipartiteStartingVals <- function(depvar)
 			mymat2 <- drop0(mymat2)
 			mydif <- mymat2 - mymat1
 			matdiff[i] <- sum(abs(mydif), na.rm=TRUE)
-			tmp <- table(mydif@x)
+			# all three values, also those that do not occur (as for
+			# one-mode networks; the [c(3, 1, 2)] below needs them)
+			tmp <- table(factor(mydif@x, levels=c(-1, 0, 1)))
 			tmp00 <- nsenders * nreceivers - length(mydif@x)
 			tmp <- c(tmp00, tmp[c(3, 1, 2)])
 			matchange[,i] <- tmp

@@ -25,6 +25,7 @@ class ConstantEffect : public BehaviorEffect
 public:
 	ConstantEffect(const EffectInfo * pEffectInfo);
 
+	using BehaviorEffect::initialize;
 	void initialize(const Data * pData,
 		State * pState,
 		int period,

@@ -159,7 +159,7 @@ void PrimaryLayer::modify2PathCountOneMode(const Network& rNetwork, int ego, int
 	// union tracking commonness with regard to ego/alter
 	AdvUnionTieIterator iter(ego, alter, egoIter, alterIter);
 
-	// for all undirected neightbors of either ends
+	// for all undirected neighbors of either ends
 	for (; iter.valid(); iter.next()) {
 		int curNeighbor = iter.actor();
 		// check whether the current neighbor is ego or alter itself
@@ -176,8 +176,8 @@ void PrimaryLayer::modify2PathCountOneMode(const Network& rNetwork, int ego, int
 		}
 	}
 
-	// might have removed tie ego-alter without changeing 2path counts, we need
-	// to check wether the tie is still in the network (had any 2paths)
+	// might have removed tie ego-alter without changing 2path counts, we need
+	// to check whether the tie is still in the network (had any 2paths)
 	modifyTieValue(rNetwork, ego, alter, 0);
 }
 

@@ -33,7 +33,7 @@ protected:
 
 private:
 	bool inequalityCondition(double a) const;
-	// lsame indicates if the requirement inthe condition is "same" or "different"
+	// lsame indicates if the requirement in the condition is "same" or "different"
 	bool lsame {};
 
 	// Per-ministep work array for the batched contributions.

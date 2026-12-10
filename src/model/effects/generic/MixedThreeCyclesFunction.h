@@ -38,6 +38,7 @@ public:
 			std::string secondNetworkName, double parameter, bool average);
 	virtual ~MixedThreeCyclesFunction();
 
+	using MixedNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 	virtual void preprocessEgo(int ego);

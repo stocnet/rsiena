@@ -62,7 +62,7 @@ void BehaviorChange::makeChange(DependentVariable * pVariable)
 	if (this->difference() != 0)
 	{
 		BehaviorVariable * pBehaviorVariable =
-			dynamic_cast<BehaviorVariable *>(pVariable);
+			static_cast<BehaviorVariable *>(pVariable);
 		int oldValue = pBehaviorVariable->value(this->ego());
 		if (pVariable->pUndoLog())
 		{
@@ -81,7 +81,7 @@ void BehaviorChange::undoChange(DependentVariable * pVariable)
 	if (this->difference() != 0)
 	{
 		BehaviorVariable * pBehaviorVariable =
-			dynamic_cast<BehaviorVariable *>(pVariable);
+			static_cast<BehaviorVariable *>(pVariable);
 		pBehaviorVariable->value(this->ego(),
 			pBehaviorVariable->value(this->ego()) - this->difference());
 	}
@@ -163,7 +163,7 @@ bool BehaviorChange::firstOfConsecutiveCancelingPair() const
 	if (rc)
 	{
 		BehaviorChange * pNextForOption =
-			dynamic_cast<BehaviorChange *>(this->pNextWithSameOption());
+			static_cast<BehaviorChange *>(this->pNextWithSameOption());
 
 		rc = this->ldifference == -pNextForOption->ldifference;
 	}

@@ -124,7 +124,9 @@ EpochSimulation::EpochSimulation(Data * pData, Model * pModel) {
 					"EpochSimulation: Network or behavior data expected.");
 		}
 
-		if (pModel->conditional()
+		// pVariable is 0 for continuous variables (R does not allow
+		// conditional estimation with them)
+		if (pVariable && pModel->conditional()
 				&& pModel->conditionalDependentVariable()
 						== pVariable->name()) {
 			this->lpConditioningVariable = pVariable;
@@ -251,9 +253,9 @@ void EpochSimulation::initialize(int period) {
 	for (unsigned i = 0; i < this->lsimulationActorSets.size(); i++) {
 		SimulationActorSet * pActorSet = this->lsimulationActorSets[i];
 
-		for (int i = 0; i < pActorSet->n(); i++) {
-			pActorSet->active(i,
-					this->lpData->active(pActorSet->pOriginalActorSet(), i,
+		for (int actor = 0; actor < pActorSet->n(); actor++) {
+			pActorSet->active(actor,
+					this->lpData->active(pActorSet->pOriginalActorSet(), actor,
 							period));
 		}
 	}
@@ -560,7 +562,7 @@ void EpochSimulation::setLeaversBack() {
 }
 
 /**
- * Chooses one of the dependent varaibles randomly with probabilities
+ * Chooses one of the dependent variables randomly with probabilities
  * proportional to the total rate of each variable.
  */
 DependentVariable * EpochSimulation::chooseVariable() const {
@@ -887,7 +889,7 @@ double EpochSimulation::calculateLikelihood() const {
 		//	if (!R_finite(pMiniStep->logChoiceProbability()))
 		//{
 		//		Rf_PrintValue(getMiniStepDF(*pMiniStep));
-		//	Rprintf(" epcoh %f %f\n", pMiniStep->logOptionSetProbability(),
+		//	Rprintf(" epoch %f %f\n", pMiniStep->logOptionSetProbability(),
 		//	pMiniStep->logChoiceProbability() );
 		//}
 		if (!pVariable->structural(pMiniStep)) {

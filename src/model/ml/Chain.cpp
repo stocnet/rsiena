@@ -382,6 +382,8 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 						else
 						{
 							// create step in structural subchain?
+							// (the iterator was not advanced here: endless loop)
+							iter1.next();
 						}
 					}
 					else if (iter2.valid() &&
@@ -402,6 +404,8 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 						else
 						{
 							// create step in structural subchain?
+							// (the iterator was not advanced here: endless loop)
+							iter2.next();
 						}
 					}
 					else
@@ -428,7 +432,7 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 
 				for (int j = 0; j < delta; j++)
 				{
-					if (!pBehaviorData->structural(period, j)
+					if (!pBehaviorData->structural(period, i)
 						//|| !pBehaviorData->structural(period, j + 1)
 						)
 
@@ -448,7 +452,7 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 	}
 
 	// If we have no constraints we can go ahead and add to the chain in a
-	// random order. If we do have contraints we need to make sure our chain
+	// random order. If we do have constraints we need to make sure our chain
 	// is valid. For now we have two distinct loops:
 
 	if (this->lpData->rNetworkConstraints().size()  == 0)
@@ -623,7 +627,7 @@ void Chain::changeInitialState(const MiniStep * pMiniStep)
 	if (pMiniStep->networkMiniStep())
 	{
 		const NetworkChange * pNetworkChange =
-			dynamic_cast<const NetworkChange *>(pMiniStep);
+			static_cast<const NetworkChange *>(pMiniStep);
 
 		// Okay, this is a bad trick and indicates an imperfect design.
 		// We cast away the constness because we need to change the network.
@@ -642,7 +646,7 @@ void Chain::changeInitialState(const MiniStep * pMiniStep)
 	else
 	{
 		const BehaviorChange * pBehaviorChange =
-			dynamic_cast<const BehaviorChange *>(pMiniStep);
+			static_cast<const BehaviorChange *>(pMiniStep);
 
 		// Same misdesign here
 
@@ -737,7 +741,9 @@ void Chain::createInitialStateDifferences()
 						}
 						else
 						{
-							// create step in structural subchain?
+							// create step in structural subchain? (The
+							// iterator was not advanced here: endless loop.)
+							iter1.next();
 						}
 					}
 					else if (iter2.valid() &&
@@ -759,7 +765,9 @@ void Chain::createInitialStateDifferences()
 						}
 						else
 						{
-							// create step in structural subchain?
+							// create step in structural subchain? (The
+							// iterator was not advanced here: endless loop.)
+							iter2.next();
 						}
 					}
 					else
@@ -787,7 +795,7 @@ void Chain::createInitialStateDifferences()
 
 				for (int j = 0; j < delta; j++)
 				{
-					if (!pBehaviorData->structural(period, j)
+					if (!pBehaviorData->structural(period, i)
 						//|| !pBehaviorData->structural(period, j + 1)
 						)
 
@@ -1217,7 +1225,7 @@ MiniStep * Chain::pFirstMiniStepForLink(const MiniStep * pLinkMiniStep) const
 {
 	int ego = pLinkMiniStep->ego();
 	const NetworkChange * pLinkNetworkChange =
-		dynamic_cast<const NetworkChange *>(pLinkMiniStep);
+		static_cast<const NetworkChange *>(pLinkMiniStep);
 	int alter = pLinkNetworkChange->alter();
 	const ActorSet * pActorSet1 =
 		this->lpData->pNetworkData(pLinkMiniStep->variableName())->pSenders();
@@ -1230,7 +1238,7 @@ MiniStep * Chain::pFirstMiniStepForLink(const MiniStep * pLinkMiniStep) const
 		if (pMiniStep->networkMiniStep())
 		{
 			const NetworkChange * pNetworkChange =
-				dynamic_cast<const NetworkChange *>(pMiniStep);
+				static_cast<const NetworkChange *>(pMiniStep);
 			if (pMiniStep->ego() == ego &&
 				pNetworkChange->alter() == alter)
 			{
@@ -1251,9 +1259,6 @@ MiniStep * Chain::pFirstMiniStepForLink(const MiniStep * pLinkMiniStep) const
 	//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 		throw std::runtime_error("There is no last ministep.");
 	}
-	else
-//		Rprintf("last\n")
-			;
 	return pMiniStep;
 }
 
@@ -1266,7 +1271,7 @@ MiniStep * Chain::pLastMiniStepForLink(const MiniStep * pLinkMiniStep) const
 {
 	int ego = pLinkMiniStep->ego();
 	const NetworkChange * pLinkNetworkChange =
-		dynamic_cast<const NetworkChange *>(pLinkMiniStep);
+		static_cast<const NetworkChange *>(pLinkMiniStep);
 	int alter = pLinkNetworkChange->alter();
 	const ActorSet * pActorSet1 =
 		this->lpData->pNetworkData(pLinkMiniStep->variableName())->pSenders();
@@ -1280,7 +1285,7 @@ MiniStep * Chain::pLastMiniStepForLink(const MiniStep * pLinkMiniStep) const
 		if (pMiniStep->networkMiniStep())
 		{
 			const NetworkChange * pNetworkChange =
-				dynamic_cast<const NetworkChange *>(pMiniStep);
+				static_cast<const NetworkChange *>(pMiniStep);
 			if (pMiniStep->ego() == ego &&
 				pNetworkChange->alter() == alter)
 			{

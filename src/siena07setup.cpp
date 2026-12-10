@@ -538,6 +538,18 @@ SEXP deleteModel(SEXP RpModel)
 }
 
 /**
+ * Whether the R argument asks for the parallel-testing mode: only a logical
+ * (or number) TRUE does. Before, any value that was not NULL switched it on,
+ * also FALSE, which getTargets(), actorTargets() and the change
+ * contributions of sienaRI() pass; with missing or structural ties their
+ * rate statistics then differed from those of siena().
+ */
+static bool isParallelRun(SEXP PARALLELRUN)
+{
+	return !Rf_isNull(PARALLELRUN) && Rf_asLogical(PARALLELRUN) == TRUE;
+}
+
+/**
  *  sets up the model options of MAXDEGREE, UNIVERSALOFFSET, CONDITIONAL
  */
 SEXP setupModelOptions(SEXP DATAPTR, SEXP MODELPTR, SEXP MAXDEGREE,
@@ -615,7 +627,7 @@ SEXP setupModelOptions(SEXP DATAPTR, SEXP MODELPTR, SEXP MAXDEGREE,
 		}
 	}
 	/* set the parallel run flag on the model */
-	if (!Rf_isNull(PARALLELRUN))
+	if (isParallelRun(PARALLELRUN))
 	{
 		pModel->parallelRun(true);
 	}
@@ -672,7 +684,7 @@ SEXP getTargetActorStatistics(SEXP dataptr, SEXP modelptr, SEXP effectslist, SEX
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(dataptr);
 	Model * pModel = (Model *) R_ExternalPtrAddr(modelptr);
 
-	if (!Rf_isNull(parallelrun))
+	if (isParallelRun(parallelrun))
 	{
 		pModel->parallelRun(true);
 	}
@@ -725,7 +737,7 @@ SEXP getTargetsChangeContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 
-	if (!Rf_isNull(PARALLELRUN))
+	if (isParallelRun(PARALLELRUN))
 	{
 		pModel->parallelRun(true);
 	}
@@ -751,7 +763,6 @@ SEXP getTargetsChangeContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST
 		for (int period = 0; period < pData->observationCount() - 1; period++)
 		{
 			State State (pData, period);
-			// TODO altStats[0] == altStats[1] ??
 			StatisticCalculator calculator(pData, pModel, &State, period, false, true);
 			vector<vector<double *>> changeContributions;
 			getChangeContributionStatistics(EFFECTSLIST, &calculator, &changeContributions);
@@ -851,15 +862,9 @@ SEXP getTargets(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	/* get hold of the model object */
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 
-	if (!Rf_isNull(PARALLELRUN))
+	if (isParallelRun(PARALLELRUN))
 	{
-		//TODO is this correct?
 		pModel->parallelRun(true);
-		// Or shouldn't it be:
-		// 	if(Rf_asInteger(PARALLELRUN)==1)
-		//  {
-		//		pModel->parallelRun(true);
-		//  }
 	}
 	size_t nGroups = pGroupData->size();
 	int totObservations = totalPeriods(*pGroupData);

@@ -159,7 +159,12 @@ sienaModelCreate(fn, projname = "Siena", MaxDegree = NULL,
     number of estimated parameters in the effects object (if conditional
     estimation is used, without the rate parameters for the conditioning
     dependent variable). Can only be used if \code{simOnly=TRUE}.}
-  \item{seed}{Integer. Starting value of random seed.}
+  \item{seed}{Integer. Starting value of random seed. If \code{NULL},
+    \code{\link{siena}} draws a seed from the current random number
+    stream (so that \code{set.seed} before \code{siena} gives the same
+    results), writes it to the output file, and stores it as
+    \code{seed} in the result; \code{seed = ans$seed} repeats the
+    estimation.}
   \item{n3}{Number of iterations in phase 3. For regular use with the
     Method of Moments, n3 = 1000 mostly suffices.
     For use in publications and for Maximum Likelihood,

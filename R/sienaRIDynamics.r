@@ -15,25 +15,25 @@ interpret_size_dynamics <- function(data, ans=NULL, theta=NULL,
 				n3 = NULL, useChangeContributions = FALSE,
 				silent = TRUE, seed = NULL)
 {
-	if(length(data$depvars)>1){
-		if(is.null(depvar)){
-			currentNetName <- attr(data$depvars,"names")[1]
-			warning("If the models contains more than one dependent variables, 
-			\n it should be specified by variable 'depvar' for which dependent 
-			variable the relative importances should be calculated. \n\n")
-			warning(paste("As 'depvar = NULL', relative importances are 
-			calculated for variable ", currentNetName, sep=""))
-		}else if(!(depvar %in% attr(data$depvars,"names"))){
-			stop("'depvar' is not a name of a dependent variable")
-		} else {
-			depvar <- depvar
-		}
-	} else {
-		depvar <- attr(data$depvars,"names")[1]
-	}
 	if (!(inherits(data, "sienadata") | inherits(data, "siena")))
 	{
 		stop("data is not a legitimate Siena data specification")
+	}
+	depvarNames <- names(data$depvars)
+	if (is.null(depvar))
+	{
+		## (depvar stayed NULL, after a warning naming the first variable)
+		depvar <- depvarNames[1]
+		if (length(depvarNames) > 1)
+		{
+			warning("The data have more than one dependent variable; ",
+				"relative importances are calculated for ", depvar,
+				". Use depvar to choose another one.", call. = FALSE)
+		}
+	}
+	else if (!(depvar %in% depvarNames))
+	{
+		stop("'depvar' is not a name of a dependent variable")
 	}
 	if(!is.null(intervalsPerPeriod))
 	{
@@ -42,8 +42,7 @@ interpret_size_dynamics <- function(data, ans=NULL, theta=NULL,
 				intervalsPerPeriod <- as.integer(intervalsPerPeriod)
 			} else {
 				intervalsPerPeriod <- NULL
-				warning("'intervalsPerPeriod' has to be of type 'numeric' \n 
-					used default settings")
+				warning("'intervalsPerPeriod' has to be of type 'numeric'; used default settings")
 			}
 		}
 	if(is.null(intervalsPerPeriod))
@@ -65,9 +64,8 @@ interpret_size_dynamics <- function(data, ans=NULL, theta=NULL,
 		{
 			if(is.null(effects))
 			{
-				stop("effects = NULL! In case of conditional estimation, the 
-				'sienaEffects' object has to be given to function 
-				sienRIDynamics directly.")
+				stop("In case of conditional estimation, the 'sienaEffects' object ",
+					"has to be given to interpret_size_dynamics as effects.")
 			}
 			if(!inherits(effects, "sienaEffects"))
 			{
@@ -76,16 +74,15 @@ interpret_size_dynamics <- function(data, ans=NULL, theta=NULL,
 			effs <- effects
 			if(!is.null(algorithm)||!is.null(theta))
 			{
-				warning("some information are multiply defined \n results will 
-					be based on 'theta' and 'algorithm' stored in 'ans' 
-					(as 'ans$theta', 'ans$x')")
+				warning("some information is multiply defined; results will be based ",
+					"on 'theta' and 'algorithm' stored in 'ans' (as 'ans$theta', 'ans$x')")
 			}
 		} else {
 			if(!is.null(algorithm)||!is.null(theta)||!is.null(effects))
 			{
-				warning("some information are multiply defined \n results will 
-				be based on 'theta', 'algorithm', and 'effects' stored in 'ans' 
-				(as 'ans$theta', 'ans$x', 'ans$effects')")
+				warning("some information is multiply defined; results will be based ",
+				"on 'theta', 'algorithm', and 'effects' stored in 'ans' ",
+				"(as 'ans$theta', 'ans$x', 'ans$effects')")
 			}
 		}
 		RIValues <- calculateRIDynamics(data = data, 
@@ -117,11 +114,11 @@ interpret_size_dynamics <- function(data, ans=NULL, theta=NULL,
 		{
 			if(length(theta) == sum(effects$include==TRUE & effects$type!="rate"))
 			{
-				stop("vector of model parameters has wrong dimension, 
-					maybe rate parameters are missing")
+				stop("vector of model parameters has wrong dimension; ",
+					"maybe rate parameters are missing")
 			}
-			stop("theta is not a legitimate parameter vector \n number 
-				of parameters has to match number of effects")
+			stop("theta is not a legitimate parameter vector: ",
+				"the number of parameters has to match the number of effects")
 		}
 		RIValues <- calculateRIDynamics(data = data, 
 		ans= NULL, 
@@ -159,7 +156,7 @@ calculateRIDynamics <- function(data,
 	{
 		if(is.numeric(seed))
 		{
-			x$seed <- as.integer(seed)
+			x$randomSeed <- as.integer(seed) # (was x$seed, which is not used)
 		} else {
 			warning("'seed' has to be of type 'numeric' \n used default settings")
 		}
@@ -169,13 +166,13 @@ calculateRIDynamics <- function(data,
 	}
 	if (useChangeContributions) {
         if (is.null(ans) || is.null(ans$changeContributions)) {
-            warning("useChangeContributions=TRUE, but 'ans' does not 
-			contain 'changeContributions'. Will rerun siena07 to generate them.")
+            warning("useChangeContributions=TRUE, but 'ans' does not ",
+				"contain 'changeContributions'. Will rerun siena07 to generate them.")
             useChangeContributions <- FALSE
         }
 		if (!is.null(n3)) {
-		    warning("n3 cannot be changed when useChangeContributions=TRUE; 
-			using the number of chains stored in 'ans'.")
+		    warning("n3 cannot be changed when useChangeContributions=TRUE; ",
+				"using the number of chains stored in 'ans'.")
     		n3 <- NULL
 		}
     }
@@ -199,8 +196,9 @@ calculateRIDynamics <- function(data,
 			returnChangeContributions=TRUE,
 			silent = silent, batch=TRUE)
     }
-	chains <- x$n3
-	periods <- data$observation-1
+	## all chains stored (x$n3 can be smaller: phase 3 has at least 50 runs)
+	chains <- length(ans$changeContributions)
+	periods <- data$observations-1
 	effects <- effects[effects$include==TRUE,]
 	noRate <- effects$type != "rate"
 	thetaNoRate <- theta[noRate]
@@ -211,79 +209,57 @@ calculateRIDynamics <- function(data,
 	networkInteraction <- effects$interaction1[noRate]
 	effectIds <- paste(effectNames,effectTypes,networkInteraction, sep = ".")
 	currentNetObjEffs <- effects$name[noRate] == depvar
-# The old code leading to a crash...
-	RIintervalValues <- list()
-# ...threfore, the following line is added
-	blanks <- matrix(0, sum(currentNetObjEffs),intervalsPerPeriod)
-	for(period in 1:periods)
-	{
-		RIintervalValues[[period]] <- data.frame(blanks, 
-			row.names = effectIds[currentNetObjEffs])
-	}
+	## Sums and numbers of the relative importances of the ministeps of
+	## depvar, by period and interval, over all chains. (The values of a
+	## ministep were put in a column of a table that was not emptied between
+	## intervals, and the sum was divided by the number of columns.)
+	nEff <- sum(currentNetObjEffs)
+	sums <- lapply(1:periods, function(p) matrix(0, nEff, intervalsPerPeriod))
+	counts <- lapply(1:periods, function(p) rep(0, intervalsPerPeriod))
 	for (chain in (1:chains))
 	{
-#cat("The following line leads to an error\n")
-#browser()
 		for(period in 1:periods)
 		{
-			ministeps <- length(ans$changeContributions[[chain]][[1]][[period]])
+			contributions <- ans$changeContributions[[chain]][[1]][[period]]
+			ministeps <- length(contributions)
 			stepsPerInterval <- ministeps/intervalsPerPeriod
-# Tom's new code TS (7 lines).... Natalie slightly modified the next 4 lines
-# and moved them one loop higher (out of the "chains"-loop)
-#			blanks <- matrix(NA, sum(currentNetObjEffs),
-#									ceiling(ministeps/stepsPerInterval))
-#			RIintervalValues <-
-#						as.list(rep(data.frame(blanks,
-#							row.names = effectIds[currentNetObjEffs]), periods))
-			blanks <- matrix(0, sum(currentNetObjEffs), intervalsPerPeriod)
-			RItmp <- data.frame(blanks, row.names = effectIds[currentNetObjEffs])
 			interval <- 1
-			stepsInIntervalCounter <- 0
-			for(ministep in 1:ministeps)
+			for(ministep in seq_len(ministeps))
 			{
-				#depvar <- attr(ans$changeContributions[[1]][[period]][[ministep]],"networkName")
-				if(attr(ans$changeContributions[[chain]][[1]][[period]][[ministep]],
-												"networkName")==depvar)
+				if(attr(contributions[[ministep]], "networkName") == depvar)
 				{
-					stepsInIntervalCounter <- stepsInIntervalCounter + 1
 					## distributions[1,] contains
 					## the probabilities of the available choices in this micro-step
 					## distributions[2,],distributions[3,],distributions[4,], ...contains
 					## the probabilities of the available choices
 					## if the parameter of the first, second, third ... effects is set to zero.
 					distributions <- calculateDistributions(
-						ans$changeContributions[[chain]][[1]][[period]][[ministep]],
-						thetaNoRate[currentNetObjEffs])
+						contributions[[ministep]], thetaNoRate[currentNetObjEffs])
 					## If one wishes another measure
 					## than the L^1-difference between distributions,
 					## here is the right place
 					## to call some new function instead of "L1D".
-					RItmp[,stepsInIntervalCounter] <-
-						standardize(L1D(distributions[1,],
-									distributions[2:dim(distributions)[1],]))
-				}
-				if (ministep >
-						interval * stepsPerInterval || ministep == ministeps)
-				{
-					if(chain == 1)
+					ri <- standardize(L1D(distributions[1,],
+							distributions[2:dim(distributions)[1],]))
+					if (all(is.finite(ri))) # (not for steps without choice)
 					{
-						RIintervalValues[[period]][,interval] <-
-										rowSums(RItmp)/length(RItmp)
-					} else {
-						RIintervalValues[[period]][,interval] <-
-							RIintervalValues[[period]][,interval] +
-											rowSums(RItmp)/length(RItmp)
+						sums[[period]][, interval] <- sums[[period]][, interval] + ri
+						counts[[period]][interval] <- counts[[period]][interval] + 1
 					}
-					interval <- interval + 1
-					stepsInIntervalCounter <- 0
+				}
+				if (ministep > interval * stepsPerInterval)
+				{
+					interval <- min(interval + 1, intervalsPerPeriod)
 				}
 			}
 		}
 	}
-	for(period in 1:periods)
-	{
-		RIintervalValues[[period]] <- RIintervalValues[[period]]/chains
-	}
+	RIintervalValues <- lapply(1:periods, function(period)
+		{
+			means <- sweep(sums[[period]], 2, counts[[period]], "/")
+			means[, counts[[period]] == 0] <- NA
+			data.frame(means, row.names = effectIds[currentNetObjEffs])
+		})
 	RIDynamics <- NULL
 	RIDynamics$intervalValues <-RIintervalValues
 	RIDynamics$dependentVariable <- depvar
@@ -311,8 +287,8 @@ print.sienaRIDynamics <- function(x, ...)
 	periods <- length(x$intervalValues)
 	intervals <- length(x$intervalValues[[1]])
 	effs <- length(x$effectNames)
-	cat(paste("\n  Relative importance of effects in micro-steps of 
-	dependent variable '", x$dependentVariable,"'. \n \n",sep=""))
+	cat("\n  Relative importance of effects in micro-steps of dependent variable '",
+		x$dependentVariable, "'. \n \n", sep="")
 	cat(paste("  Periods between observations are divided into ", intervals, 
 	" intervals. \n \n",sep=""))
 	cat(paste("  Displayed results are aggregations over intervals:\n", sep=""))
@@ -322,14 +298,14 @@ print.sienaRIDynamics <- function(x, ...)
 		line1 <- paste(format("", width =52), sep="")
 		line2 <- paste(format(1:effs,width=3), '. ', format(x$effectNames, 
 			width = 45),sep="")
-		col <- 0
-		for(i in 1:length(colNames))
+		col_index <- 0
+		for(i in seq_along(colNames))
 		{
-			col <- col + 1
+			col_index <- col_index + 1
 			line1 <- paste(line1, format(colNames[i], width=8),"  ", sep = "")
 			line2 <- paste(line2, format(round(x$intervalValues[[p]][[i]], 4), 
 				width=8, nsmall=4),"  ",sep="")
-			if(col == 5)
+			if(col_index == 5)
 			{
 				line2 <- paste(line2, rep('\n',effs), sep="")
 				cat(as.matrix(line1),'\n \n', sep='')
@@ -337,10 +313,10 @@ print.sienaRIDynamics <- function(x, ...)
 				line1 <- paste(format("", width =52), sep="")
 				line2 <- paste(format(1:effs,width=3), '. ', 
 					format(x$effectNames, width = 45),sep="")
-				col<-0
+				col_index<-0
 			}
 		}
-		if(col>0)
+		if(col_index>0)
 		{
 			line2 <- paste(line2, rep('\n',effs), sep="")
 			cat(as.matrix(line1),'\n \n', sep='')
@@ -353,6 +329,7 @@ print.sienaRIDynamics <- function(x, ...)
 ##@summary.sienaRIDynamics Methods
 summary.sienaRIDynamics <- function(object, ...)
 {
+	x <- object # (x was not defined)
 	if (!inherits(x, "sienaRIDynamics"))
 	{
 		stop("x is not of class 'sienaRIDynamics' ")
@@ -383,9 +360,16 @@ plot.sienaRIDynamics <- function(x, staticRI = NULL, col = NULL,
 	}
 	if(!is.null(staticRI))
 	{
-		if(!inherits(staticRI, "sienaRI"))
+		## interpret_size() gives class siena_sizes, with a component for each
+		## dependent variable (only class sienaRI was accepted)
+		if (inherits(staticRI, "siena_sizes"))
 		{
-			warning("staticRI is not of class 'sienaRI' and is therefore ignored")
+			staticRI <- staticRI[[x$dependentVariable]]
+		}
+		if (is.null(staticRI$expectedRI))
+		{
+			warning("staticRI is not a result of interpret_size for this ",
+				"dependent variable and is therefore ignored")
 			staticValues <- NULL
 		} else {
 			if(staticRI$dependentVariable != x$dependentVariable)
@@ -514,10 +498,10 @@ plot.sienaRIDynamics <- function(x, staticRI = NULL, col = NULL,
 		blue <- rgb(56, 108, 176,alph, maxColorValue = 255)
 		lightgray <- rgb(184,184,184,alph, maxColorValue = 255)
 		darkgray <- rgb(56,56,56,alph, maxColorValue = 255)
-		gray <- rgb(120,120,120,alph, maxColorValue = 255)
+		gray_color <- rgb(120,120,120,alph, maxColorValue = 255)
 		pink <- rgb(240,2,127,alph, maxColorValue = 255)
 		brown <- rgb(191,91,23,alph, maxColorValue = 255)
-		cl <- c(green,lila,orange,yellow,blue,lightgray,darkgray,gray,pink,brown)
+		cl <- c(green,lila,orange,yellow,blue,lightgray,darkgray,gray_color,pink,brown)
 		while(length(cl)<length(x$effectNames)){
 			alph <- (alph+75)%%255
 			green <- rgb(127, 201, 127,alph, maxColorValue = 255)
@@ -527,10 +511,10 @@ plot.sienaRIDynamics <- function(x, staticRI = NULL, col = NULL,
 			blue <- rgb(56, 108, 176,alph, maxColorValue = 255)
 			lightgray <- rgb(184,184,184,alph, maxColorValue = 255)
 			darkgray <- rgb(56,56,56,alph, maxColorValue = 255)
-			gray <- rgb(120,120,120,alph, maxColorValue = 255)
+			gray_color <- rgb(120,120,120,alph, maxColorValue = 255)
 			pink <- rgb(240,2,127,alph, maxColorValue = 255)
 			brown <- rgb(191,91,23,alph, maxColorValue = 255)
-			cl <- c(cl,green,lila,orange,yellow,blue,lightgray,darkgray,gray,pink,brown)
+			cl <- c(cl,green,lila,orange,yellow,blue,lightgray,darkgray,gray_color,pink,brown)
 		}
 	}
 #	bordergrey <-"gray25"
@@ -542,10 +526,13 @@ plot.sienaRIDynamics <- function(x, staticRI = NULL, col = NULL,
 	legendNames <- effectNames
 	if(is.null(ylim))
 	{
-		ylim <-c(0,ceiling(max(unlist(lapply(values, max)))*10)*0.1)
+		ylim <-c(0,ceiling(max(unlist(values), na.rm=TRUE)*10)*0.1)
 	} else {
 		ylim <-ylim
 	}
+	## restore the graphical parameters of the user afterwards
+	oldpar <- par(no.readonly = TRUE)
+	on.exit(par(oldpar))
 	if(legend)
 	{
 		layout(rbind(1:periods, rep(periods+1,periods)),
@@ -554,7 +541,7 @@ plot.sienaRIDynamics <- function(x, staticRI = NULL, col = NULL,
 		layout(rbind(1:periods),widths=rep(4, periods),heights=c(3))
 	}
 #	par( oma = c( 1, 3, 1, 3 ),mar = par()$mar+c(-5,-4.1,-4,-2.1), xpd=T )
-	par( oma = c( 1, 3, 1, 3 ),mar = c(0.1, 0.1, 0.1, 0.1), xpd=T )
+	par(oma = c(1, 3, 1, 3), mar = c(0.1, 0.1, 0.1, 0.1), xpd = TRUE)
 	for(period in 1:periods){
 		timeseries<-ts(t(values[[period]]))
 		plot.ts(timeseries, plot.type = "single",  col = cl,

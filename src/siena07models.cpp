@@ -1433,7 +1433,6 @@ SEXP mlPeriod(SEXP DERIV, SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	{
 		// get simulated last state
 		pMLSimulation->gotoLastState();
-		const vector<DependentVariable *> rVariables = pMLSimulation->rVariables();
 		for (int i = 0; i < numberVariables; i++)
 		{
 			SET_VECTOR_ELT(theseDeps, i, var_to_sexp(rVariables[i]));
@@ -2351,8 +2350,12 @@ SEXP getChainProbabilities(SEXP DATAPTR, SEXP MODELPTR,
 
 	// get chain for this period from model; check the index before
 	// allocating anything (Rf_error does not run C++ destructors)
-	int index = pModel->rChainStore(groupPeriod).size() - Rf_asInteger(INDEX);
-	if (index < 0)
+	// INDEX 1 is the last stored chain; INDEX < 1 (or NA) would read past
+	// the end of the store
+	int storeSize = pModel->rChainStore(groupPeriod).size();
+	int index1 = Rf_asInteger(INDEX);
+	int index = storeSize - index1;
+	if (index1 == NA_INTEGER || index1 < 1 || index < 0)
 	{
 		Rf_error("index invalid");
 	}
@@ -2673,9 +2676,9 @@ SEXP checkEffectContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 				int egos = min(nEgo, n);
 				vector<int> alters;
 				vector<double> batch(m + 1);
-				for (int k = 0; k < egos; k++)
+				for (int egoIndex = 0; egoIndex < egos; egoIndex++)
 				{
-					int ego = (int) (((long) k * n) / egos);
+					int ego = (int) (((long) egoIndex * n) / egos);
 					alters.clear();
 					for (int j = 0; j < m; j++)
 					{

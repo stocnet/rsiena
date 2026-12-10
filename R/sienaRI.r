@@ -17,39 +17,72 @@ sienaRI <- function(data, ans=NULL, theta=NULL, effects=NULL,
 	{
 		stop("not a legitimate Siena data specification")
 	}
-	datatypes <- sapply(data$depvars, function(x){attr(x,"type")})
-	if (any(datatypes == "bipartite"))
+	if (is.null(ans))
 	{
-#		stop("interpret_size works only for dependent variables of type 'oneMode' or 'behavior'")
+		## interpret_size.sienaEffects: the effects object and theta (this
+		## stopped with "ans is not a legitimate Siena fit object")
+		if (!inherits(effects, "sienaEffects"))
+		{
+			stop("give a sienaFit object, or a sienaEffects object and theta")
+		}
+		requested <- effects[effects$include, ]
+		if (is.null(theta))
+		{
+			stop("theta is needed with an effects object")
+		}
+		if (length(theta) == nrow(requested))
+		{
+			theta <- theta[!requested$basicRate]
+		}
+		else if (length(theta) != sum(!requested$basicRate))
+		{
+			stop("theta should have one value for each included effect (",
+				nrow(requested), ")")
+		}
+		fullTheta <- rep(0, nrow(requested))
+		fullTheta[!requested$basicRate] <- theta
+		se <- rep(NA, length(theta))
+		fixed <- requested$fix[!requested$basicRate]
 	}
+	else
+	{
 		if (!inherits(ans, "sienaFit"))
 		{
-			stop(paste("ans is not a legitimate Siena fit object", sep=""))
+			stop("ans is not a legitimate Siena fit object")
 		}
-		if (!is.null(theta)||!is.null(effects))
+		if (!is.null(theta) || !is.null(effects))
 		{
-			warning(paste("some informations are multiply defined \n",
-					"results will be based on 'theta' and 'effects'\n",
-					"stored in 'ans' (as 'ans$theta','ans$effects')\n", sep=""))
+			warning("some information is multiply defined; ",
+				"results will be based on 'theta' and 'effects' ",
+				"stored in 'ans' (as 'ans$theta', 'ans$effects')")
 		}
-		if (sum(ans$effects$include==TRUE &
-				(ans$effects$type =="endow"|ans$effects$type =="creation")) > 0)
-		{
-			stop("interpret_size does not yet work for models containing endowment or creation effects")
-		}
-		if (any(ans$effects$shortName %in% c("unspInt", "behUnspInt", "contUnspInt"))){
-			stop("interpret_size does not work for models containing interaction effects")
-		}
-		contributions <- getChangeContributions(data = data,
-			effects = ans$effects)
-		# contributions[[1]] is periods by effects by actors by actors
-		RI <- expectedRelativeImportance(conts = contributions,
-			effects = ans$effects, theta =ans$theta, thedata=data,
-			getChangeStatistics=getChangeStats)
-	RI$theta <- ans$theta[!ans$requestedEffects$basicRate]
-	RI$se <- ans$se[!ans$requestedEffects$basicRate]
-	RI$effectNames <- ans$requestedEffects$effectName[!ans$requestedEffects$basicRate]
-	RI$depName <- ans$requestedEffects$name[!ans$requestedEffects$basicRate]
+		effects <- ans$effects
+		requested <- ans$requestedEffects
+		fullTheta <- ans$theta
+		theta <- ans$theta[!requested$basicRate]
+		se <- ans$se[!requested$basicRate]
+		fixed <- is.na(se)
+	}
+	if (any(effects$include &
+			(effects$type == "endow" | effects$type == "creation")))
+	{
+		stop("interpret_size does not yet work for models containing endowment or creation effects")
+	}
+	if (any(effects$include &
+			effects$shortName %in% c("unspInt", "behUnspInt", "contUnspInt")))
+	{
+		stop("interpret_size does not work for models containing interaction effects")
+	}
+	contributions <- getChangeContributions(data = data, effects = effects)
+	# contributions[[1]] is periods by effects by actors by actors
+	RI <- expectedRelativeImportance(conts = contributions,
+		effects = effects, theta = fullTheta, thedata=data,
+		getChangeStatistics=getChangeStats)
+	RI$theta <- theta
+	RI$se <- se
+	RI$fixed <- fixed
+	RI$effectNames <- requested$effectName[!requested$basicRate]
+	RI$depName <- requested$name[!requested$basicRate]
 	class(RI) <- "siena_sizes"
 	attr(RI, "version") <- packageDescription(pkgname, fields = "Version")
 	RI
@@ -113,7 +146,7 @@ expectedRelativeImportance <- function(conts, effects, theta, thedata=NULL,
 	currentDepName <- ""
 	depNumber <- 0
 	RI <- list()
-	for(eff in 1:length(effectIds))
+	for(eff in seq_along(effectIds))
 	{
 		if(networkNames[eff] != currentDepName)
 		{
@@ -135,15 +168,15 @@ expectedRelativeImportance <- function(conts, effects, theta, thedata=NULL,
 			{
 				if (dim(depNetwork)[2] >= actors)
 				{
-					stop("interpret_size does not work for bipartite networks with
-						second mode >= first mode")
+					stop("interpret_size does not work for bipartite networks ",
+						"with second mode >= first mode")
 				}
 				choices <- dim(depNetwork)[2] + 1
 			}
 			else
 			{
-				stop("interpret_size does not work for dependent variables of type
-					'continuous'")
+				stop("interpret_size does not work for dependent variables ",
+					"of type 'continuous'")
 			}
 
 			# impute for period 1
@@ -167,9 +200,8 @@ expectedRelativeImportance <- function(conts, effects, theta, thedata=NULL,
 			structurals <- (depNetwork >= 10)
 			if (networkTypes[eff] == "oneMode"){
 				if (attr(depNetwork, 'symmetric')){
-					message('\nNote that for symmetric networks,
-						effect sizes are for modelType 2
-						(forcing).')
+					message("Note that for symmetric networks, ",
+						"effect sizes are for modelType 2 (forcing).")
 					}
 				}
 
@@ -378,7 +410,7 @@ KLD <- function(referenz = NULL, distributions = NULL)
 	kld
 }
 
-## calculates the L^1-differenz between distribution "reference"
+## calculates the L^1-difference between distribution "reference"
 ## (which is a vector of length n)
 ## and each row of distributions (which is a matrix with n columns)
 L1D <- function(referenz = NULL, distributions = NULL)
@@ -455,8 +487,15 @@ print.siena_sizes <- function(x, ...){
 	line5 <- line2
 		line6 <- line2
 		xth <- x$theta[x$depName == xx$dependentVariable]
-		seth <- x$theta[x$depName == xx$dependentVariable]
-		fixed <- is.na(seth)
+		seth <- x$se[x$depName == xx$dependentVariable] # (was x$theta)
+		if (is.null(x$fixed)) # objects made before x$fixed
+		{
+			fixed <- is.na(seth)
+		}
+		else
+		{
+			fixed <- x$fixed[x$depName == xx$dependentVariable]
+		}
 		
 		xth[fixed] <- NA
 		RH_overall <- mean(vapply(xx$RHActors, mean, FUN.VALUE=1))
@@ -499,7 +538,7 @@ print.siena_sizes <- function(x, ...){
 	colnames(xdf) <- c("effect", "   par.", " ", "   s.e.", " ", "  p ")	
 	print(xdf, right=FALSE)				
 	cat("\nSignif. codes:  '.'  p < 0.1; '*' p < 0.05; '**' p < 0.01; '***' p < 0.001. \n")
-	lapply(1:length(unique(x$depName)), function(k){pris0(x[[k]])})
+	lapply(seq_along(unique(x$depName)), function(k){pris0(x[[k]])})
 	invisible(x)
 }
 
@@ -533,8 +572,7 @@ prsri0 <- function(xx){
 		line2 <- paste(format(1:effs,width=3), '. ',
 				format(xx$effectNames, width = 56),sep="")
 		line3 <- line2
-		line5 <- line2
-		for (w in 1:length(colNames))
+		for (w in seq_along(colNames))
 		{
 			line1 <- paste(line1, format(colNames[w], width=8),"  ", sep = "")
 			line2 <- paste(line2, format(round(xx$expectedRI[[w]], 4),
@@ -550,7 +588,7 @@ prsri0 <- function(xx){
 		cat(as.matrix(line3),'\n\n', sep='')
 	}
 	print.siena_sizes(x)
-	lapply(1:length(unique(x$depName)), function(k){prsri0(x[[k]])})
+	lapply(seq_along(unique(x$depName)), function(k){prsri0(x[[k]])})
 	invisible(x)
 }
 
@@ -578,7 +616,7 @@ plot.siena_sizes <- function(x, depvar = NULL, actors = NULL, col = NULL, addPie
 	}
 	else
 	{
-		if ((!inherits(actors,"integer")) ||
+		if ((!is.numeric(actors)) || any(actors != round(actors)) ||
 			(min(actors) < 1) || (max(actors) > dim(xx$RIActors[[1]])[2]))
 		{
 			stop(paste("parameter <actors> must be a set of integers from 1 to",
@@ -600,7 +638,7 @@ warning("legendColumns has to be of type 'numeric' \n used default settings")
 		}
 		if(is.null(legendColumns))
 		{
-			legendColumns <-floor((nactors+2)/11)
+			legendColumns <- max(1, floor((nactors+2)/11)) # (0 for < 9 actors)
 		}
 		if(!is.null(legendHeight))
 		{
@@ -683,17 +721,17 @@ warning("cex.names has to be of type 'numeric' \n used default settings")
 		cex.names <- 1
 	}
 
+	rad <- NULL
 	if(!is.null(radius))
 	{
 		if(is.numeric(radius))
 		{
 			rad <- radius
 		}else{
-			rad <- NULL
 		warning("radius has to be of type 'numeric' \n used default settings")
 		}
 	}
-	if(is.null(radius))
+	if(is.null(rad))
 	{
 		rad <- 1
 	}
@@ -710,10 +748,10 @@ warning("cex.names has to be of type 'numeric' \n used default settings")
 		blue <- rgb(56, 108, 176,alph, maxColorValue = 255)
 		lightgray <- rgb(184,184,184,alph, maxColorValue = 255)
 		darkgray <- rgb(56,56,56,alph, maxColorValue = 255)
-		gray <- rgb(120,120,120,alph, maxColorValue = 255)
+		gray_color <- rgb(120,120,120,alph, maxColorValue = 255)
 		pink <- rgb(240,2,127,alph, maxColorValue = 255)
 		brown <- rgb(191,91,23,alph, maxColorValue = 255)
-		cl <- c(green,lila,orange,yellow,blue,lightgray,darkgray,gray,pink,brown)
+		cl <- c(green,lila,orange,yellow,blue,lightgray,darkgray,gray_color,pink,brown)
 		while(length(cl)<length(xx$effectNames)){
 			alph <- (alph+75)%%255
 			green <- rgb(127, 201, 127,alph, maxColorValue = 255)
@@ -723,13 +761,16 @@ warning("cex.names has to be of type 'numeric' \n used default settings")
 			blue <- rgb(56, 108, 176,alph, maxColorValue = 255)
 			lightgray <- rgb(184,184,184,alph, maxColorValue = 255)
 			darkgray <- rgb(56,56,56,alph, maxColorValue = 255)
-			gray <- rgb(120,120,120,alph, maxColorValue = 255)
+			gray_color <- rgb(120,120,120,alph, maxColorValue = 255)
 			pink <- rgb(240,2,127,alph, maxColorValue = 255)
 			brown <- rgb(191,91,23,alph, maxColorValue = 255)
-			cl <- c(cl,green,lila,orange,yellow,blue,lightgray,darkgray,gray,pink,brown)
+			cl <- c(cl,green,lila,orange,yellow,blue,lightgray,darkgray,gray_color,pink,brown)
 		}
 	}
 	bordergrey <-"gray25"
+	## restore the graphical parameters of the user afterwards
+	oldpar <- par(no.readonly = TRUE)
+	on.exit(par(oldpar))
 
 	if(addPieChart)
 	{
@@ -757,7 +798,7 @@ warning("cex.names has to be of type 'numeric' \n used default settings")
 			# no widths, because these are only relative numbers,
 			# so requiring constant widths is redundant
 		}
-		par( oma = c( 1, 1, 2, 1 ), xpd=T , cex = 0.75, no.readonly = TRUE )
+		par(oma = c(1, 1, 2, 1), xpd = TRUE, cex = 0.75)
 	}
 	par(mar = c(3,3,1,1))
 	for(w in 1:periods)
@@ -836,12 +877,12 @@ sienaSetupForCpp <- function(data, effects,
     pModel <- ans[[1]][[1]]
 	reg.finalizer(pModel, clearModel, onexit = FALSE)
 
-    for (i in 1:length(ans[[2]])) {
+    for (i in seq_along(ans[[2]])) {
         effectPtr <- ans[[2]][[i]]
         tmpeffects[[i]]$effectPtr <- effectPtr
     }
     myeffects <- tmpeffects
-    for (i in 1:length(myeffectsOrder)) {
+    for (i in seq_along(myeffectsOrder)) {
         myeffects[[i]] <- tmpeffects[[myeffectsOrder[i]]]
     }
     list(pData = pData, pModel = pModel, myeffects = myeffects)

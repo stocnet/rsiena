@@ -129,7 +129,7 @@ double InStructuralEquivalenceEffect::tieStatistic(int alter)
 
 	// Now we add the expression
 	//   sum_h (1 - |x_{hi} - x_{hj}|)
-	// to the statistic, wthe sum extends over all valid actors h.
+	// to the statistic, the sum extends over all valid actors h.
 
 	// First add sum_h b_0
    	statistic += validActorCount * this->linStructEqMean;

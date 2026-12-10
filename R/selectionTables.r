@@ -97,6 +97,32 @@
 ########################################################################
 
 
+##@selectionCoeffs selectionTable Statistics of the effects in efNames
+## One row per pair (vego[k], valter[k]), one column per effect of efNames
+## in selectionTable.basis; the selection function is this %*% vtheta. Used
+## by selectionTable.basis and selectionTableWithMax, which had separate
+## copies (coeffs and f6) that differed: f6 had 2 * (alter - ego) for
+## egoPlusAltX, and both had the uncentered ego value in egoDiffX, while
+## the effects use centered values (as C++ CovariateDiffEgoEffect).
+selectionCoeffs <- function(vego, valter, vmean, vsmean, Delta)
+{
+	dsign <- function(d){
+		0.5*(ifelse(d > 0, 1, 0) + ifelse(d >= 0, 1, 0))
+	}
+	cbind(altX = valter - vmean,
+		altSqX = (valter - vmean)^2,
+		egoX = vego - vmean,
+		egoSqX = (vego - vmean)^2,
+		egoXaltX = (vego - vmean)*(valter - vmean),
+		simX = 1 - (abs(valter - vego)/Delta) - vsmean,
+		diffX = valter - vego,
+		diffSqX = (valter - vego)^2,
+		higher = dsign(vego - valter),
+		sameX = 1*(vego == valter),
+		egoDiffX = (vego - vmean)*(valter - vego),
+		egoPlusAltX = (vego - vmean) + (valter - vmean))
+}
+
 ##@selectionTable.basis  Basis for selectionTable
 selectionTable.basis <- function(x, xd, name, vname,
                     levls=NULL, levls.alt=levls, nfirst=x$nwarm+1,
@@ -119,12 +145,9 @@ selectionTable.basis <- function(x, xd, name, vname,
 # with an average ('representative') value for the mean of variable <vname>.
 # nfirst is used only for sienaBayesFit objects x.
 #
-    dsign <- function(d){
-        0.5*(ifelse(d > 0, 1, 0) + ifelse(d >= 0, 1, 0))
-    }
 	if (!silent)
     {
-		cat("Dependent network",name, "; actor variable",vname,".\n")
+		sienaMessage("Dependent network",name, "; actor variable",vname,".\n")
 	}
 # Obtain estimate
     if (inherits(x, "sienaBayesFit"))
@@ -147,7 +170,7 @@ selectionTable.basis <- function(x, xd, name, vname,
     depvar <- FALSE
     if (inherits(xd, "sienaGroup"))
     {
-        cat("A sienaGroup data object was given.\n")
+        sienaMessage("A sienaGroup data object was given.\n")
         # Does the variable exist, and is it a dependent variable?
         xd1 <- xd[[1]]
         thevar <- xd1$cCovars[[vname]]
@@ -197,7 +220,8 @@ selectionTable.basis <- function(x, xd, name, vname,
     {
         if (!attr(thevar, 'centered'))
         {
-            cat('Warning: this variable is not centered. The mean is subtracted anyway; this may be wrong.\n')
+            warning("This variable is not centered. The mean is subtracted ",
+                "anyway; this may be wrong.", call. = FALSE)
         }
     }
     Delta  <- attr(thevar, 'range')
@@ -216,7 +240,7 @@ selectionTable.basis <- function(x, xd, name, vname,
     }
     replace0 <- function(k){ifelse(length(k)==0,0,k)}
 # If additional efNames are going to be included,
-# adapt also the coeffs matrix below and function selectionTableWithMax.
+# adapt also selectionCoeffs.
     efNames <- c('altX','altSqX','egoX','egoSqX','egoXaltX',
                     'simX','diffX','diffSqX','higher','sameX','egoDiffX','egoPlusAltX')
     veff.eval <- sapply(efNames, function(s){replace0(which(theEffects$name == name &
@@ -248,29 +272,29 @@ selectionTable.basis <- function(x, xd, name, vname,
     }
     if (all(vtheta == 0))
     {
-        cat('All parameters found for the effect of', vname, 'on', name, 'are 0.\n')
+        sienaMessage('All parameters found for the effect of', vname, 'on', name, 'are 0.\n')
         stop('there seems to be something wrong with x, xd, name, or vname.')
     }
 
     if (!silent){
-        cat('Parameters found are\n')
-        print(vtheta[vtheta != 0.0])
-        cat('Check that these parameter values are correct!\n')
+        sienaMessage('Parameters found are\n')
+        sienaPrint(vtheta[vtheta != 0.0])
+        sienaMessage('Check that these parameter values are correct!\n')
         if (include.endow)
         {
-            cat('This includes evaluation and endowment (maintenance) effects.\n')
+            sienaMessage('This includes evaluation and endowment (maintenance) effects.\n')
         }
         if (include.creation)
         {
-            cat('This includes evaluation and creation effects.\n')
+            sienaMessage('This includes evaluation and creation effects.\n')
         }
     }
     if (!silent)
     {
-        cat('The subtracted mean value of', vname, 'is', vmean,'.\n')
+        sienaMessage('The subtracted mean value of', vname, 'is', vmean,'.\n')
         if (vtheta["simX"] != 0)
 		{
-			cat('The subtracted similarity mean value of', vname, 'is', vsmean,
+			sienaMessage('The subtracted similarity mean value of', vname, 'is', vsmean,
 															'.\n')
 		}
     }
@@ -280,23 +304,8 @@ selectionTable.basis <- function(x, xd, name, vname,
     KA <- length(levls.alt)
     valter <- rep(levls.alt,K)
     vego <- rep(levls,each=KA)
-# coeffs duplicates the information in f6 in selectionTableWithMax.
-# This duplication is undesirable, but I do this anyway.
-# When maintaining this script, coeffs and f6 in selectionTable.WithMax
-# must stay in line.
-    coeffs <- matrix(NA, K*KA, length(efNames))
-    coeffs[,1] <- (valter - vmean)
-    coeffs[,2] <- (valter - vmean)*(valter - vmean)
-    coeffs[,3] <- (vego - vmean)
-    coeffs[,4] <- (vego - vmean)*(vego - vmean)
-    coeffs[,5] <- (vego - vmean)*(valter - vmean)
-    coeffs[,6] <- (1-(abs(valter - vego)/Delta)-vsmean)
-    coeffs[,7] <- (valter - vego)
-    coeffs[,8] <- (valter - vego)*(valter - vego)
-    coeffs[,9] <- dsign(vego - valter)
-    coeffs[,10] <- 1*(vego == valter)
-    coeffs[,11] <- vego*(valter - vego)
-    coeffs[,12] <- (vego - vmean) + (valter - vmean)
+    coeffs <- selectionCoeffs(vego, valter, vmean, vsmean, Delta)
+    coeffs <- coeffs[, efNames, drop=FALSE]
     select <- coeffs %*% vtheta
     fact <- multiplier*(1:K)
     ego <- factor(rep(fact,each=KA), ordered=TRUE)
@@ -370,9 +379,6 @@ selectionTableWithMax <- function(x, xd, name, vname,
 # where alter ranges over levls.alt
 # (a grid with 200 points between minimum and maximum is used).
 # The variable named 'kind' is 1 for the selection table and 2 for the maximum.
-    dsign <- function(d){
-        0.5*(ifelse(d > 0, 1, 0) + ifelse(d >= 0, 1, 0))
-    }
     st <- selectionTable.basis(x, xd, name, vname, levls, levls.alt, nfirst=nfirst,
                                     multiplier,
 				include.endow=include.endow,
@@ -384,29 +390,14 @@ selectionTableWithMax <- function(x, xd, name, vname,
     vmean <- st$vmean
     Delta <- st$Delta
     vsmean <- st$vsmean
-# f6 duplicates the information in coeffs in selectionTable.basis.
-# This duplication is undesirable as programming style, but I do this anyway.
-# When maintaining this script, f6 and coeffs in selectionTable.basis
-# must stay in line.
+# the selection function, as in selectionTable.basis
     f6 <- function(ve,va){
-        contr <- vtheta[1]*(va-vmean) + vtheta[2]*(va-vmean)*(va-vmean) +
-            vtheta[3]*(ve-vmean) +
-            vtheta[4]*(ve-vmean)*(ve-vmean) + vtheta[5]*(ve-vmean)*(va-vmean) +
-            vtheta[6]*(1-(abs(va-ve)/Delta)-vsmean) +
-            vtheta[7]*(va-ve) + vtheta[8]*(va-ve)*(va-ve) +
-            vtheta[9]*dsign(ve-va) +
-            vtheta[10]*(1*(ve == va)) +
-            vtheta[11]*ve*(va-ve) +
-            vtheta[12]*((va-ve) + (va-ve))
-        names(contr) <- 'contribution'
-        contr}
+        n <- max(length(ve), length(va))
+        as.vector(selectionCoeffs(rep(ve, length.out=n), rep(va, length.out=n),
+            vmean, vsmean, Delta)[, names(vtheta), drop=FALSE] %*% vtheta)
+        }
 # vtheta contains the parameter values in x
     K <- length(levls)
-    KA <- length(levls.alt)
-    valter <- rep(levls.alt,K)
-    vego <- rep(levls,each=KA)
-    fact <- 1:K
-    ego <- factor(rep(fact,each=KA))
 # Now calculate the maximum.
     minv <- min(levls.alt)
     maxv <- max(levls.alt)
@@ -425,7 +416,6 @@ selectionTableWithMax <- function(x, xd, name, vname,
             egom[4*(i-1) + j] <- levls[i]
             x1 <- ifelse(i <= 1, levls[1], 0.5*(levls[i-1]+levls[i]))
             x2 <- ifelse(i >= K, levls[K], 0.5*(levls[i+1]+levls[i]))
-            dd <- x2-x1
             alterij <- ((j-1)/3)*x2 + (1 - (j-1)/3)*x1
             altm[4*(i-1) + j] <- alterij
 #           maxm[4*(i-1) + j]  <- max(f6(alterij, gridv))
@@ -464,8 +454,8 @@ selectionTable.se <- function(x, xd, name, vname,
     if (!all(dim(ww) == c(length(levls), length(levls.alt)))){
         stop('Dimension of ww should be the lengths of levls and levls.alt.\n')
     }
-    cat("Requested cell weights (row = ego; col = alter):\n")
-    print(cbind(which(ww != 0, arr.ind=TRUE),
+    sienaMessage("Requested cell weights (row = ego; col = alter):\n")
+    sienaPrint(cbind(which(ww != 0, arr.ind=TRUE),
             value=ww[which(ww != 0, arr.ind=TRUE)]))
     sb <- selectionTable.basis(x, xd, name, vname, levls, levls.alt,
                 nfirst=nfirst, multiplier, silent=TRUE)
@@ -474,15 +464,17 @@ selectionTable.se <- function(x, xd, name, vname,
     cth[is.na(cth)] <- 0 # if any effects were fixed, they have NA in covtheta
     lincomb <- sum(as.vector(t(ww)) * sb$df["select"])
     # the desired linear combination of cell values of the selection matrix
-    wt <- colSums(as.vector(t(ww)) * sb$coeff)
+    wt <- colSums(as.vector(t(ww)) * sb$coeffs)
     # Vector of weights for the linear combination of parameters
     names(wt) <- names(sb$veff.eval)
     wt.r <- wt[names(veff.r)] # should be restricted to what is in the model
-    cat("Parameter estimates and their resulting weights are \n")
-    print(rbind('param'=sb$vtheta[sb$veff.eval != 0], 'weight'=wt.r))
-    cat("Linear combination of cells of selection matrix", round(lincomb,4),
+    sienaMessage("Parameter estimates and their resulting weights are \n")
+    sienaPrint(rbind('param'=sb$vtheta[sb$veff.eval != 0], 'weight'=wt.r))
+    sienaMessage("Linear combination of cells of selection matrix", round(lincomb,4),
         "\nStandard error\n")
-    print(sqrt((wt.r %*% cth %*% wt.r)[1,1]))
+    # the standard error, returned (it was printed, and print() returned it
+    # invisibly)
+    sqrt((wt.r %*% cth %*% wt.r)[1,1])
 }
 
 selectionTable.norm <- function(x, xd, name=attr(xd$depvars,"name")[1], vname,
@@ -494,16 +486,17 @@ selectionTable.norm <- function(x, xd, name=attr(xd$depvars,"name")[1], vname,
 # if the attraction function with terms
 # 'altX','altSqX','egoX','egoSqX','diffSqX' is used.
 # Note that the attraction function should not include the 'egoXaltX' effect!
-    stab <- selectionTable.basis(x,xd,name,vname,1:2, nfirst=nfirst, multiplier)
+    # (multiplier was passed by position, and went to levls.alt)
+    stab <- selectionTable.basis(x, xd, name, vname, levls=1:2, nfirst=nfirst,
+        multiplier=multiplier)
 # the 1:2 is arbitrary, not used
     vtheta <- stab$vtheta
     vmean <- stab$vmean
-    veff <- stab$veff
 	veff.eval <- stab$veff.eval
     if (vtheta["egoXaltX"] != 0){
-        cat('Warning: effect of egoXaltX is ',vtheta["egoXaltX"],
-             ', not equal to 0; \n')
-        cat(' this function does not apply to such a sienaFit object.\n')
+        warning("The effect of egoXaltX is ", vtheta["egoXaltX"],
+            ", not 0; this function does not apply to such a sienaFit ",
+            "object.", call. = FALSE)
         }
 # calculate gradient
     grad <- matrix(0, length(x$theta), 1)
@@ -512,10 +505,9 @@ selectionTable.norm <- function(x, xd, name=attr(xd$depvars,"name")[1], vname,
     covtheta <- x$covtheta
     covtheta[is.na(covtheta)] <- 0
     if (vtheta["altSqX"] > 0){
-        cat('Warning: the coefficient of alter squared is positive.\n')
-        cat('This means the extremum of the attraction function is a minimum,\n')
-        cat('and cannot be interpreted as a social norm.\n')
-        flush.console()
+        warning("The coefficient of alter squared is positive. This means ",
+            "the extremum of the attraction function is a minimum, and ",
+            "cannot be interpreted as a social norm.", call. = FALSE)
         }
     list(vnorm = vmean - (vtheta["altX"]/(2*vtheta["altSqX"])),
         se.vnorm = sqrt(t(grad) %*% covtheta %*% grad))

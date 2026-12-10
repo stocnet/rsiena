@@ -409,8 +409,8 @@ void OneModeNetwork::neighborCensus(int i, int j, int & n3, int & n4) const {
 
 	int validIteratorCount = 0;
 
-	for (int i = 0; i < 4; i++) {
-		if (iterators[i].valid()) {
+	for (int k = 0; k < 4; k++) {
+		if (iterators[k].valid()) {
 			validIteratorCount++;
 		}
 	}
@@ -428,25 +428,25 @@ void OneModeNetwork::neighborCensus(int i, int j, int & n3, int & n4) const {
 
 		int minActor = std::numeric_limits<int>::max();
 
-		for (int i = 0; i < 4; i++) {
-			if (iterators[i].valid()) {
-				minActor = std::min(minActor, iterators[i].actor());
+		for (int k = 0; k < 4; k++) {
+			if (iterators[k].valid()) {
+				minActor = std::min(minActor, iterators[k].actor());
 			}
 		}
 
 		// How many iterators have this minimum as the current actor?
 		int count = 0;
 
-		for (int i = 0; i < 4; i++) {
-			if (iterators[i].valid() && iterators[i].actor() == minActor) {
+		for (int k = 0; k < 4; k++) {
+			if (iterators[k].valid() && iterators[k].actor() == minActor) {
 				count++;
 
 				// Advance the iterator right away and
 				// check if it is still valid
 
-				iterators[i].next();
+				iterators[k].next();
 
-				if (!iterators[i].valid()) {
+				if (!iterators[k].valid()) {
 					validIteratorCount--;
 				}
 			}

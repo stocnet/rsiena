@@ -10649,6 +10649,56 @@ $  s^{\rm net}_{i\vit}(x) \,=\,   1/(x_{i+} + p) \ $ ;\\
       in-degree as well as out-degree zero, i.e., being a total isolate,\\
  $s^{\rm net}_{i\vit}(x, z) =   I\{x_{+i} = x_{i+} = 0 \}  $ ;
 
+\item \emph{constraint effect}, (\texttt{constraint}), the constraint of ego
+      \citep{Burt92},\\
+ $s^{\rm net}_{i\vit}(x) = c_i$,\\
+ with $c_i$ defined as for the behavior effect \texttt{constraint}
+ (Section~\ref{S_f_b}), with the same versions $p = 1, 2, 3$ for
+ directed networks, and $c_i = 0$ for actors without contacts (for whom
+ Burt's constraint is undefined).
+ A negative parameter means that actors change their ties to lower their
+ constraint, i.e., they seek structural holes.
+ The change statistic is the constraint of $i$ with the tie minus that
+ without; it needs the ties among the contacts of $i$, so this effect is
+ slower than most effects;
+
+\item \emph{constraint of alters effect}, (\texttt{constraint\_alter}),
+ the sum of the constraint of the alters,\\
+ $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij}\, c_j$;\\
+ a positive parameter means that actors with a higher constraint are more
+ popular. A tie $i \rightarrow j$ can change the constraint of $j$ and of
+ the other alters of $i$; the change statistic includes these changes;
+
+\item \emph{constraint of alters without tie effect},
+ (\texttt{constraint\_alter0}),\\
+ $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij}\, c_j^{(-ij)}$,\\
+ where $c_j^{(-ij)}$ is the constraint of $j$ in the network without the
+ tie $i \rightarrow j$. The change statistic for the tie
+ $i \rightarrow j$ is $c_j^{(-ij)}$, as for a covariate of the alter: the
+ change of the constraint of the other alters of $i$ by this tie is not
+ taken into account;
+
+\item \emph{density term of constraint effect} (\texttt{constraintDens})
+ and \emph{hierarchy term of constraint effect} (\texttt{constraintHier}).
+ For binary ties the constraint of $i$ with $n$ contacts splits into three
+ terms \citep{EverettBorgatti2020} (Burt's C-size, C-density and
+ C-hierarchy):
+ $c_i = 1/n + (2/n^2) \sum_{j \in N_i} a_j + (1/n^2) \sum_{j \in N_i} a_j^2$,
+ where $a_j = \sum_{q \in N_i,\, q \neq j} p_{qj}$ is the part of the ties
+ of $i$'s other contacts that goes to contact $j$. The first term is a
+ function of the degree; these effects have the second and the third term
+ as statistic,\\
+ $s^{\rm net}_{i\vit}(x) = (2/n^2) \sum_{j \in N_i} a_j$ and
+ $s^{\rm net}_{i\vit}(x) = (1/n^2) \sum_{j \in N_i} a_j^2$,\\
+ with the same versions $p = 1, 2, 3$ as \texttt{constraint}, and 0 for
+ actors without contacts. The density term grows with the ties among the
+ contacts; the hierarchy term with the concentration of these ties on
+ a few contacts (it is largest when one contact is tied to all others).
+ All constraint effects can also be used in the endowment and creation
+ functions; their statistics are then the sums of the change statistics
+ over the ties lost (in the network at the start of the period) or
+ gained (in the network at the end of the period);
+
 %\setcounter{savenumi}{\value{enumi}}
 %\end{enumerate}
 
@@ -11361,6 +11411,36 @@ defined by \\
  for equality between different variables for ego and alter,
  there is the \texttt{sameXV} effect, mentioned below;
 
+ \item \emph{diversity of the alters' covariate} effects.
+ Let $D_i$ be the diversity of the values $v_j$ of the alters $j$ of $i$
+ ($x_{ij} = 1$; alters with a missing value are left out): either the
+ number of distinct values (for a categorical covariate) or their
+ variance, $D_i = x_{i+}^{-1} \sum_j x_{ij} (v_j - \breve v_i)^2$
+ with $\breve v_i$ the alters' average (0 for fewer than two alters).
+ For non-directed networks the alters are all actors tied to $i$.
+ \begin{itemize}
+ \item \texttt{(egoDivX)}, \texttt{(egoVarX)}: $s^{\rm net}_{i\vit}(x) = D_i$
+   (number of distinct values, variance): actors change their ties to have
+   alters with more different values;
+ \item \texttt{(altDivX)}, \texttt{(altVarX)}:
+   $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij}\, D_j$:
+   actors are drawn to alters with diverse networks
+   (in directed networks the tie $i \rightarrow j$ does not change $D_j$);
+ \item \texttt{(sameXVar)}:
+   $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij}\, I\{D_i = D_j\}$,
+   with $D$ the number of distinct values;
+ \item \texttt{(varXDiff)}, \texttt{(varXAbsDiff)}:
+   $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij}\,(D_i - D_j)$ and
+   $\sum_j x_{ij}\,|D_i - D_j|$, with $D$ the number of distinct values
+   for parameter $p = 1$ and the variance for $p = 2$ (default).
+ \end{itemize}
+ The change statistics include the change of $D_i$ by the tie
+ (and in non-directed networks that of $D_j$).
+ These effects can also be used in the endowment and creation functions;
+ their statistics are then the sums of the change statistics over the
+ ties lost (in the network at the start of the period) or gained (in the
+ network at the end of the period);
+
  \item {\em same covariate $\times$ reciprocity}
 \texttt{(sameXRecip)} defined by the
  number of reciprocated ties between $i$ and all other actors $j$ who have
@@ -11583,6 +11663,23 @@ $s^{\rm net}_{i\vit}(x ) = \sum_j  x^{\rm{simm}}_{ij}\,v_j $ .
  Note that weighting by the covariate values for $i$ and/or $j$
  can be obtained by `user-defined' interactions of \texttt{transTrip}
  with \texttt{egoX} and/or \texttt{altX}.
+
+
+ \item {\em covariate $\times$ transitive mediated triplets}
+ \texttt{(transMedTripX)}, for directed networks,
+ defined by the sum of transitive mediated triplets
+ $h \rightarrow i$, $h \rightarrow j$, $i \rightarrow j$
+ (see \texttt{transMedTrip}) weighted by the covariate value
+ for the actor $h$ who is tied to both $i$ and $j$,\\
+ $s^{\rm net}_{i\vit}(x) =
+ \sum_{j,h} v_h \, x_{ij}\, x_{hi} \, x_{hj} $;\\
+ a positive parameter means that $i$ is more inclined to be tied to
+ the actors $j$ to whom also the actors $h$ with high values on $V$ who are
+ tied to $i$ are tied.
+ As for \texttt{transTripX},
+ this is meaningful especially if covariate $V$ is non-centered.
+ The change statistic for the tie $i \rightarrow j$ is
+ $\sum_h x_{hi}\, x_{hj}\, v_h$.
 
 
  \item {\em same covariate $\times$ transitive triplets}
@@ -15213,6 +15310,25 @@ The list of these effects is the following.
  $s^{\rm beh}_{i\vit}(x, z) = z_i\, I\{x_{i+} = 0 \}$,\\
  where $I\{A\}$ still denotes the indicator function of the condition $A$;
 
+ \item {\em constraint effect} \texttt{(constraint)},
+  the effect of ego's constraint \citep{Burt92} on the behavior:
+  do actors in a more constrained position have higher values on $Z$?\\
+ $s^{\rm beh}_{i\vit}(x, z) = z_i\, (c_i - \bar c)$, where
+ $c_i = \sum_{j \in N_i} \big(p_{ij} +
+   \sum_{q \in N_i,\, q \neq j} p_{iq}\, p_{qj}\big)^2$
+ is the constraint of $i$, $N_i$ the set of contacts of $i$,
+ $p_{ij} = 1/|N_i|$ for $j \in N_i$, and $p_{qj}$ the proportion of the
+ ties of $q$ that go to $j$;
+ actors without contacts, for whom Burt's constraint is undefined, have
+ $c_i = 0$; $\bar c$ is the mean constraint of all actors in the
+ observed networks (all waves).
+ The parameter $p$ gives the version for directed networks:
+ $p = 1$: all ties symmetrized (a contact is a tie in either direction);
+ $p = 2$: the contacts of $i$ are its out-ties, the ties of the contacts
+ $q$ are symmetrized;
+ $p = 3$: out-ties for $i$ and for the contacts $q$.
+ For non-directed networks the versions are the same.
+
  \item
  {\em average similarity $\times$ reciprocity effect} \texttt{(avSimRecip)},
  defined by the sum of centered similarity scores
@@ -15879,6 +15995,15 @@ denoted $v_j$), there are the following effects.
        $s^{\rm beh}_{i\vit}(x, z) = z_i \, \breve v_i $.\\
       This is similar to the `average alter' effect; for
       $v_i = z_i$ it would reduce to the latter effect.
+
+\item \emph{alter's covariate diversity} effects on behavior $z$
+ \texttt{(divXAlt)} and \texttt{(varXAlt)},
+      $s^{\rm beh}_{i\vit}(x, z) = z_i \, D_i $, with $D_i$ the number of
+      distinct values, respectively the variance, of the covariate $V$ among
+      the alters of $i$, as for the network effects \texttt{egoDivX} and
+      \texttt{egoVarX}: the effect on $Z$ of the diversity of the alters'
+      values on $V$. (The existing \texttt{varAlt} is the variance of the
+      alters' values of the behavior $Z$ itself.)
 
 \item \emph{alter's covariate total } effect on behavior $z$
  \texttt{(totXAlt)},\\

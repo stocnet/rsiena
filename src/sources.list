@@ -108,6 +108,12 @@ model/effects/AverageGroupEffect.cpp
 model/effects/AltersCovariateMinimumEffect.cpp
 model/effects/AltersCovariateMaximumEffect.cpp
 model/effects/CovariateTransitiveTripletsEffect.cpp
+model/effects/CovariateTransitiveMediatedTripletsEffect.cpp
+model/effects/ConstraintBehaviorEffect.cpp
+model/effects/ConstraintEffect.cpp
+model/effects/DiversityEffect.cpp
+model/effects/DiversityBehaviorEffect.cpp
+network/BurtConstraint.cpp
 model/effects/SameCovariateTransitiveReciprocatedTripletsEffect.cpp
 model/effects/generic/ProductFunction.cpp
 model/effects/generic/InTieFunction.cpp

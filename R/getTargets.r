@@ -29,8 +29,13 @@ actorTargets <- function(data, effects, behaviorName, wave,
 
     effects <- effects[effects$include,]
     effects$setting <- rep("", nrow(effects))
-    effects <- effects[effects$name == behaviorName,]
-    effects <- effects[!effects$basicRate,]
+    # The C++ code needs the effects of all dependent variables (with only
+    # those of the behavior it stopped for data with a network: "VECTOR_ELT()
+    # can only be applied to a 'list', not a 'NULL'"); the rows of the
+    # behavior are taken from its result.
+    allEffects <- effects
+    use <- (effects$name == behaviorName) & !effects$basicRate
+    effects <- effects[use,]
     noEff <- dim(effects)[1]
     ans2 <- array(NA, dim = c(n, noEff))
 
@@ -41,6 +46,14 @@ actorTargets <- function(data, effects, behaviorName, wave,
         beh[,w] <- imputedData
     }
 
+    if (!rate) {
+        # the waves shifted by one; the same for every actor, so done once
+        # (this was in the loop, copying all networks for every actor)
+        for (k in 1:depvarsNo) {
+            data$depvars[[k]][,,1] <- vars[[k]][,,waves]
+            data$depvars[[k]][,,2:waves] <- vars[[k]][,,1:(waves-1)]
+        }
+    }
     for (j in 1:n) {
         if (rate) {
             data$depvars[[behNo]][,1,] <- beh
@@ -48,16 +61,13 @@ actorTargets <- function(data, effects, behaviorName, wave,
             data$depvars[[behNo]][j,1,(w+1):waves] <- rep(1, waves-w)
             data$depvars[[behNo]][j,1,1:w] <- rep(0, w)
         } else {
-            for (k in 1:depvarsNo) {
-                data$depvars[[k]][,,1] <- vars[[k]][,,waves]
-                data$depvars[[k]][,,2:waves] <- vars[[k]][,,1:(waves-1)]
-            }
+            # (wave w + 1, the shifted wave w, is not changed here)
             data$depvars[[behNo]][,1, setdiff(1:waves, w+1)] <- NA
             data$depvars[[behNo]][j,1, setdiff(1:waves, w+1)] <- 0
         }
 
         # Use sienaSetupForCpp for setup
-        setup <- sienaSetupForCpp(data, effects,
+        setup <- sienaSetupForCpp(data, allEffects,
                                   includeBehavior = TRUE,
                                   includeBipartite = FALSE,
                                   returnActorStatistics = FALSE,
@@ -68,7 +78,7 @@ actorTargets <- function(data, effects, behaviorName, wave,
                      parallelrun = FALSE,
                      returnActorStatistics = FALSE,
                      returnStaticChangeContributions = FALSE)
-        ans2[j,] <- ans[,w]
+        ans2[j,] <- ans[use, w]
     }
 
     list(effects = effects$effectName, effectType = effects$type, targets = ans2)

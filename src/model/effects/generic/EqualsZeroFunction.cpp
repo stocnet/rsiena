@@ -8,7 +8,7 @@
  * Description: This file contains the implementation of the class
  * EqualsZeroFunction.
  * Testing of equality with a different constant value 
- * could be easily accomodated.
+ * could be easily accommodated.
  *****************************************************************************/
 
 #include <cmath>

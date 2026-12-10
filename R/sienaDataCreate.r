@@ -242,16 +242,16 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 	## suppressPackageStartupMessages(require(network))
 	validNodeSet <- function(nodeSetName, n)
 	{
-		sub <- match(nodeSetName, nodeSetNames)
-		if (is.na(sub))
+		node_set_index <- match(nodeSetName, nodeSetNames)
+		if (is.na(node_set_index))
 		{
-			warning(paste("node set",nodeSetName,"not found in",nodeSetNames,'\n'),
-					immediate. = TRUE)
+			stop("node set ", nodeSetName, " not found in ",
+				paste(nodeSetNames, collapse=", "), call.=FALSE)
 		}
-		valid <- (n == length(nodeSets[[sub]]))
+		valid <- (n == length(nodeSets[[node_set_index]]))
 		if (!valid)
 		{
-			cat("node set",nodeSetName,"has", length(nodeSets[[sub]]), ", not", n, "elements\n")
+			sienaMessage("node set",nodeSetName,"has", length(nodeSets[[node_set_index]]), ", not", n, "elements\n")
 		}
 		valid
 	}
@@ -270,7 +270,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 	if (length(dots) == 1)
 	{
 		ldots <- list(...)
-		dotsIsList <- ((is.list(ldots[[1]])) & 
+		dotsIsList <- ((is.list(ldots[[1]])) &&
 						(! inherits((ldots[[1]]), "sienaDependent")))
 # If dotsIsList, it needs to be a list of variables
 # The second condition is to rule out the case of a single dependent network
@@ -288,7 +288,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 	nm <- names(dots)
 	if (is.null(nm))
 	{
-		fixup <- seq(along=dots)
+		fixup <- seq_along(dots)
 	}
 	else
 	{
@@ -327,7 +327,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 	dyvCovars <- vector('list',narg)
 	compositionChange <- vector('list',narg)
 	v1 <- 0; v2 <- 0; v3 <- 0; v4 <- 0; v5 <- 0; v6 <- 0
-	for (i in seq(along = dots))
+	for (i in seq_along(dots))
 		switch(class(dots[[i]])[1],
 			   sienaDependent = {
 				   if (attr(dots[[i]],'sparse'))
@@ -447,7 +447,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 		compositionChange <- compositionChange[1:v6]
 	}
 	##now can check dimensions and find ranges
-	for (i in seq(along = cCovars))
+	for (i in seq_along(cCovars))
 	{
 		if (!validNodeSet(attr(cCovars[[i]], 'nodeSet'), length(cCovars[[i]])))
 		{
@@ -455,7 +455,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 		}
 		cCovars[[i]] <- addAttributes(cCovars[[i]], names(cCovars)[i])
 	}
-	for (i in seq(along=vCovars)) ## note that behaviour variables are not here!
+	for (i in seq_along(vCovars)) ## note that behaviour variables are not here!
 	{
 		if (observations < 3)
 		{
@@ -470,7 +470,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 			tmpatt <- attributes(vCovars[[i]])
 			vCovars[[i]] <- vCovars[[i]][, 1:(observations - 1), drop=FALSE]
 			attnames <- names(tmpatt)
-			for (att in seq(along=attnames))
+			for (att in seq_along(attnames))
 			{
 				if (!attnames[att] %in% c('dim', 'dimnames'))
 				{
@@ -480,7 +480,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 		}
 		vCovars[[i]] <- addAttributes(vCovars[[i]], names(vCovars)[i])
 	}
-	for (i in seq(along=dycCovars))
+	for (i in seq_along(dycCovars))
 	{
 		nattr <- attr(dycCovars[[i]], 'nodeSet')
 		bipartite <- attr(dycCovars[[i]], "type") == "bipartite"
@@ -504,7 +504,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 		dycCovars[[i]] <- addAttributes(dycCovars[[i]], names(dycCovars)[i],
 										bipartite)
 	}
-	for (i in seq(along=dyvCovars))
+	for (i in seq_along(dyvCovars))
 	{
 		if (observations < 3)
 		{
@@ -540,7 +540,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 				dyvCovars[[i]] <- dyvCovars[[i]][, 1:(observations - 1)]
 			}
 			attnames <- names(tmpatt)
-			for (att in seq(along=attnames))
+			for (att in seq_along(attnames))
 			{
 				if (attnames[att] != "dim")
 				{
@@ -554,7 +554,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 	compnodesets <- sapply(compositionChange, function(x) attr(x, 'nodeSet'))
 	if (any(duplicated(compnodesets)))
 		stop('Only one composition change allowed for each nodeSet')
-	for (i in seq(along = compositionChange))
+	for (i in seq_along(compositionChange))
 	{
 		thisNodeSet <- attr(compositionChange[[i]], 'nodeSet')
 		nodeSetSize <- length(compositionChange[[i]])
@@ -618,7 +618,7 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 				for (jj in notActive)
 				{
 					precActive <- jj > 1 && sum(activeStart[j, 1:(jj - 1)]) > 0
-					len <- length(activeStart[i,])
+					len <- ncol(activeStart)
 					succActive <- (jj < len) &&
 					(sum(activeStart[j, (jj + 1):len]) > 0)
 
@@ -895,7 +895,8 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 					if (sparse)
 					{
 						nonZeros <- table(mymat@x, useNA="always")
-						Zeros <- nrow(mymat) * nrow(mymat - 1) - sum(nonZeros)
+						## the diagonal is stored (as NA)
+						Zeros <- length(mymat) - sum(nonZeros)
 						attr(depvars[[i]], "vals")[[j]] <-
 							c(table(rep(0, Zeros)), nonZeros)
 					}
@@ -1024,7 +1025,12 @@ sienaDataCreate<- function(..., nodeSets=NULL, getDocumentation=FALSE)
 						   {
 							   if (is.na(x["11"]))
 							   {
-								   x["1"]
+									if (is.na(x["1"]))
+									{
+										0
+									}
+									else
+									x["1"]
 							   }
 							   else
 							   {
@@ -1114,7 +1120,7 @@ checkConstraints <- function(z)
 		}
 	}
 
-	for (i in 1:nrow(pairsOfNets))
+	for (i in seq_len(nrow(pairsOfNets)))
 	{
 		if (pairsOfNets[i, 1] != pairsOfNets[i, 2])
 		{
@@ -1196,9 +1202,9 @@ checkConstraints <- function(z)
 						".\n"), sep="")
 		  })
 		message(report)
-		cat("This will be respected in the simulations. ")
-		cat("If this is not desired, change attribute 'higher'\n")
-		cat("by function make_constraint.\n")
+		sienaMessage("This will be respected in the simulations. ")
+		sienaMessage("If this is not desired, change attribute 'higher'\n")
+		sienaMessage("by function make_constraint.\n")
 	}
 	if (any(disjoint))
 	{
@@ -1209,9 +1215,9 @@ checkConstraints <- function(z)
 						x[2], ".\n"), sep="")
 		  })
 		message(report)
-		cat("This will be respected in the simulations.\n")
-		cat("If this is not desired, change attribute 'disjoint'\n")
-		cat("by function make_constraint.\n")
+		sienaMessage("This will be respected in the simulations.\n")
+		sienaMessage("If this is not desired, change attribute 'disjoint'\n")
+		sienaMessage("by function make_constraint.\n")
 
 	}
 	if (any(atLeastOne))
@@ -1220,26 +1226,30 @@ checkConstraints <- function(z)
 		report <- sapply(atLeastOneSplit, function(x)
 		   {
 			   paste(c("A link in at least one of networks ",
-						x[1], " and", x[2],
+						x[1], " and ", x[2],
 					   " always exists.\n"), sep="")
 		  })
 		message(report)
-		cat("This will be respected in the simulations.")
-		cat("If this is not desired, change attribute 'atLeastOne'\n")
-		cat("by function sienaDataConstraint.\n")
+		sienaMessage("This will be respected in the simulations.")
+		sienaMessage("If this is not desired, change attribute 'atLeastOne'\n")
+		sienaMessage("by function make_constraint.\n")
 	}
 	z
 }
 
 ##@rangeAndSimilarity DataCreate
+## The similarity sum is over ordered pairs of distinct non-missing values
+## in the same column of vals, of 1 - |v_i - v_j| / range. It uses the
+## sorted values s_1 <= ... <= s_m: sum_{i<j} (s_j - s_i) =
+## sum_k (2k - m - 1) s_k.
 rangeAndSimilarity <- function(vals, rvals=NULL)
 {
-	zeroOrNA <- function(x){ifelse(is.na(x), TRUE, (x==0))}
 	if (is.null(rvals))
 	{
 		rvals <- range(vals, na.rm=TRUE)
 	}
-	if (zeroOrNA(var(as.vector(vals), na.rm=TRUE)))
+	varvals <- var(as.vector(vals), na.rm=TRUE)
+	if (is.na(varvals) || varvals == 0)
 	{
 		simTotal <- 0
 		simCnt <- sum(!is.na(vals))^2
@@ -1249,35 +1259,27 @@ rangeAndSimilarity <- function(vals, rvals=NULL)
 	{
 		vals <- as.matrix(vals)
 		rvals1 <- rvals[2] - rvals[1]
-		tmp <- apply(vals, 2, function(v)
-			 {
-				sapply(1: length(v), function(x, y, r)
-					{
-						z <- y
-						z[x] <- NA
-						##browser()
-						tmp1 <- 1 - abs(y[x] - z) / r
-						list(sum(tmp1, na.rm=TRUE), sum(!is.na(tmp1)))
-					},
-						y=v, r=rvals1)
-			 }
-					)
-		tmp <- unlist(tmp)
-		raw <- tmp[seq(1, length(tmp), by=2)]
-		cnts <- tmp[seq(2, length(tmp), by=2)]
-		simTotal <- sum(raw)
-		simCnt <- sum(cnts)
+		simTotal <- 0
+		simCnt <- 0
+		for (k in seq_len(ncol(vals)))
+		{
+			s <- sort(vals[, k]) # without the missings
+			m <- length(s)
+			simCnt <- simCnt + m * (m - 1)
+			simTotal <- simTotal + m * (m - 1) -
+				2 * sum((2 * seq_len(m) - m - 1) * s) / rvals1
+		}
 		simMean <- ifelse(simCnt==0, 0, simTotal/simCnt)
-    }
-    
-    # and variance
-    sum <- sum(c(vals), na.rm = TRUE)
-    sumSq <- sum(c(vals)^2, na.rm = TRUE)
-    nonmis <- sum(!is.na(c(vals)))
-    variance <- ifelse(nonmis==0, 0, (sumSq/nonmis) - (sum/nonmis)^2)
+	}
+
+	# and variance
+	sum_values <- sum(c(vals), na.rm = TRUE)
+	sumSq <- sum(c(vals)^2, na.rm = TRUE)
+	nonmis <- sum(!is.na(c(vals)))
+	variance <- ifelse(nonmis==0, 0, (sumSq/nonmis) - (sum_values/nonmis)^2)
 
 	list(simTotal=simTotal, simMean=simMean, range=rvals, simCnt=simCnt,
-        sum=sum, sumSq=sumSq, variance=variance, varCnt=nonmis)
+		sum=sum_values, sumSq=sumSq, variance=variance, varCnt=nonmis)
 }
 ##@groupRangeAndSimilarityAndMean DataCreate
 ## calculates attributes at group level and re-centers actor covariates
@@ -1304,7 +1306,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 		anyMissing <- FALSE
 		bPoszvar[net] <- TRUE
 		thisrange <- matrix(NA, ncol=length(group), nrow=2)
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(netnames[net], names(group[[i]]$depvars))
 			if (is.na(j))
@@ -1324,7 +1326,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 			bPoszvar[net] <- FALSE
 		}
 		values <- NULL
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(netnames[net], names(group[[i]]$depvars))
 			depvar <- group[[i]]$depvars[[j]][, 1, ]
@@ -1356,7 +1358,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 	cCovarMean <- namedVector(NA, atts$cCovars)
 	cCovarRange2 <- matrix(NA, ncol=length(atts$cCovars), nrow=2)
 	colnames(cCovarRange2) <- atts$cCovars
-	for (covar in seq(along=atts$cCovars))
+	for (covar in seq_along(atts$cCovars))
 	{
 		if (length(group) > 1)
 			stop("group create constant covariate error")
@@ -1365,7 +1367,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 		anyMissing <- FALSE
 		## first find the range
 		thisrange <- matrix(NA, ncol=length(group),nrow=2)
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(atts$cCovars[covar], names(group[[i]]$cCovars))
 			if (is.na(j))
@@ -1384,19 +1386,18 @@ groupRangeAndSimilarityAndMean <- function(group)
 		if (rr[2] == rr[1] && !anyMissing)
 				cCovarPoszvar[covar] <- FALSE
 		##then calculate similarity
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(atts$cCovars[covar], names(group[[i]]$cCovars))
-			tmp <- rangeAndSimilarity(group[[i]]$cCovars[[covar]],
-									  rr)
+			tmp <- rangeAndSimilarity(group[[i]]$cCovars[[j]], rr)
 			simTotal <- simTotal + tmp$simTotal
 			simCnt <- simCnt + tmp$simCnt
 		}
 		simMean <- simTotal/simCnt
 		cCovarSim[covar] <- simMean
-		cCovarMoreThan2[covar] <- attr(group[[i]]$cCovars[[covar]], "moreThan2")
-		cCovarMean[covar] <- attr(group[[i]]$cCovars[[covar]], "mean")
-		cCovarRange2[, covar] <- attr(group[[i]]$cCovars[[covar]], "range2")
+		cCovarMoreThan2[covar] <- attr(group[[i]]$cCovars[[j]], "moreThan2")
+		cCovarMean[covar] <- attr(group[[i]]$cCovars[[j]], "mean")
+		cCovarRange2[, covar] <- attr(group[[i]]$cCovars[[j]], "range2")
    }
 
 	vCovarRange <- namedVector(NA, atts$vCovars)
@@ -1404,20 +1405,20 @@ groupRangeAndSimilarityAndMean <- function(group)
 	vCovarPoszvar <- namedVector(TRUE, atts$vCovars)
 	vCovarMoreThan2 <- namedVector(FALSE, atts$vCovars)
 	vCovarMean <- namedVector(NA, atts$vCovars)
-	for (covar in seq(along=atts$vCovars))
+	for (covar in seq_along(atts$vCovars))
 	{
 		vartotal <- 0
 		nonMissingCount <- 0
 		## need to re-centre these values
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(atts$vCovars[covar], names(group[[i]]$vCovars))
-			j1 <- match(atts$vCovars[covar], names(group[[1]]$vCovars))
 			if (is.na(j))
 			{
 				stop("inconsistent actor covariate names")
 			}
-			if (attr(group[[i]]$vCovars[[j]],"centered") != attr(group[[1]]$vCovars[[j]],"centered"))
+			if (attr(group[[i]]$vCovars[[j]], "centered") !=
+				attr(group[[1]]$vCovars[[atts$vCovars[covar]]], "centered"))
 			{
 				stop(paste("Inconsistent centering for covariate", names(group[[i]]$vCovars)[j]))
 			}
@@ -1435,7 +1436,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 		j <- match(atts$vCovars[covar], names(group[[1]]$vCovars))
 		if (attr(group[[1]]$vCovars[[j]],"centered"))
 		{
-			for (i in 1:length(group))
+			for (i in seq_along(group))
 			{
 				j <- match(atts$vCovars[covar], names(group[[i]]$vCovars))
 				if (is.na(j))
@@ -1452,7 +1453,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 		## first find the range
 		thisrange <- matrix(NA, ncol=length(group), nrow=2)
 		values <- NULL
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(atts$vCovars[covar], names(group[[i]]$vCovars))
 			if (is.na(j))
@@ -1474,11 +1475,10 @@ groupRangeAndSimilarityAndMean <- function(group)
 		}
 		vCovarRange[covar] <- rr[2] - rr[1]
 		##then calculate similarity. Note ignore final observation
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(atts$vCovars[covar], names(group[[i]]$vCovars))
-			tmpmat <- group[[i]]$vCovars[[covar]]
-			tmp <- rangeAndSimilarity(tmpmat, rr)
+			tmp <- rangeAndSimilarity(group[[i]]$vCovars[[j]], rr)
 			simTotal <- simTotal + tmp$simTotal
 			simCnt <- simCnt + tmp$simCnt
 		}
@@ -1492,7 +1492,7 @@ groupRangeAndSimilarityAndMean <- function(group)
 	dycCovarRange <- namedVector(NA, atts$dycCovars)
 	dycCovarRange2 <- matrix(NA, 2, length(atts$dycCovars))
 	colnames(dycCovarRange2) <- atts$dycCovars
-	for (covar in seq(along=atts$dycCovars))
+	for (covar in seq_along(atts$dycCovars))
 	{
 		if (length(group) > 1)
 			stop("error in dyadic constant covariate, group create")
@@ -1509,12 +1509,12 @@ groupRangeAndSimilarityAndMean <- function(group)
 	dyvCovarRange <- namedVector(NA, atts$dyvCovars)
 	dyvCovarRange2 <- matrix(NA, 2, length(atts$dyvCovars))
 	colnames(dyvCovarRange2) <- atts$dyvCovars
-	for (covar in seq(along=atts$dyvCovars))
+	for (covar in seq_along(atts$dyvCovars))
 	{
 		vartotal <- 0
 		nonMissingCount <- 0
 		thisrange <- matrix(NA, ncol=length(group), nrow=2)
-		for (i in 1:length(group))
+		for (i in seq_along(group))
 		{
 			j <- match(atts$dyvCovars[covar], names(group[[i]]$dyvCovars))
 			if (is.na(j))
@@ -1634,7 +1634,7 @@ hasSettings <- function(x, varName=NULL)
 	}
 	if (is.null(varName))
 	{
-		varNames <- 1:length(x$depvars)
+		varNames <- seq_along(x$depvars)
 	}
 	else
 	{
@@ -1655,7 +1655,7 @@ hasSettings <- function(x, varName=NULL)
 		}
 	}
 	hasSettingsi <- rep(FALSE, length(varNames))
-	for (i in seq(along = varNames))
+	for (i in seq_along(varNames))
 	{
 		hasSettingsi[i] <- (!is.null(attr(x$depvars[[varNames[i]]], 'settingsinfo')))
 	}
@@ -1691,7 +1691,7 @@ describeTheSetting <- function(depvar)
 		dtsonly  <- sapply(dtsonly, function(x){ifelse(is.na(x),'both',x)})
 		dts <- cbind(dtsn, dtsid, dtstype, dtscovar, dtsonly)
 		colnames(dts) <- c('dependent variable', 'setting', 'type', 'covariate', 'direction')
-		rownames(dts) <- 1:seq_len(dtsn)
+		rownames(dts) <- seq_along(dtsn)
 	}
 	dts
 }
@@ -1796,7 +1796,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 	numberNonMissingNetwork <- rep(0, 2)
 	numberNonMissingBehavior <- rep(0, 2)
 	groupPeriods <- namedVector(NA, names(objlist))
-	for (i in 1:length(objlist))
+	for (i in seq_along(objlist))
 	{
 		newobs <- objlist[[i]]$observations
 		periodNos[observations + (1 : (newobs - 1))] <-
@@ -1805,7 +1805,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 		numberNonMissingBehavior[observations + (1 : (newobs - 1))] <- 0
 		numberMissingNetwork[observations + (1 : (newobs - 1))] <- 0
 		numberNonMissingNetwork[observations + (1 : (newobs - 1))] <- 0
-		for (j in 1:length(objlist[[i]]$depvars))
+		for (j in seq_along(objlist[[i]]$depvars))
 		{
 			varname <- names(objlist[[i]]$depvars)[j]
 			netnamesub <- match(varname, netnames)
@@ -1889,7 +1889,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 		allHigher[names(thisHigher)[!thisHigher]] <- FALSE
 		allDisjoint[names(thisDisjoint)[!thisDisjoint]] <- FALSE
 		allAtLeastOne[names(thisAtLeastOne)[!thisAtLeastOne]] <- FALSE
-		for (j in seq(along=objlist[[i]]$cCovars))
+		for (j in seq_along(objlist[[i]]$cCovars))
 		{
 			varname <- names(objlist[[i]]$cCovars)[j]
 			covarsub <- match(varname, cCovars)
@@ -1907,7 +1907,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 				stop('Inconsistent node Sets')
 			}
 		}
-		for (j in seq(along=objlist[[i]]$vCovars))
+		for (j in seq_along(objlist[[i]]$vCovars))
 		{
 			varname <- names(objlist[[i]]$vCovars)[j]
 			covarsub <- match(varname, vCovars)
@@ -1926,7 +1926,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 			}
 		}
 
-		 for (j in seq(along=objlist[[i]]$dycCovars))
+		 for (j in seq_along(objlist[[i]]$dycCovars))
 		{
 			varname <- names(objlist[[i]]$dycCovars)[j]
 			covarsub <- match(varname, dycCovars)
@@ -1952,7 +1952,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 				}
 			}
 		}
-		for (j in seq(along=objlist[[i]]$dyvCovars))
+		for (j in seq_along(objlist[[i]]$dyvCovars))
 		{
 			varname <- names(objlist[[i]]$dyvCovars)[j]
 			covarsub <- match(varname, dyvCovars)
@@ -1984,7 +1984,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 	## if more than one object, now create the group proper
 	if (length(objlist) > 1)
 	{
-		for (i in 1:length(objlist))
+		for (i in seq_along(objlist))
 		{
 			## constant covars turn into changing ones, probably because the
 			## actors change. Change on the individual data object.
@@ -1992,7 +1992,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 			vars <- objlist[[i]]$vCovars
 			oldnames <- names(vars)
 			nVCovar <- length(vars)
-			for (j in seq(along=const))
+			for (j in seq_along(const))
 			{
 				newcovar <-
 					varCovar(matrix(const[[j]],
@@ -2013,10 +2013,8 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 			vars <- objlist[[i]]$dyvCovars
 			oldnames <- names(vars)
 			nVCovar <- length(vars)
-			for (j in seq(along=const))
+			for (j in seq_along(const))
 			{
-				oneCentered <- FALSE
-				oneNonCentered <- FALSE
 				dim3 <- objlist[[i]]$observations - 1
 				newcovar <-
 					varDyadCovar(array(const[[j]], dim=c(dim(const[[j]]),
@@ -2102,7 +2100,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 	}
 	if (is.null(names(group)))
 	{
-		names(group) <- paste('Data', 1:length(group), sep="")
+		names(group) <- paste('Data', seq_along(group), sep="")
 	}
 # This is where the names Data1 etc. are created.
 	class(group)<- c("sienaGroup", "siena")
@@ -2119,13 +2117,13 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 	types <- atts$types
 	## cat(types,'\n')
 	degrees <- namedVector(NA, netnames)
-	for (net in seq(along=netnames))
+	for (net in seq_along(netnames))
 	{
-		if (types[net] != "behavior")
+		if (types[net] %in% c("oneMode", "bipartite"))
 		{
 			degree <- 0
 			nDegree <- 0
-			for (i in 1: length(group))
+			for (i in seq_along(group))
 			{
 				j <- match(netnames[net], names(group[[i]]$depvars))
 				if (is.na(j))
@@ -2160,7 +2158,7 @@ sienaGroupCreate <- function(objlist, singleOK=FALSE, getDocumentation=FALSE)
 		##group <- copyGroupAttributes(group, "depvars", "averageOutDegree",
 		##							   "averageOutDegree")
 		##group <- copyGroupAttributes(group, "depvars", "bSim", "simMean")
-		group <- copyGroupAttributes(group, "depvars", "bposzvar", "poszvar")
+		group <- copyGroupAttributes(group, "depvars", "bPoszvar", "poszvar")
 		group <- copyGroupAttributes(group, "depvars", "bRange", "range")
 		group <- copyGroupAttributes(group, "depvars", "bMoreThan2",
 								 "moreThan2")
@@ -2219,221 +2217,85 @@ copyGroupAttributes <- function(group, vartype, groupattrname, attrname,
 	group
 }
 
-##@calcBalmeanGroup DataCreate
-calcBalmeanGroup <- function(data)
+##@balStructSums DataCreate
+## Numerator and denominator of balmean (margin colSums: over the columns)
+## or structmean (margin rowSums: over the rows) of a one-mode network,
+## summed over the periods. Structural values count as their value - 10.
+balStructSums <- function(depvar, margin)
+{
+	dims <- attr(depvar, "netdims")
+	sums <- c(0, 0)
+	for (k in 1 : (dims[3] - 1))
+	{
+		if (attr(depvar, "sparse"))
+		{
+			tmp <- depvar[[k]]
+			diag(tmp) <- NA ## just in case
+			x1 <- tmp@x
+			struct <- !is.na(x1) & x1 %in% c(10, 11)
+			x1[struct] <- x1[struct] - 10
+			tmp@x <- x1
+		}
+		else
+		{
+			tmp <- depvar[, , k]
+			diag(tmp) <- NA ## just in case
+			struct <- !is.na(tmp) & tmp %in% c(10, 11)
+			tmp[struct] <- tmp[struct] - 10
+		}
+		## ties and non-missing values in each column (or row)
+		ties <- margin(tmp, na.rm=TRUE)
+		nonMissing <- margin(!is.na(tmp))
+		sums <- sums + c(sum(2 * ties * (nonMissing - ties), na.rm=TRUE),
+			sum(nonMissing * (nonMissing - 1)))
+	}
+	sums
+}
+##@groupBalStruct DataCreate
+groupBalStruct <- function(data, margin)
 {
 	atts <- attributes(data)
 	netnames <- atts$netnames
-	types <- atts$types
-   ## cat(types,'\n')
-	balmeans <- rep(NA, length(netnames))
-	for (net in seq(along=netnames))
+	means <- rep(NA, length(netnames))
+	for (net in seq_along(netnames))
 	{
-		if (types[net] == "oneMode")
+		if (atts$types[net] == "oneMode")
 		{
-			tempra <- 0
-			temprb <- 0
-			for (i in 1: length(data))
+			sums <- c(0, 0)
+			for (i in seq_along(data))
 			{
 				j <- match(netnames[net], names(data[[i]]$depvars))
 				if (is.na(j))
 					stop("network names not consistent")
-				depvar <- data[[i]]$depvars[[j]]
-				dims <- attr(depvar, "netdims")
-				for (k in 1 : (dims[3] - 1))
-				{
-					## remove structural values here?
-					if (attr(depvar, "sparse"))
-					{
-						tmp <- depvar[[k]]
-						diag(tmp)  <-  NA ## just in case
-						x1 <- tmp@x
-						struct <- !is.na(x1) & x1 %in% c(10, 11)
-						x1[struct] <- x1[struct] - 10
-						tmp@x <- x1
-						tmp1 <- colSums(is.na(tmp))
-						tempra <- tempra +
-							sum(2 * colSums(tmp, na.rm=TRUE) *
-								(dims[1] - tmp1 - colSums(tmp, na.rm=TRUE)),
-								na.rm=TRUE)
-						tmp2 <- colSums(!is.na(tmp))
-						temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-					}
-					else
-					{
-						tmp <- depvar[, , k]
-						diag(tmp) <- NA ## just in case
-						struct <- !is.na(tmp) & tmp %in% c(10, 11)
-						tmp[struct] <- tmp[struct] - 10
-						tempra <- tempra +
-							sum(2 * colSums(tmp, na.rm=TRUE) *
-								colSums(1 - tmp, na.rm=TRUE),
-								na.rm=TRUE)
-						tmp1 <- colSums(is.na(tmp))
-						tmp2 <- colSums(!is.na(tmp))
-						temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-					}
-				}
+				sums <- sums + balStructSums(data[[i]]$depvars[[j]], margin)
 			}
-			balmeans[net] <- tempra / temprb
+			means[net] <- sums[1] / sums[2]
 		}
 	}
-	balmeans
+	means
+}
+##@calcBalmeanGroup DataCreate
+calcBalmeanGroup <- function(data)
+{
+	groupBalStruct(data, colSums)
 }
 ##@calcStructmeanGroup DataCreate
 calcStructmeanGroup <- function(data)
 {
-	atts <- attributes(data)
-	netnames <- atts$netnames
-	types <- atts$types
-   ## cat(types,'\n')
-	structmeans <- rep(NA, length(netnames))
-	for (net in seq(along=netnames))
-	{
-		if (types[net] == "oneMode")
-		{
-			tempra <- 0
-			temprb <- 0
-			for (i in 1: length(data))
-			{
-				j <- match(netnames[net], names(data[[i]]$depvars))
-				if (is.na(j))
-					stop("network names not consistent")
-				depvar <- data[[i]]$depvars[[j]]
-				dims <- attr(depvar, "netdims")
-				for (k in 1 : (dims[3] - 1))
-				{
-					## remove structural values here?
-					if (attr(depvar, "sparse"))
-					{
-						tmp <- depvar[[k]]
-						diag(tmp)  <-  NA ## just in case
-						x1 <- tmp@x
-						struct <- !is.na(x1) & x1 %in% c(10, 11)
-						x1[struct] <- x1[struct] - 10
-						tmp@x <- x1
-						tmp1 <- rowSums(is.na(tmp))
-						tempra <- tempra +
-							sum(2 * rowSums(tmp, na.rm=TRUE) *
-								(dims[1] - tmp1 - rowSums(tmp, na.rm=TRUE)),
-								na.rm=TRUE)
-						tmp2 <- rowSums(!is.na(tmp))
-						temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-					}
-					else
-					{
-						tmp <- depvar[, , k]
-						diag(tmp) <- NA ## just in case
-						struct <- !is.na(tmp) & tmp %in% c(10, 11)
-						tmp[struct] <- tmp[struct] - 10
-						tempra <- tempra +
-							sum(2 * rowSums(tmp, na.rm=TRUE) *
-								rowSums(1 - tmp, na.rm=TRUE),
-								na.rm=TRUE)
-						tmp1 <- rowSums(is.na(tmp))
-						tmp2 <- rowSums(!is.na(tmp))
-						temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-					}
-				}
-			}
-			structmeans[net] <- tempra / temprb
-		}
-	}
-	structmeans
+	groupBalStruct(data, rowSums)
 }
 ##@calcStructmean DataCreate
 calcStructmean <- function(depvar)
 {
-	tempra <- 0
-	temprb <- 0
-	dims <- attr(depvar, "netdims")
-	for (k in 1 : (dims[3] - 1))
-	{
-		if (attr(depvar, "sparse"))
-		{
-			tmp <- depvar[[k]]
-			diag(tmp)  <-  NA ## just in case
-			x1 <- tmp@x
-			struct <- !is.na(x1) & x1 %in% c(10, 11)
-			x1[struct] <- x1[struct] - 10
-			tmp@x <- x1
-			tmp1 <- rowSums(is.na(tmp))
-			tempra <- tempra +
-				sum(2 * rowSums(tmp, na.rm=TRUE) *
-					(dims[1] - tmp1 - rowSums(tmp, na.rm=TRUE)),
-					na.rm=TRUE)
-			tmp2 <- rowSums(!is.na(tmp))
-			temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-	 }
-		else
-		{
-			##extract this observation
-			tmp <- depvar[, , k]
-			##remove diagonal
-			diag(tmp) <- NA ## just in case
-			##subtract 10 from structurals
-			struct <- !is.na(tmp) & tmp %in% c(10, 11)
-			tmp[struct] <- tmp[struct] - 10
-			## rowSums here counts how many 1's or 0's in tmp
-			tempra <- tempra +
-				sum(2 * rowSums(tmp, na.rm=TRUE) *
-					rowSums(1 - tmp, na.rm=TRUE),
-					na.rm=TRUE)
-			tmp2 <- rowSums(!is.na(tmp)) ## counts non-missings in row
-			temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-		}
-	}
-	structmean <- tempra / temprb
-	#  cat(tempra, temprb, structmean,'\n')
-	structmean
+	sums <- balStructSums(depvar, rowSums)
+	sums[1] / sums[2]
 }
 ##@calcBalmean DataCreate
 calcBalmean <- function(depvar)
 {
-	tempra <- 0
-	temprb <- 0
-	dims <- attr(depvar, "netdims")
-	for (k in 1 : (dims[3] - 1))
-	{
-		if (attr(depvar, "sparse"))
-		{
-			tmp <- depvar[[k]]
-			diag(tmp)  <-  NA ## just in case
-			x1 <- tmp@x
-			struct <- !is.na(x1) & x1 %in% c(10, 11)
-			x1[struct] <- x1[struct] - 10
-			tmp@x <- x1
-			tmp1 <- colSums(is.na(tmp))
-			tempra <- tempra +
-				sum(2 * colSums(tmp, na.rm=TRUE) *
-					(dims[1] - tmp1 - colSums(tmp, na.rm=TRUE)),
-					na.rm=TRUE)
-			tmp2 <- colSums(!is.na(tmp))
-			temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-	 }
-		else
-		{
-			##extract this observation
-			tmp <- depvar[, , k]
-			##remove diagonal
-			diag(tmp) <- NA ## just in case
-			##subtract 10 from structurals
-			struct <- !is.na(tmp) & tmp %in% c(10, 11)
-			tmp[struct] <- tmp[struct] - 10
-			## colSums here counts how many 1's or 0's in tmp
-			tempra <- tempra +
-				sum(2 * colSums(tmp, na.rm=TRUE) *
-					colSums(1 - tmp, na.rm=TRUE),
-					na.rm=TRUE)
-			tmp2 <- colSums(!is.na(tmp)) ## counts non-missings in column
-			temprb <- temprb + sum(tmp2 * (tmp2 - 1))
-		}
-	}
-	balmean <- tempra / temprb
-	#  cat(tempra, temprb,balmean,'\n')
-	balmean
+	sums <- balStructSums(depvar, colSums)
+	sums[1] / sums[2]
 }
-
 ##@getGroupNetRanges DataCreate
 getGroupNetRanges <- function(data)
 {
@@ -2444,13 +2306,13 @@ getGroupNetRanges <- function(data)
 	ranges <- matrix(NA, ncol=length(netnames), nrow=2)
 	varmin <- NA
 	varmax <- NA
-	for (net in seq(along=netnames))
+	for (net in seq_along(netnames))
 	{
 		if (types[net] %in% c("oneMode", "bipartite"))
 		{
 			varmin <- NA
 			varmax <- NA
-			for (i in 1: length(data))
+			for (i in seq_along(data))
 			{
 				j <- match(netnames[net], names(data[[i]]$depvars))
 				if (is.na(j))
@@ -2507,7 +2369,7 @@ covarDist2 <- function(z)
 						  }
 					  }
 						  )
-	for (i in seq(along=z$cCovars))
+	for (i in seq_along(z$cCovars))
 	{
 		nodeSet <- attr(z$cCovars[[i]], "nodeSet")
 		use <- (!(netTypes %in% c("behavior", "continuous")) & (netActorSet == nodeSet))
@@ -2520,7 +2382,7 @@ covarDist2 <- function(z)
 		}
 		attr(z$cCovars[[i]], "simMeans") <- simMeans
 	}
-	for (i in seq(along=z$vCovars))
+	for (i in seq_along(z$vCovars))
 	{
 		nodeSet <- attr(z$vCovars[[i]], "nodeSet")
 		use <- (!(netTypes %in% c("behavior", "continuous")) & (netActorSet == nodeSet))
@@ -2533,7 +2395,7 @@ covarDist2 <- function(z)
 		attr(z$vCovars[[i]], "simMeans") <- simMeans
 
 	}
-	for (i in seq(along=z$depvars))
+	for (i in seq_along(z$depvars))
 	{
 		if (netTypes[i] %in% c("behavior", "continuous"))
 		{
@@ -2556,6 +2418,8 @@ covarDist2 <- function(z)
 	z
 }
 ##@calcCovarDist2 DataCreate similarity mean for alter of this depvar
+## For each actor, the mean covariate value of the alters to whom it has a
+## tie (0 without ties; NA if all these alters have missing values).
 calcCovarDist2 <- function(covar, depvar, rval=NULL)
 {
 	## remove final obs from depvars
@@ -2578,34 +2442,20 @@ calcCovarDist2 <- function(covar, depvar, rval=NULL)
 		{
 			dep <- depvar[[i]]
 			dep@x[dep@x %in% c(10, 11)] <- dep@x[dep@x %in% c(10, 11)] - 10
+			dep@x[is.na(dep@x)] <- 0
 		}
 		else
 		{
-			dep <- depvar[, , i, drop=FALSE]
+			dep <- depvar[, , i]
 			dep[dep %in% c(10, 11)] <- dep[dep %in% c(10, 11)] - 10
+			dep[is.na(dep)] <- 0
 		}
-		vi <- apply(dep, 1, function(x)
-				{
-					if (sum(x, na.rm=TRUE) > 0)
-					{
-						nonMissing <- sum(!is.na(xx[!is.na(x) & x > 0]))
-						if (nonMissing > 0)
-						{
-							sum(x * xx, na.rm=TRUE)/ sum(x, na.rm=TRUE)
-						}
-						else
-						{
-							NA
-						}
-					}
-					else
-					{
-						0
-					}
-
-				}
-					)
-
+		xx0 <- xx
+		xx0[is.na(xx0)] <- 0
+		ties <- as.vector(rowSums(dep))
+		weighted <- as.vector(dep %*% xx0)
+		nonMissing <- as.vector((dep > 0) %*% as.numeric(!is.na(xx)))
+		vi <- ifelse(ties > 0, ifelse(nonMissing > 0, weighted / ties, NA), 0)
 		tmp <- rangeAndSimilarity(vi, rval)
 		simTotal[i] <- tmp$simTotal
 		simCnt[i] <- tmp$simCnt

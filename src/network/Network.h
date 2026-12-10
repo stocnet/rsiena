@@ -45,7 +45,7 @@ enum ChangeType {
  * acting as senders and receivers of ties, respectively. A single set of
  * actors may act as both senders and receivers, in which case the use of
  * OneModeNetwork is recommended. The ties are valued and multiple ties between
- * the same pair of actors are forbiden.
+ * the same pair of actors are forbidden.
  */
 class Network {
 public:
@@ -61,7 +61,17 @@ public:
 	int tieCount() const { return this->ltieCount; }
 
 	void setTieValue(int i, int j, int v);
-	int tieValue(int i, int j) const;
+	// Inline: with the dense matrix (small networks) one memory access.
+	int tieValue(int i, int j) const
+	{
+		this->checkSenderRange(i);
+		this->checkReceiverRange(j, "tieValue");
+		if (this->lpDense)
+		{
+			return this->lpDense[(size_t) i * this->lm + j];
+		}
+		return this->searchTieValue(i, j);
+	}
 	int increaseTieValue(int i, int j, int v);
 	virtual void clear();
 	void clearInTies(int actor);
@@ -129,8 +139,10 @@ protected:
 	// set of network change listener
 	std::list<INetworkChangeListener*> lNetworkChangeListener;
 private:
+	int searchTieValue(int i, int j) const;
 	void allocateArrays();
 	void deleteArrays();
+	void setDenseFromLists(bool zero);
 	void fireNetworkDisposeEvent();
 	void fireNetworkClearEvent() const;
 	void fireIntroductionEvent(int ego, int alter) const;
@@ -152,6 +164,12 @@ private:
 	// (i,j) with a non-zero value v is stored as a pair (i,v) in lpInTies[j].
 
 	TieList * lpInTies;
+
+	// The tie values as an n x m matrix (row i, column j at i * m + j), kept
+	// in step with lpOutTies, for networks of at most DENSE_MAX_SIZE cells
+	// (1 MB); 0 for larger networks, which use the search in lpOutTies.
+	static const size_t DENSE_MAX_SIZE = 262144;
+	int * lpDense {nullptr};
 
 	// The number of ties of this network
 	int ltieCount {};

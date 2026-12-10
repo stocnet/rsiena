@@ -27,6 +27,7 @@ public:
 	DoubleEqualCovariateFunction(std::string covariateName1,
 						std::string covariateName2, bool excludeMissing);
 						
+	using DoubleCovariateFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

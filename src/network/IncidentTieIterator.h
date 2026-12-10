@@ -31,6 +31,9 @@ class IncidentTieIterator: public ITieIterator {
 public:
 	IncidentTieIterator();
 	IncidentTieIterator(const IncidentTieIterator& rhs);
+	// The same member-wise copy as the copy constructor (declaring only the
+	// constructor made the implicit assignment deprecated).
+	IncidentTieIterator& operator=(const IncidentTieIterator& rhs) = default;
 
 
 	int size() const {

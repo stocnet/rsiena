@@ -37,6 +37,7 @@ public:
 	TwoNetworkDependentBehaviorEffect(const EffectInfo * pEffectInfo);
 	virtual ~TwoNetworkDependentBehaviorEffect();
 
+	using BehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

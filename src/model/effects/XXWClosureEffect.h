@@ -26,6 +26,7 @@ public:
 	XXWClosureEffect(const EffectInfo * pEffectInfo, bool outst, bool inst);
 	virtual ~XXWClosureEffect();
 
+	using DyadicCovariateDependentNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

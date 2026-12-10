@@ -48,21 +48,16 @@ getRSienaRDocumentation <- function(Rdir)
 	on.exit(setwd(thisdir))
     setwd(Rdir)
 
-    ## extract comment lines
-    if (.Platform$OS.type == "windows")
+    ## extract comment lines, as "file:line" like grep did (this called grep
+    ## through the shell, which Windows does not have as a rule, with a
+    ## temporary file in Rdir)
+    files <- list.files(pattern = "\\.[rR]$")
+    comms <- unlist(lapply(files, function(f)
     {
-        shell('grep "##@" *.r *.R > comments.lis')
-    }
-    else
-    {
-        system('grep "##@" *.r *.R > comments.lis')
-    }
-    ## read them in
-    comms <- readLines('comments.lis')
-    ## remove the file
-    file.remove("comments.lis")
-    ## remove the shell line
-    comms <- comms[!grepl("comments.lis", comms)]
+        lines <- readLines(f, warn = FALSE)
+        lines <- lines[grepl("##@", lines, fixed = TRUE)]
+        if (length(lines)) paste(f, lines, sep = ":") else NULL
+    }))
 	## get rid of tabs
 	comms <- gsub("\t", "", comms)
     ## split off
@@ -74,7 +69,7 @@ getRSienaRDocumentation <- function(Rdir)
     comms3 <- sapply(comms1, function(x)
                  {
                      tmp <- strsplit(x[2], " ")[[1]]
-                     if (tmp[2] == "internal")
+                     if (isTRUE(tmp[2] == "internal"))
                      {
                          c(x[1], tmp[1], tmp[2], paste('internal to', tmp[3],
                                                        collapse=" "))
@@ -114,9 +109,9 @@ getRSienaRDocumentation <- function(Rdir)
 	ttmp3 <- lapply(ttmp1, function(x)
 				{
 					tmp <- x
-					while(!is.na(sub <- match(tmp[1], internals[, 2])))
+					while(!is.na(match_row <- match(tmp[1], internals[, 2])))
 					{
-						tmp1 <- internals[sub, 4]
+						tmp1 <- internals[match_row, 4]
 						tmp1 <- sub("internal to ", "", tmp1)
 						tmp <- c(tmp1, tmp)
 					}
@@ -131,7 +126,7 @@ getRSienaRDocumentation <- function(Rdir)
 			 {
 				 yy <- getFromNamespace(x[1], pkgname)
                  targs <- formals(yy)
-				 targs[1:length(targs)] <- 1
+				 targs[seq_along(targs)] <- 1
 				 if (length(x) > 1)
 				 {
 					 targs['getDocumentation'] <- x[-1]
@@ -160,7 +155,7 @@ getRSienaRDocumentation <- function(Rdir)
     ## remove the file
     file.remove("RSienafnlist.csv")
     ## reformat this
-    ttt <- lapply(1:length(tt), function(x,y)
+    ttt <- lapply(seq_along(tt), function(x,y)
               {
                   yy <- y[[x]]
                   n <- length(y[[x]])
@@ -185,7 +180,7 @@ getRSienaRDocumentation <- function(Rdir)
     ## create an object that will tabify to the right output
     tmp2 <- codet
 
-    tmp4 <- lapply(1 : length(tmp2), function(x, y, z, a)
+    tmp4 <- lapply(seq_along(tmp2), function(x, y, z, a)
                {
                    n <- length(y[[x]])
                    if (n > 0)
@@ -214,7 +209,7 @@ getRSienaRDocumentation <- function(Rdir)
     tmp55 <- split(tmp5new, tmp5new$Function)
 
     ## same for called by
-    tmp6 <- lapply(1 : length(tmp2), function(x, y, z)
+    tmp6 <- lapply(seq_along(tmp2), function(x, y, z)
                {
                    n <- length(y[[x]])
                    if (n > 0)
@@ -250,7 +245,7 @@ getRSienaRDocumentation <- function(Rdir)
     tmp77new <- tmp77new[-1]
 
     ## create desired output format
-    tmp11 <- lapply(1:length(names(tmp55)), function(x,y,z)
+    tmp11 <- lapply(seq_along(names(tmp55)), function(x,y,z)
                 {
                     thisone <- names(tmp55)[x]
                     yy <- y[[thisone]]

@@ -50,7 +50,12 @@ Reportfun<- function(x, verbose = FALSE, silent=FALSE)
         }
         else if (closefiles)
         {
-			close(x[["outf"]])
+			# (no file with type "n", or if opening it failed: close(NULL)
+			# was an error in on.exit that hid the first one)
+			if (!is.null(x[["outf"]]))
+			{
+				close(x[["outf"]])
+			}
 			x$outf <<- NULL
 		}
         else
@@ -59,7 +64,7 @@ Reportfun<- function(x, verbose = FALSE, silent=FALSE)
             {
                 if (!besilent)
                 {
-                    cat(txt, fill = fill, sep = sep)
+                    sienaMessage(txt, fill = fill, sep = sep)
                 }
             }
             else
@@ -70,7 +75,7 @@ Reportfun<- function(x, verbose = FALSE, silent=FALSE)
                     {
                         if (beverbose)
                         {
-                            cat(txt, fill=fill, sep=sep)
+                            sienaMessage(txt, fill=fill, sep=sep)
                         }
                     }
                     else
@@ -87,7 +92,7 @@ Reportfun<- function(x, verbose = FALSE, silent=FALSE)
                     {
                         if (beverbose)
                         {
-                            cat(txt, fill=fill, sep=sep)
+                            sienaMessage(txt, fill=fill, sep=sep)
                         }
                     }
                     else
@@ -96,7 +101,7 @@ Reportfun<- function(x, verbose = FALSE, silent=FALSE)
                         {
                             if (!besilent)
                             {
-                                cat(txt, fill=fill, sep=sep)
+                                sienaMessage(txt, fill=fill, sep=sep)
                             }
                         }
                         else
@@ -211,4 +216,82 @@ CheckBreaks <- function()
 gmm <- function(x)
 {
     ifelse(is.null(x$gmm), FALSE, x$gmm)
+}
+
+##@sienaMessage Utilities the text that cat(...) would print, as a message
+## Progress and notes go to the message stream, so that suppressMessages()
+## silences them; print methods and output files keep using cat().
+## The text is exactly that of cat(..., sep = sep), with its spaces, numbers
+## and line ends (no line end is added).
+sienaMessage <- function(..., sep = " ", fill = FALSE)
+{
+	con <- rawConnection(raw(0), "w")
+	on.exit(close(con))
+	cat(..., file = con, sep = sep, fill = fill)
+	## native encoding, as cat() wrote it
+	msg_text <- rawToChar(rawConnectionValue(con))
+	message(msg_text, appendLF = FALSE)
+}
+
+##@sienaPrint Utilities what print(x, ...) shows, as a message
+## For progress output and diagnostics that the user did not ask to print
+## (an object shown on the way, or before an error): suppressMessages()
+## silences it, and it does not go into capture.output() or sink().
+## Returns x invisibly, as print().
+sienaPrint <- function(x, ...)
+{
+	lines <- utils::capture.output(print(x, ...))
+	message(paste(lines, collapse = "\n"))
+	invisible(x)
+}
+
+##@consoleColor Utilities whether text written to con can be in color
+## options(RSiena.color = TRUE or FALSE) overrides what is found here; the
+## environment variable NO_COLOR (https://no-color.org) turns colors off.
+## No colors while knitr runs, nor in R CMD check started from RStudio
+## (not interactive), so that output files contain no escape codes.
+consoleColor <- function(con = stdout())
+{
+	option <- getOption("RSiena.color")
+	if (!is.null(option))
+	{
+		return(isTRUE(option))
+	}
+	if (nzchar(Sys.getenv("NO_COLOR")) ||
+		isTRUE(getOption("knitr.in.progress")))
+	{
+		return(FALSE)
+	}
+	if (nzchar(Sys.getenv("RSTUDIO")))
+	{
+		return(interactive())
+	}
+	if (!isatty(con) || .Platform$GUI == "Rgui" ||
+		Sys.getenv("TERM") %in% "dumb")
+	{
+		return(FALSE)
+	}
+	## on Windows, the terminals that show colors
+	.Platform$OS.type != "windows" || nzchar(Sys.getenv("WT_SESSION")) ||
+		Sys.getenv("ConEmuANSI") == "ON"
+}
+
+##@colorLines Utilities each line of text in a color, for the console
+## blue and orange are the colors of Okabe and Ito (2008) that people with
+## any common color vision deficiency can tell apart, as 256-color codes
+## that can be read on light and dark backgrounds; orange is also bold, so
+## that it differs from blue by more than the color.
+colorLines <- function(lines, color = c("blue", "orange", "cyan"),
+	use = consoleColor())
+{
+	color <- match.arg(color)
+	if (!use || length(lines) == 0)
+	{
+		return(lines)
+	}
+	code <- switch(color,
+		blue = "\033[38;5;32m",
+		orange = "\033[1;38;5;166m",
+		cyan = "\033[1;36m")
+	paste0(code, lines, "\033[0m")
 }

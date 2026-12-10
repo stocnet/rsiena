@@ -64,8 +64,8 @@ void HigherFilter::filterPermittedChanges(int ego, bool * permitted)
 	
 	if (this->lsymm)
 	{
-		IncidentTieIterator iter1 = pNetwork1->outTies(ego);
-		IncidentTieIterator iter2 = pNetwork2->inTies(ego, "hf");
+		iter1 = pNetwork1->outTies(ego);
+		iter2 = pNetwork2->inTies(ego, "hf");
 
 		while (iter2.valid())
 		{

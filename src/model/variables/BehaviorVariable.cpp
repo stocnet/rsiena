@@ -890,7 +890,7 @@ double BehaviorVariable::probability(MiniStep * pMiniStep)
 	this->pSimulation()->pCache()->initialize(pMiniStep->ego());
 
 	BehaviorChange * pBehaviorChange =
-		dynamic_cast<BehaviorChange *>(pMiniStep);
+		static_cast<BehaviorChange *>(pMiniStep);
 
 	if (pBehaviorChange->difference() < -1 ||
 		pBehaviorChange->difference() > 1)
@@ -1157,7 +1157,7 @@ bool BehaviorVariable::validMiniStep(const MiniStep * pMiniStep,
 	if (valid && !pMiniStep->diagonal())
 	{
 		const BehaviorChange * pBehaviorChange =
-			dynamic_cast<const BehaviorChange *>(pMiniStep);
+			static_cast<const BehaviorChange *>(pMiniStep);
 		int i = pMiniStep->ego();
 		int d = pBehaviorChange->difference();
 		int newValue = this->lvalues[i] + d;

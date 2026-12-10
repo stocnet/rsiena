@@ -23,9 +23,6 @@ simpleBayesTest <- function(z, nfirst=z$nwarm+1, tested0=0,
 		stop('probs should be a vector of length 2')
 	}
 	theEffects <- z$requestedEffects
-	efNames <- format(paste(ifelse(theEffects$type == "creation",
-				"creat", theEffects$type),
-			theEffects$effectName)[!z$basicRate])
 	if (all(theEffects$type[!z$basicRate] == 'eval'))
 	{
 		efNames <- format(theEffects$effectName[!z$basicRate])
@@ -123,19 +120,19 @@ multipleBayesTest <- function(z, testedPar, nfirst=z$nwarm+1, tested0=0, ndigits
 	else
 	{
 		testedSet <- testedPar
-		if ((min(testedSet) < 1) | (max(testedSet) > p))
+		if ((min(testedSet) < 1) || (max(testedSet) > p))
 		{
 			stop(paste('testedPar should be a matrix or a set of numbers between 1 and', p))
 		}
 		testedNumber <- length(testedSet)
 		efNames <- efNames[testedSet]
-		if (any(vec1[testedSet] == 5))
+		# vif, not vec1: testedSet numbers the parameters without the rates
+		if (any(vif[testedSet]))
 		{
 			stop('Some fixed parameters were included in the tested set of effects.')
 		}
 		posteriorSample <- z$ThinObjective[,testedSet, drop=FALSE]
-		usedEffects <- (1:p) %in% testedPar
-		theUsedEffects <- paste(which(usedEffects),'. ',efNames,sep='')
+		theUsedEffects <- paste(testedSet,'. ',efNames,sep='')
 	}
 	if (!(length(tested0) %in% c(1,testedNumber)))
 	{
@@ -152,18 +149,17 @@ multipleBayesTest <- function(z, testedPar, nfirst=z$nwarm+1, tested0=0, ndigits
 	}
 	invCovParameters <- chol2inv(chol(cov(posteriorSample)))
 	meanParameters <- colMeans(posteriorSample)
-	standLength <- function(x){
-		(x - meanParameters) %*% invCovParameters %*% (x - meanParameters)
-	}
-	posteriorStandLengths <- apply(posteriorSample, 1, standLength)
-	boundary <- standLength(testedvec)
-	postProb <- mean((posteriorStandLengths - rep(boundary, nmax)) > 0)
+	centered <- sweep(posteriorSample, 2, meanParameters)
+	posteriorStandLengths <- rowSums((centered %*% invCovParameters) * centered)
+	d0 <- testedvec - meanParameters
+	boundary <- drop(d0 %*% invCovParameters %*% d0)
+	postProb <- mean(posteriorStandLengths > boundary)
 	result <- list(prob=postProb, chisquared=boundary,
 		postDistances=posteriorStandLengths,
 		nullValue=testedvec, effectNames=efNames, theUsedEffects=theUsedEffects,
 		posteriorSample=posteriorSample)
 	class(result) <- 'multipleBayesTest'
-   attr(result, "version") <- packageDescription(pkgname, fields = "Version")
+	attr(result, "version") <- packageDescription(pkgname, fields = "Version")
 	result
 }
 
@@ -189,7 +185,7 @@ print.multipleBayesTest <- function(x, descriptives=FALSE, ...){
 	if (!(is.null(x$theUsedEffects)))
 	{
 		cat('Used effects:\n')
-		for (i in 1:length(x$theUsedEffects)){cat(x$theUsedEffects[i],'\n')}
+		for (i in seq_along(x$theUsedEffects)){cat(x$theUsedEffects[i],'\n')}
 	}
 	cat("\nTested hypothesis:\n")
 	if (p >= 2) {print(mydf[,1:2])} else {cat(as.matrix(mydf[,1:2]),'\n')}
@@ -209,10 +205,10 @@ print.multipleBayesTest <- function(x, descriptives=FALSE, ...){
 		pp <- 2^(i-1)
 		s <- cbind(rbind(s,s), c(rep(1,pp),rep(-1,pp)))
 	}
-	propSignPattern <- function(si){
-		mean(apply(x$posteriorSample, 1, function(x){identical(sign(x), si)}))
-	}
-	propSigns <- apply(s,1,propSignPattern)
+	# (identical() on rows also compared names, so with named columns every
+	# proportion was 0)
+	signs <- t(sign(unname(x$posteriorSample)))
+	propSigns <- apply(s, 1, function(si){mean(colSums(signs == si) == p)})
 	cat("Posterior proportion of sign patterns:\n")
 	cat("", 1:p, "\n", sep="   ")
 	pp <- dim(s)[1]
@@ -238,7 +234,9 @@ plot.multipleBayesTest <- function(x, xlim=NULL, ylim=NULL,	main=NULL, ...){
 	}
 	# Makes a density plot of the posterior sample of distances.
 	post <- x$postDistances
-	par(oma=c(0,1,0,0), mar=c(5.1,5.1,4.1,2.1)) # to accommodate larger font for ylab
+	# to accommodate larger font for ylab; restored on exit
+	oldpar <- par(oma=c(0,1,0,0), mar=c(5.1,5.1,4.1,2.1))
+	on.exit(par(oldpar))
 	# density by group
 	if (is.null(xlim)){xlim <- stretch2(range(post))}
 	xlim[1] <- min(0, xlim[1])
@@ -253,9 +251,6 @@ plot.multipleBayesTest <- function(x, xlim=NULL, ylim=NULL,	main=NULL, ...){
 	d1$y <- c(0,d1$y[1],d1$y[order.x])
 	if (is.null(ylim)){ylim <- stretch2(range(d1$y))}
 	if (is.null(main)){main <- "posterior distances"}
-	if (x$chisquared > xlim[2]){
-		warning('note: observed chi-squared =',round(x$chisquared,1),
-			'outside plot window.\n')}
 	plot(d1, xlim=xlim, ylim=ylim, xlab='distance', ylab="density", col=4,
 		cex=4, cex.lab=2, cex.main=2, main=main, lwd=2, ...)
 	lines(c(x$chisquared, x$chisquared), c(0, max(d1$y)),lwd=2)
@@ -265,7 +260,6 @@ getNames <- function(x){
 		# effect names without duplicated rate parameters
 		# and with "unspecified interaction" replaced by
 		# information about the effects in question
-		b <- x$basicRate
 		# True Parameters, i.e., all except rate parameters for groups 2 and up.
 # earlier, can be deleted when checked:
 #		tpar<- rep(NA,length(b))
@@ -297,6 +291,8 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
 	{
 		stop('all elements of zlist must be sienaBayesFit objects')
 	}
+	extracted <- match.arg(extracted,
+		c("all", "rates", "varying", "non-varying", "objective"))
 
 	niter <- sapply(zlist,function(z){dim(z$ThinPosteriorMu)[1]})
 	if (length(niter) > 1)
@@ -318,9 +314,8 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
     vec1[zlist[[1]]$requestedEffects$fix[zlist[[1]]$requestedEffects$include]] <- 5
     vec1[zlist[[1]]$basicRate] <- 2
     vec1[zlist[[1]]$ratePositions[[bayesRefGroup(zlist[[1]])]]] <- 1
-    zlist[[1]]$estimatedNonvaryingParametersInGroup <- vec1[vec1!= 2] == 4	
+
 	varyingInEstimatedOrFixed <- vec1[vec1 %in% c(1,3,4,5)] %in% c(1,3)	
-	varyingEstimatedParametersInGroup <- vec1[(vec1!= 2) & (vec1!= 5) ] %in% c(1,3)	
 	estimatedNonvarying <- vec1[vec1 %in% c(1,3,4,5)] ==4 
 
 	if (extracted %in% c("all", "rates")){
@@ -331,7 +326,7 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
 		nind <- length(indices)
 		res1 <- array(dim = c(nit, length(zlist), nGroups*length(indices)))
 		fName1 <- rep('',dim(res1)[3])
-		for (h in 1:length(zlist)){for (i in 1:nGroups){
+		for (h in seq_along(zlist)){for (i in 1:nGroups){
 			mini <- (i-1)*nind + 1
 			maxi <- i*nind
 			res1[,h,mini:maxi] <-
@@ -348,13 +343,13 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
 		res2 <- array(dim = c(nit, length(zlist), (2*nind)))
 		if (nind <= 0)
 		{
-			cat("Note: no varying parameters.\n")
+			sienaMessage("Note: no varying parameters.\n")
 			fName2 <- NULL
 		}
 		else
 		{
 			EffName <- getNames(zlist[[1]])[varyings]
-			for (h in 1:length(zlist)){
+			for (h in seq_along(zlist)){
 				res2[,h,1:nind] <-
 					zlist[[h]]$ThinPosteriorMu[(niter[h]-nit+1):niter[h], , drop=FALSE]
 				postsig <- zlist[[h]]$ThinPosteriorSigma
@@ -385,13 +380,13 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
 		res3 <- array(dim = c(nit, length(zlist), nind))
 		if (nind <= 0)
 		{
-			cat("Note: no estimated non-varying parameters.\n")
+			sienaMessage("Note: no estimated non-varying parameters.\n")
 			fName3 <- NULL
 		}
 		else
 		{
 			EffName <- getNames(zlist[[1]])[estimatedNonvarying]
-			for (h in 1:length(zlist)){
+			for (h in seq_along(zlist)){
 				res3[,h,1:nind] <-
 					zlist[[h]]$ThinPosteriorEta[(niter[h]-nit+1):niter[h], ,drop=FALSE]
 			}
@@ -424,11 +419,10 @@ extract_sienaBayesFit <- function(zlist, nfirst=zlist[[1]]$nwarm+1, extracted,
 				dim=c(dim(res2)[1], dim(res2)[2],
 					dim(res2)[3]+dim(res3)[3]))
 			fName <- c(fName2, fName3)
-		},
-		warning('wrong parameter given: extracted =',extracted,'\n')
+		}
 	)
 	if (!is.null(res)){
-		dimnames(res) <- list(1:dim(res)[1], paste('chain', 1:length(zlist)),
+		dimnames(res) <- list(1:dim(res)[1], paste('chain', seq_along(zlist)),
 			fName)
 		if (any(is.na(res))){
 			warning('warning: the extracted array contains NA elements\n')
@@ -448,8 +442,6 @@ extract_posteriorMeans <- function(z, nfirst=z$nwarm+1, pmonly=1,
 	{
 		stop('z must be a sienaBayesFit object')
 	}
-	ntot <- max(which(!is.na(z$ThinPosteriorMu[,1])))
-	nit <- ntot - nfirst + 1
 	if (excludeRates)
 	{
 		nind <- sum(z$objectiveInVarying)
@@ -461,7 +453,7 @@ extract_posteriorMeans <- function(z, nfirst=z$nwarm+1, pmonly=1,
 	res <- matrix(NA, z$nGroup, 2*nind)
 	if (nind <= 0)
 	{
-		cat("Note: no varying parameters. Null matrix is produced.\n")
+		sienaMessage("Note: no varying parameters. Null matrix is produced.\n")
 	}
 	else
 	{
@@ -472,17 +464,17 @@ extract_posteriorMeans <- function(z, nfirst=z$nwarm+1, pmonly=1,
 		}
 		if (verbose)
 		{
-			cat(z$nGroup, ' groups\n')
+			sienaMessage(z$nGroup, ' groups\n')
 		}
 		for (h in 1:z$nGroup)
 		{
 			if (verbose)
 			{
-				cat('.')
+				sienaMessage('.')
 				flush.console()
 				if ((h %% 50) == 0)
 				{
-				 cat(h, '\n')
+				 sienaMessage(h, '\n')
 				}
 			}
 			df <- sienaFitThetaTable(z, fromBayes=TRUE, tstat=FALSE,
@@ -511,15 +503,15 @@ extract_posteriorMeans <- function(z, nfirst=z$nwarm+1, pmonly=1,
 	}
 	if (pmonly == 1)
 	{
-		res <- res[,1:nind,drop=FALSE]
+		res <- res[,seq_len(nind),drop=FALSE]
 	}
 	else if (pmonly >= 2)
 	{
-		res <- res[,nind + (1:nind),drop=FALSE]
+		res <- res[,nind + seq_len(nind),drop=FALSE]
 	}
 	if (verbose)
 	{
-		cat('*\n')
+		sienaMessage('*\n')
 	}
 	res
 }
@@ -551,7 +543,7 @@ plotPostMeansMDS <- function(x=NULL, pm=NULL, pmonly=1, dim=2, method=1,
 	}
 	else if (is.null(pm))
 	{
-		stop('One of x or y should be given.')
+		stop('One of x or pm should be given.')
 	}
 	if (is.null(pm))
 	{
@@ -563,16 +555,21 @@ plotPostMeansMDS <- function(x=NULL, pm=NULL, pmonly=1, dim=2, method=1,
 	{
 		stop("Not enough variables with random effects.")
 	}
+	if (nrow(pm) < 2)
+	{
+		stop("plotPostMeansMDS needs two or more groups.")
+	}
 	message('calculating dissimilarities ...')
 	rows <- seq_along(pm[,1])
-	cols <- seq_along(pm[1,])
-	dist <- matrix(NA, length(rows), length(rows))
+	distances <- matrix(NA, length(rows), length(rows))
 	if (method <= 1)
 	{
 		icov <- solve(cov.rob(pm)$cov)
-		for (i in rows){for (j in rows){
-			dist[i,j] <- t(pm[i,] - pm[j,]) %*% icov %*% (pm[i,] - pm[j,])
-			}
+		# (one mahalanobis() per row instead of a quadratic form per pair)
+		for (i in rows)
+		{
+			distances[i, rows] <- mahalanobis(pm[rows, , drop=FALSE], pm[i, ],
+				icov, inverted=TRUE)
 		}
 	}
 	else
@@ -582,22 +579,27 @@ plotPostMeansMDS <- function(x=NULL, pm=NULL, pmonly=1, dim=2, method=1,
 			sds <- sqrt(apply(pm, 2, var))
 			pm <- sweep(pm, 2, sds, FUN="/") # divides columns by sds
 		}
-		for (i in rows){for (j in rows){
-			dist[i,j] <- sum(pm[i,] - pm[j,])^2
-			}
-		}
+		# squared Euclidean distances (this was the square of the sum of the
+		# differences, which is 0 for groups with differences of both signs)
+		distances <- as.matrix(dist(pm))^2
 	}
 	message('calculating MDS solution ...')
-	mds <- isoMDS(dist, k=dim)
+	mds <- isoMDS(distances, k=dim)
+	# The sign of each dimension is arbitrary, and last-bit differences could
+	# flip it: orient each so that its largest absolute coordinate is
+	# positive (the same plot up to reflection, reproducible).
+	flip <- apply(mds$points, 2, function(v) sign(v[which.max(abs(v))]))
+	flip[flip == 0] <- 1
+	mds$points <- sweep(mds$points, 2, flip, FUN="*")
 	dimtext <- ""
 	if (dim == 1)
 	{
-		points <- cbind(rows, mds$points )
+		mds_points <- cbind(rows, mds$points )
 		dimtext <- "1-dimensional"
 	}
 	else
 	{
-		points <- mds$points
+		mds_points <- mds$points
 		if (dim > 2)
 		{
 			dimtext <- paste(dim, "-dimensional", sep="")
@@ -607,19 +609,17 @@ plotPostMeansMDS <- function(x=NULL, pm=NULL, pmonly=1, dim=2, method=1,
 	{
 		main <- paste(dimtext, "MDS", objectName)
 	}
-    plot(points, type = "n", main = main, xlab = "", ylab = "", ...)
-	text(points, labels=as.character(1:dim(mds$points)[1]), ...)
-	invisible(list(pm=pm, dist=dist, points=mds$points))
+    plot(mds_points, type = "n", main = main, xlab = "", ylab = "", ...)
+	text(mds_points, labels=as.character(1:dim(mds$points)[1]), ...)
+	invisible(list(pm=pm, dist=distances, points=mds$points))
 }
 
 ##@test_parameter.sienaBayesFit test_parameter method for sienaBayesFit 
 test_parameter.sienaBayesFit <- function(x, 
 				tested=NULL, tested_null=0, 
 				nfirst=x$nwarm+1, probs = c(0.025,0.975), ...){
-	nfirst <- nfirst
-	tested_null <- tested_null
-	probs <- probs
-	if (!hasArg(ndigits))
+	ndigits <- list(...)$ndigits
+	if (is.null(ndigits))
 	{
 		ndigits <- 4
 	}

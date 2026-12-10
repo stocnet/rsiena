@@ -37,6 +37,7 @@ public:
 	SameInCovariateFourCyclesEffect(const EffectInfo * pEffectInfo);
 	virtual ~SameInCovariateFourCyclesEffect();
 
+	using CovariateDependentNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

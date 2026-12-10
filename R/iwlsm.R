@@ -43,8 +43,8 @@ iwlsm.formula <-
     if(method == "model.frame") return(mf)
     mt <- attr(mf, "terms")
     y <- model.response(mf)
-    offset <- model.offset(mf)
-    if(!is.null(offset)) y <- y - offset
+    model_offset <- model.offset(mf)
+    if(!is.null(model_offset)) y <- y - model_offset
     x <- model.matrix(mt, mf, contrasts)
     xvars <- as.character(attr(mt, "variables"))[-1L]
     if ((yvar <- attr(mt, "response")) > 0L)
@@ -144,7 +144,7 @@ iwlsm.default <-
                 if(is.null(lqs.control)) lqs.control <- list(nsamp=200L)
                 do.call("lqs", c(list(x, y, intercept = FALSE), lqs.control))
             } else stop("'init' method is unknown")
-            coef <- temp$coefficient
+            coef <- temp$coefficients
             resid <- temp$residuals
             hh <- hatvalues(lm(y ~ -1 + x, weights=w))
         } else {
@@ -167,7 +167,7 @@ iwlsm.default <-
                 else
                     warning("'c' must be at least 1.548 and has been ignored")
             }
-        scale <- temp$scale
+        resid_scale <- temp$scale
     } else stop("'method' is unknown")
     environment(psi) <- .GlobalEnv
     done <- FALSE
@@ -179,16 +179,16 @@ iwlsm.default <-
     ## unweighted for case weights.  Only Huber handles case weights
     ## correctly.
     if(scale.est != "MM")
-        scale <- if(is.null(wt)) mad(resid, 0) else wmad(resid, wt)
+        resid_scale <- if(is.null(wt)) mad(resid, 0) else wmad(resid, wt)
     for(iiter in 1L:maxit) {
         if(!is.null(test.vec)) testpv <- get(test.vec)
         if(scale.est != "MM") {
-            scale <- if(scale.est == "MAD")
+            resid_scale <- if(scale.est == "MAD")
                 if(is.null(wt)) median(abs(resid))/0.6745 else wmad(resid, wt)
             else if(is.null(wt))
-                sqrt(sum(pmin(resid^2, (k2 * scale)^2))/(n1*gamma))
-            else sqrt(sum(wt*pmin(resid^2, (k2 * scale)^2))/(n1*gamma))
-            if(scale == 0) {
+                sqrt(sum(pmin(resid^2, (k2 * resid_scale)^2))/(n1*gamma))
+            else sqrt(sum(wt*pmin(resid^2, (k2 * resid_scale)^2))/(n1*gamma))
+            if(resid_scale == 0) {
                 done <- TRUE
                 break
             }
@@ -209,15 +209,15 @@ iwlsm.default <-
     if(!done)
         warning(gettextf("iwlsm failed to converge in %d steps", maxit),
                 domain = NA)
-    fitted <- drop(xx %*% coef)
+    fitted_values <- drop(xx %*% coef)
     ## fix up call to refer to the generic, but leave arg name as `formula'
     cl <- match.call()
     cl[[1L]] <- as.name("iwlsm")
-    fit <- list(coefficients = coef, residuals = yy - fitted, wresid = resid,
+    fit <- list(coefficients = coef, residuals = yy - fitted_values, wresid = resid,
                 effects = temp$effects,
-                rank = temp$rank, fitted.values = fitted,
+                rank = temp$rank, fitted.values = fitted_values,
                 assign = temp$assign,  qr = temp$qr, df.residual = NA, w = w,
-                s = scale, psi = psi, k2 = k2,
+                s = resid_scale, psi = psi, k2 = k2,
                 weights = if(!missing(weights)) weights,
                 conv = conv, converged = done, x = xx, call = cl)
     class(fit) <- c("iwlsm", "lm")
@@ -270,8 +270,8 @@ summary.iwlsm <- function(object, method = c("XtX", "XtWX"),
         m2 <- sum(wts*psiprime^2)
         nn <- sum(wts)
         mn <- m1/nn
-        kappa <- 1 + p*(m2 - m1^2/nn)/(nn-1)/(nn*mn^2)
-        stddev <- sqrt(S)*(kappa/mn)
+        kappa_factor <- 1 + p*(m2 - m1^2/nn)/(nn-1)/(nn*mn^2)
+        stddev <- sqrt(S)*(kappa_factor/mn)
     } else {
         res <- res * sqrt(wts)
         rdf <- n - p
@@ -419,6 +419,9 @@ se.contrast.iwlsm <-
 ##@predict.iwlsm Methods
 predict.iwlsm <- function (object, newdata = NULL, scale = NULL, ...)
 {
+    ## scale is not used, as in MASS::predict.rlm: the argument takes a
+    ## scale given by the caller, which would otherwise reach predict.lm
+    ## twice through ... (an error); the scale of the fit is used.
     ## problems with using predict.lm are the scale and
     ## the QR decomp which has been done on down-weighted values.
     object$qr <- qr(sqrt(object$weights) * object$x)

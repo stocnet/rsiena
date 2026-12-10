@@ -30,7 +30,7 @@ export(
 	multi_siena, multi_glue, set_algorithm_mcmc, get_priors,
 	extract_sienaBayesFit, extract_posteriorMeans, plotPostMeansMDS,
 	multi_siena_table, shortBayesResults, install_lto)
-importFrom("Matrix", "Matrix", "sparseMatrix", "spMatrix", "drop0", 
+importFrom("Matrix", "Matrix", "sparseMatrix", "spMatrix", "drop0", "colSums", "rowSums", "isSymmetric",
            "rankMatrix", "mat2triplet")
 importFrom("lattice", "xyplot", "trellis.par.get", "trellis.par.set", "bwplot",
            "panel.violin", "panel.bwplot", "panel.xyplot", "panel.text",
@@ -46,7 +46,7 @@ importFrom("graphics", "axis", "barplot", "layout", "lines",
            "points", "strwidth", "text")
 importFrom("methods", "as", "is", "hasArg")
 importFrom("stats", ".getXlevels", "acf", "as.formula", "coef",
-           "contr.helmert", "cor", "cor.test", "cov", "density",
+           "contr.helmert", "cor", "cor.test", "cov", "density", "dist",
            "dnorm", "ecdf", "hatvalues", "lm", "lm.wfit", "mad",
            "mahalanobis", "median", "model.matrix", "model.offset",
            "model.response", "model.weights", "na.omit", "naprint",
@@ -88,6 +88,7 @@ S3method(test_gof, sienaFit)
 S3method(interpret_selection, sienaFit)
 S3method(interpret_influence, sienaFit)
 S3method(interpret_size, sienaFit)
+S3method(interpret_size, sienaEffects)
 S3method(print, sienaAlgorithm)
 S3method(print, sienaMeta)
 S3method(print, summary.sienaMeta)

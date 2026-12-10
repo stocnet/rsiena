@@ -31,6 +31,7 @@ class OutStarFunction: public NetworkAlterFunction, IntAlterFunction
 public:
 	OutStarFunction(std::string networkName);
 
+	using NetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

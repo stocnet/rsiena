@@ -26,6 +26,7 @@ class BalanceEffect : public NetworkEffect
 public:
 	BalanceEffect(const EffectInfo * pEffectInfo);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

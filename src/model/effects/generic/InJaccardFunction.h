@@ -31,6 +31,7 @@ class InJaccardFunction: public NetworkAlterFunction
 public:
 	InJaccardFunction(std::string networkName);
 
+	using NetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

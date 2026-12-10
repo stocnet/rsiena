@@ -18,7 +18,7 @@
   \item{object}{A \code{\link{sienaBayesFit}} object.}
   \item{nsim}{Integer: number of simulations to make.}
   \item{seed}{Integer: random number seed. If \code{NULL}, 
-    a random interger will be chosen.}
+    a random integer will be chosen.}
   \item{data}{The \code{\link{sienaGroup}} data set corresponding to \code{object}.}
   \item{groups}{Vector of integers, indicating desired group numbers.}
   \item{nstart}{The first iteration in \code{object},

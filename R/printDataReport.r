@@ -102,32 +102,31 @@ DataReport <- function(z, x, f)
 		{
 			Report(c("in behavioral variable", x$condname, '\n'), outf)
 		}
-		if (gmm(x))
+		# The distances of the conditioning variable, all periods of all
+		# groups (attr(f, "change"), the values the simulations use). This
+		# listed the distances of all dependent variables of the first group
+		# only, with the period numbers repeated for each variable; with
+		# GMoM, "in the network variable." was written twice.
+		distances <- unlist(attr(f, "change"))
+		if (length(distances) == 1)
 		{
-			Report('in the network variable.\n', outf)
-		}
-		if (observations == 1)
-		{
-			## note can only be one group
 			Report(c("Distance for simulations is",
-					format(f[[1]]$distances, width=4), '.\n'), outf)
+					format(distances, width=4), '.\n'), outf)
 		}
 		else
 		{
 			Report("Distances for simulations are\n", outf)
-			#            Report(c("period   :", format(1:observations, width=4),
-			Report(c("period   :", sapply(f[1], function(x)
-						sapply(x$depvars, function(y)
-							format(1:observations, width=4))),
+			Report(c("period   :", format(seq_along(distances), width=5),
 					'\n'), sep='', outf)
-			Report(c("distance : ", format(sapply(f[1],
-							function(x)x$distances),
-						width = 4), '.\n'),sep='',  outf)
+			Report(c("distance :", format(distances, width=5), '.\n'),
+				sep='', outf)
 		}
 	}
 	else if (!z$maxlike)
 	{
-		Report("unconditional moment estimation\n", outf)
+		# (the line end here put the "." or "by the Generalized Method of
+		# Moments" below on a line of its own)
+		Report("unconditional moment estimation", outf)
 		if (gmm(x))
 		{
 			Report(' by the Generalized Method of Moments.\n', outf)
@@ -137,14 +136,6 @@ DataReport <- function(z, x, f)
 			Report('.\n', outf)
 		}
 
-		#if (exogenous)
-		#{
-		#    Report("Changing composition: no conditional moment estimation.\n",
-		#           outf)
-		#    ## TODO report separately for different node sets if appropriate
-		#    Report(c("Joiners/leavers option:", exoOptions, "\n"), sep="",
-		#           outf)
-		#}
 		Report('\nTime duration for simulations ', outf)
 		if (observations >= 2)
 		{
@@ -158,14 +149,12 @@ DataReport <- function(z, x, f)
 	}
 	if (exogenous)
 	{
-		Report("Changing composition.\n",  outf)
-		## TODO report separately for different node sets if appropriate
-		Report(c("Joiners/leavers option: ", exoOptions, "\n"), sep="",
-			outf)
+		Report(c("Changing composition.\n",
+				compositionChangeLines(exoOptions)), sep="", outf)
 	}
 	if (z$FinDiff.method)
 	{
-		if ((x$nsub == 0)&(x$simOnly))
+		if (x$nsub == 0 && x$simOnly)
 		{
 			Report(c('Derivatives are estimated with the finite difference',
 					'method.\n'), outf)
@@ -183,7 +172,7 @@ DataReport <- function(z, x, f)
 	}
 	else
 	{
-		if ((x$nsub == 0)&(x$simOnly))
+		if (x$nsub == 0 && x$simOnly)
 		{
 			Report(c('Derivatives are estimated with the likelihood ratio',
 					'method.\n'), outf)
@@ -201,15 +190,17 @@ DataReport <- function(z, x, f)
 	## any max degree restrictions?
 	if (any(x$MaxDegree > 0))
 	{
-		for (i in 1:length(x$MaxDegree))
+		for (i in seq_along(x$MaxDegree))
 		{
 			if (x$MaxDegree[i])
 			{
 				mdnet <- names(x$MaxDegree)[i]
 				Report(c("Dependent network variable", mdnet, ':\n'), outf)
-				maxod <- max(
-					attr(f$Data1$depvars[[match(mdnet, attr(f, "netnames"))]],
-						"maxObsOutDegree"))
+				# over all groups (this was only the first one); f holds
+				# also pointers to the C++ data
+				maxod <- max(unlist(lapply(f, function(g)
+					if (is.list(g) && !is.null(g$depvars))
+						attr(g$depvars[[mdnet]], "maxObsOutDegree"))))
 				if (maxod > x$MaxDegree[i])
 				{
 					Report(c("The algorithm object requires outdegrees not",
@@ -217,7 +208,7 @@ DataReport <- function(z, x, f)
 							"but the maximum observed outdegree is", maxod,
 							".\n"), outf)
 					Report("This is incompatible.\n", outf)
-					cat('Some observed outdegrees higher than MaxDegree.\n')
+					sienaMessage('Some observed outdegrees higher than MaxDegree.\n')
 					stop("Incompatibility between data and MaxDegree in algorithm object.")
 				}
 				if (attr(f, 'symmetric')[match(mdnet, attr(f, "netnames"))])
@@ -239,7 +230,7 @@ DataReport <- function(z, x, f)
 	if (any(x$UniversalOffset != 0))
 	{
 		Report("Offset for universal setting or symmetric type-3 model \n", outf)
-		for (i in 1:length(x$UniversalOffset))
+		for (i in seq_along(x$UniversalOffset))
 		{
 			if (x$UniversalOffset[i] != 0)
 			{
@@ -250,7 +241,7 @@ DataReport <- function(z, x, f)
 		}
 		Report("\n", outf)
 	}
-	if ((x$nsub == 0)&(x$simOnly))
+	if (x$nsub == 0 && x$simOnly)
 	{
 		Report('Parameter values are \n', outf)
 	}
@@ -319,7 +310,7 @@ DataReport <- function(z, x, f)
 	  }
 	}
 	if (!gmm(x))
-	{	tmp <- paste(sprintf("%3d",1:length(z$requestedEffects$effectName)), '. ',
+	{	tmp <- paste(sprintf("%3d",seq_along(z$requestedEffects$effectName)), '. ',
 	               format(paste(z$requestedEffects$type, ':  ',
 	                            z$requestedEffects$effectName,
 	                            sep = ''), width = 52),
@@ -346,7 +337,7 @@ DataReport <- function(z, x, f)
 	{
 		targets <- z$targets
 	}
-	tmp <- paste(sprintf("%3d",1:length(z$requestedEffects$effectName)), '. ',
+	tmp <- paste(sprintf("%3d",seq_along(z$requestedEffects$effectName)), '. ',
 		format(z$requestedEffects$functionName, width = 66),
 		sprintf("%9.4f",
 			ifelse(z$requestedEffects$type=='endow', -targets,
@@ -364,4 +355,19 @@ DataReport <- function(z, x, f)
 	Report(c('\n', nrow(z$requestedEffects)-sum(z$requestedEffects$type=="gmm"), 'parameters,',
 			nrow(z$requestedEffects),
 			'statistics\n'),outf)
+}
+
+##@compositionChangeLines DataReport the joiners/leavers option of each node set
+## exoOptions: named by node set (see sienaGroupCreate). With one node set
+## the line is as before; with more, one line per node set (they were
+## printed together, without the node sets).
+compositionChangeLines <- function(exoOptions)
+{
+	if (length(exoOptions) <= 1 || is.null(names(exoOptions)))
+	{
+		return(paste0("Joiners/leavers option: ",
+				paste(exoOptions, collapse = " "), "\n"))
+	}
+	paste0("Joiners/leavers option for node set ", names(exoOptions), ": ",
+		exoOptions, "\n")
 }

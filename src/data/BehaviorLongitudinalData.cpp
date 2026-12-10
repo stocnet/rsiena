@@ -64,7 +64,7 @@ BehaviorLongitudinalData::BehaviorLongitudinalData(int id,
 
 
 /**
- * Dealloacates this data object.
+ * Deallocates this data object.
  */
 BehaviorLongitudinalData::~BehaviorLongitudinalData()
 {
@@ -306,7 +306,16 @@ double BehaviorLongitudinalData::observedDistribution(int value,
 
 	if (value >= this->min() && value <= this->max())
 	{
-		frequency = this->lobservedDistributions[observation][value];
+		// find, not operator[]: that inserted the values not observed at this
+		// observation (the range is that of all observations), changing a map
+		// that maximum likelihood chains on other threads may read
+		const map<int, double> & rDistribution =
+			this->lobservedDistributions[observation];
+		map<int, double>::const_iterator iter = rDistribution.find(value);
+		if (iter != rDistribution.end())
+		{
+			frequency = iter->second;
+		}
 	}
 
 	return frequency;

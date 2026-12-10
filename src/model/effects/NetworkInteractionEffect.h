@@ -30,6 +30,7 @@ public:
 		NetworkEffect * pEffect3);
 	virtual ~NetworkInteractionEffect();
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

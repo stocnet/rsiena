@@ -37,25 +37,25 @@ siena07Gui <- function(tt, getDocumentation=FALSE)
         tt <- tcltk::tktoplevel()
     }
     tcltk::tkwm.title(tt,'Siena07')
-    frame <- tcltk::tkframe(tt, width=300, height=300, relief='ridge')
-    tcltk::tkpack(frame, side='top', padx=5)
-    button1 <- tcltk::tkbutton(frame, command=myInterrupt, text='Interrupt')
-    button2 <- tcltk::tkbutton(frame, command=myEndPhase2, text='End Phase2',
+    main_frame <- tcltk::tkframe(tt, width=300, height=300, relief='ridge')
+    tcltk::tkpack(main_frame, side='top', padx=5)
+    button1 <- tcltk::tkbutton(main_frame, command=myInterrupt, text='Interrupt')
+    button2 <- tcltk::tkbutton(main_frame, command=myEndPhase2, text='End Phase2',
                        state='disabled')
-    button3 <- tcltk::tkbutton(frame, command=myRestart, text='Restart')
+    button3 <- tcltk::tkbutton(main_frame, command=myRestart, text='Restart')
     tcltk::tkgrid.configure(button1, column=1, columnspan=2, row=1, padx=20, pady=20)
     tcltk::tkgrid.configure(button2, column=3, row=1, padx=20)
     tcltk::tkgrid.configure(button3, column=4, row=1, padx=20)
-    phaselabel <- tcltk::tklabel(frame, text='Phase')
-    subphaselabel <- tcltk::tklabel(frame, text='Subphase', state='disabled')
-    iterationlabel <- tcltk::tklabel(frame, text='Iteration')
-    label1 <- tcltk::tklabel(frame, text='ProgressBar')
+    phaselabel <- tcltk::tklabel(main_frame, text='Phase')
+    subphaselabel <- tcltk::tklabel(main_frame, text='Subphase', state='disabled')
+    iterationlabel <- tcltk::tklabel(main_frame, text='Iteration')
+    label1 <- tcltk::tklabel(main_frame, text='ProgressBar')
 
-    phase <- tcltk::tkentry(frame, width=2)
+    phase <- tcltk::tkentry(main_frame, width=2)
 
-    subphase <- tcltk::tkentry(frame, width=2, state='disabled')
-    iteration <- tcltk::tkentry(frame, width=6)
-    progressbar <- tcltk::ttkprogressbar(frame, max=2000, length=120)
+    subphase <- tcltk::tkentry(main_frame, width=2, state='disabled')
+    iteration <- tcltk::tkentry(main_frame, width=6)
+    progressbar <- tcltk::ttkprogressbar(main_frame, max=2000, length=120)
 
     tcltk::tkgrid.configure(phaselabel, column=1, row=2, pady=5)
     tcltk::tkgrid.configure(subphaselabel, column=2, row=2)
@@ -66,11 +66,11 @@ siena07Gui <- function(tt, getDocumentation=FALSE)
     tcltk::tkgrid.configure(iteration, column=3, row=3, padx=10)
 
     tcltk::tkgrid.configure(progressbar, column=4, padx=5, row=3)
-    label2 <- tcltk::tklabel(frame, text='Current parameter values')
-    label3 <- tcltk::tklabel(frame, text='Quasi-autocorrelations')
-    label4 <- tcltk::tklabel(frame, text='Deviation values')
+    label2 <- tcltk::tklabel(main_frame, text='Current parameter values')
+    label3 <- tcltk::tklabel(main_frame, text='Quasi-autocorrelations')
+    label4 <- tcltk::tklabel(main_frame, text='Deviation values')
 
-    label0 <- tcltk::tklabel(frame, text='Effect')
+    label0 <- tcltk::tklabel(main_frame, text='Effect')
     tcltk::tkgrid.configure(label0, column=0, row=4, padx=10)
     tcltk::tkgrid.configure(label2, column=1, columnspan=2, row=4, padx=10)
     tcltk::tkgrid.configure(label3, column=3, row=4, padx=10)
@@ -78,12 +78,12 @@ siena07Gui <- function(tt, getDocumentation=FALSE)
 
     ## The effect names and the three value columns, one line per parameter,
     ## scrolled together by one scrollbar (and by the mouse wheel in any).
-    text0 <- tcltk::tktext(frame, height=6, width=30, wrap='none')
-    text1 <- tcltk::tktext(frame, height=6, width=14)
-    text2 <- tcltk::tktext(frame, height=6, width=14)
-    text3 <- tcltk::tktext(frame, height=6, width=14)
+    text0 <- tcltk::tktext(main_frame, height=6, width=30, wrap='none')
+    text1 <- tcltk::tktext(main_frame, height=6, width=14)
+    text2 <- tcltk::tktext(main_frame, height=6, width=14)
+    text3 <- tcltk::tktext(main_frame, height=6, width=14)
     texts <- list(text0, text1, text2, text3)
-    scrollbar <- tcltk::tkscrollbar(frame, orient='vertical',
+    scrollbar <- tcltk::tkscrollbar(main_frame, orient='vertical',
         command=function(...) for (w in texts) tcltk::tkyview(w, ...))
     for (w in texts)
     {

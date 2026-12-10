@@ -29,6 +29,7 @@ class TotalGwdspEffect : public NetworkDependentBehaviorEffect
 {
 public:
 	TotalGwdspEffect(const EffectInfo * pEffectInfo, bool forward, bool nc);
+	using NetworkDependentBehaviorEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 	// do we need a deallocator?

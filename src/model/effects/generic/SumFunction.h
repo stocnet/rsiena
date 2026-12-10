@@ -24,6 +24,7 @@ public:
 		AlterFunction * pSecondFunction);
 	virtual ~SumFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

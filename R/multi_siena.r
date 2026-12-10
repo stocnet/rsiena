@@ -74,15 +74,15 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 	##@storeData internal multi_siena; put data in stores
 	storeData <- function()
 	{
-		start <- z$sub + 1
+		first_row <- z$sub + 1
 		nrun <- ncol(zm$accepts)
-		end <- start + nrun - 1
+		last_row <- first_row + nrun - 1
 		if (storeAll)
 		{
-			z$acceptances[start:end, ] <<- zm$accepts
-			z$StorePosteriorMu[start:end, ] <<- zm$posteriorMu
-			z$StorePosteriorEta[start:end, ] <<- zm$posteriorEta
-			z$StorePosteriorSigma[start:end, , ] <<-  zm$PosteriorSigma
+			z$acceptances[first_row:last_row, ] <<- zm$accepts
+			z$StorePosteriorMu[first_row:last_row, ] <<- zm$posteriorMu
+			z$StorePosteriorEta[first_row:last_row, ] <<- zm$posteriorEta
+			z$StorePosteriorSigma[first_row:last_row, , ] <<-  zm$PosteriorSigma
 		}
 		# Also store a thinned version of the process,
 		# containing only the final values in the main steps:
@@ -106,9 +106,9 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		}
 		if (storeAll)
 		{
-			z$MHacceptances[start:end, , , ] <<- zm$MHaccepts
-			z$MHrejections[start:end, , , ] <<- zm$MHrejects
-			z$MHproportions[start:end, , , ] <<- zm$MHaccepts /
+			z$MHacceptances[first_row:last_row, , , ] <<- zm$MHaccepts
+			z$MHrejections[first_row:last_row, , , ] <<- zm$MHrejects
+			z$MHproportions[first_row:last_row, , , ] <<- zm$MHaccepts /
 				(zm$MHaccepts + zm$MHrejects)
 		}
 # Dimension of the following wrong for more than 2 waves:
@@ -152,7 +152,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		m1 <- ceiling(m/M)
 		for (i in (1:m1))
 		{
-			cat(sprintf("%10.3f", x[((i-1)*M+1):min(m, i*M)]), "\n")
+			sienaMessage(sprintf("%10.3f", x[((i-1)*M+1):min(m, i*M)]), "\n")
 		}
 		x
 	}
@@ -172,7 +172,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		}
 		if (totruns <= 0)
 		{
-		  cat('no fine tuning t.\n')
+		  sienaMessage('no fine tuning t.\n')
 		  flush.console()
 		}
         else
@@ -191,8 +191,8 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 			farFromGoal <- rep(TRUE, z$nGroup+2)
 			pastSuccesses <- rep(0, z$nGroup+2)
 			groups <- c(rep(TRUE, z$nGroup), FALSE, FALSE)
-			cat('improveMH\n')
-			cat('Desired acceptances', desired, '.\n')
+			sienaMessage('improveMH\n')
+			sienaMessage('Desired acceptances', desired, '.\n')
 			repeat
 			{
 				iter <- iter + 1
@@ -208,17 +208,13 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 				}
 				if (any(is.na(actual)))
 				{
-			warning('is.na(actual) for ',which(is.na(actual)), noBreaks. = TRUE)
-			warning("This is probably because of highly correlated random effects.")
-					stop("Too highly correlated random effects.")
-					warning("Please report to Tom; and hit a key to continue", noBreaks. = TRUE)
-	# if this never happens this check can be dropped
-# WELL IT HAPPENED in mulev_gof_F5.R.
-# PROBABLY CAUSED BY HIGHLY CORRELATED RANDOM EFFECTS.
-	browser()
-					actual[is.na(actual)] <- actual.previous
-					# this is OK unless it is the first time,
-						# when actual.previous is still undefined
+					## this happened in mulev_gof_F5.R
+					stop("The acceptance rates of the Metropolis-Hastings ",
+						"steps could not be computed (elements ",
+						paste(which(is.na(actual)), collapse = ", "),
+						"; the last two are for the parameters that do not ",
+						"vary between groups). This is probably because of ",
+						"highly correlated random effects.", call. = FALSE)
 				}
 				# if nearGoal (already at the previous step),
 				# replace actual by exponentially weighted moving average of actual
@@ -247,10 +243,12 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 					z$scaleFactorEta * multiplier[z$nGroup+2]
 				if (any(is.na(z$scaleFactors)))
 				{
-					warning('\nany(is.na(z$scaleFactors)) in improveMH', noBreaks. = TRUE)
-					browser()
+					stop("The scale factors of the Metropolis-Hastings steps ",
+						"became NA for groups ",
+						paste(which(is.na(z$scaleFactors)), collapse = ", "),
+						" while they were tuned (improveMH).", call. = FALSE)
 				}
-				cat('\n',iter, '.        ', sprintf("%6.1f", actual),
+				sienaMessage('\n',iter, '.        ', sprintf("%6.1f", actual),
 						'\n multipliers  ', sprintf("%6.4f", multiplier),
 						'\n scaleFactors ', sprintf("%6.4f", z$scaleFactors),
 						sprintf("%6.4f", z$scaleFactor0),
@@ -270,7 +268,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 				}
 			}
 
-			cat('fine tuning took ', iter, ' iterations.\n')
+			sienaMessage('fine tuning took ', iter, ' iterations.\n')
 			z$nImproveIters <<- c(z$nImproveIters, iter)
 			flush.console()
 		}
@@ -297,7 +295,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		# This is the hot loop.
 			if (i%%10 == 0)
 			{
-				cat(".") # show something is happening
+				sienaMessage(".") # show something is happening
 				flush.console()
 			}
 			cycleIteration(i, nSampVar, nSampCons, nSampRate, change, bgain)
@@ -423,6 +421,15 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 			# (Step 28) the latent rates of groups with fewer periods
 			sampleLatent()
 			zm$posteriorMu[i, ] <<- z$muTemp
+			zm$posteriorEta[i,] <<- z$thetaMat[1,z$set2]
+			zm$PosteriorSigma[i, ,] <<- z$SigmaTemp
+		}
+		else
+		{
+			# One group: the posterior of the parameters themselves; stored
+			# where the global mean parameters are stored for several groups.
+			# (Nothing was stored: all zero.)
+			zm$posteriorMu[i, ] <<- oneGroupParameters()
 			zm$posteriorEta[i,] <<- z$thetaMat[1,z$set2]
 			zm$PosteriorSigma[i, ,] <<- z$SigmaTemp
 		}
@@ -683,7 +690,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		{
 			if (i%%10 == 0)
 			{
-				cat(".") # show something is happening
+				sienaMessage(".") # show something is happening
 				flush.console()
 			}
 			# The MH steps of the ML chains of all members in one call (in
@@ -957,7 +964,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		{
 			save(z,file="ErrorPartialBayesResult.RData")
 			message("Current object saved as ErrorPartialBayesResult.RData ")
-			message(print(z$thetaMat))
+			sienaPrint(z$thetaMat)
 			message("(is.na(logpNew)) for ", which(is.na(logpNew)))
 			message("thetaMat for NA coordinates")
 			for (i in which(is.na(logpNew))){byM(thetaMati(i))}
@@ -989,17 +996,13 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		keepLoglik(thetaNew, logpNew, thetaForOld, logpOld)
 		if (any(is.na(proposals.accept)))
 		{
-			warning("any(is.na(proposals.accept))", noBreaks. = TRUE)
-			warning("The group/s with NA proposals.accept is/are ",
-						which(is.na(proposals.accept)), noBreaks. = TRUE)
-			if (initgainGroupwise > 0.0)
-			{
-				warning("\nPerhaps a case of divergence?", noBreaks. = TRUE)
-				warning("\nIf so: perhaps use a smaller value of initgainGroupwise.",
-									noBreaks. = TRUE)
-			}
-			cat("Hit return to continue....")
-			browser()
+			warning("The acceptance probabilities of the proposals are NA ",
+				"for groups ", paste(which(is.na(proposals.accept)),
+					collapse = ", "),
+				if (initgainGroupwise > 0.0)
+					paste0("; perhaps the estimation diverges: if so, use a ",
+						"smaller value of initgainGroupwise"),
+				".", call. = FALSE)
 		}
 		proposals.accept
 	} # end sampleVaryingParameters
@@ -1086,6 +1089,30 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 		x
 	}
 
+	##@oneGroupParameters internal multi_siena; the varying parameters of
+	## the single group, in the order of muTemp (as for muTemp in
+	## initializeBayes)
+	oneGroupParameters <- function()
+	{
+		sel <- if (z$priorRatesFromData < 0) z$varyingGeneralParametersInGroup
+			else z$randomParametersInGroup
+		bayesGroupParameters(z)[1, sel]
+	}
+
+	##@reportMuSigma internal multi_siena; progress report of iteration ii:
+	## mu, eta and Sigma; for one group the parameters of the group (mu and
+	## Sigma are then the fixed prior)
+	reportMuSigma <- function(ii, digits)
+	{
+		if (isTRUE(z$oneGroup))
+		{
+			sienaMessage("\nParameters = ", round(z$ThinPosteriorMu[ii,],3), "\n")
+			return(invisible())
+		}
+		sienaMessage("\nMu = ", round(z$muTemp,3), "\nEta = ",
+			round(z$ThinPosteriorEta[ii,],3), "\nSigma = \n")
+		sienaPrint(round(z$SigmaTemp,digits))
+	}
 	##@shiftPossible internal multi_siena; whether the joint shift of mu and
 	## the varying parameters of all groups is made
 	shiftPossible <- function()
@@ -1607,13 +1634,37 @@ covtrob <- function(x){
 		else ## need to run getInternals on the argument value
 		{
 			targs <- formals(getDocumentation[1])
-			targs[1:length(targs)] <- 1
+			targs[seq_along(targs)] <- 1
 			targs['getDocumentation'] <- TRUE
 			if (length(getDocumentation) > 1)
 			{
 				targs['getDocumentation'] <- getDocumentation[-1]
 			}
 			return(do.call(getDocumentation[1], targs))
+		}
+	}
+	# One data object: Bayesian estimation for a single group. It is made a
+	# group of one; all estimated parameters then have the prior
+	# N(priorMu, priorSigma) (see initializeBayes; mu and Sigma are not
+	# sampled). Before, multi_siena stopped for one group.
+	if (!inherits(data, "sienaGroup"))
+	{
+		if (inherits(data, c("sienadata", "siena")))
+		{
+			data <- sienaGroupCreate(list(data), singleOK=TRUE)
+			# the effects object of the single data object: the same as that
+			# of the group of one, except for the group name and the class
+			if (inherits(effects, "sienaEffects") &&
+				!inherits(effects, "sienaGroupEffects"))
+			{
+				effects$groupName <- names(data)[1]
+				class(effects) <- c("sienaGroupEffects", class(effects))
+			}
+		}
+		else
+		{
+			stop("data must be a siena data object (make_data_rsiena)",
+				" or a group of them (make_group_rsiena).")
 		}
 	}
 	# log likelihoods per group for the current chains (see currentLoglik)
@@ -1629,7 +1680,7 @@ covtrob <- function(x){
 	adsAdaptSteps <- 0
 	adsAcceptsStored <- NULL
 	adsProposalsStored <- 0
-	cat('\n')
+	sienaMessage('\n')
 	if (is.null(control_model))
 	{
 		control_model <- set_model_saom()
@@ -1647,6 +1698,7 @@ covtrob <- function(x){
 	nmain    <- control_mcmc$nmain 
 	nprewarm <- control_mcmc$nprewarm 
 	nwarm    <- control_mcmc$nwarm
+	checkWarmMain(nwarm, nmain)
 	nrunMHBatches        <- control_mcmc$nrunMHBatches
 	incidentalBasicRates <- control_mcmc$incidentalBasicRates		
 	initgainGroupwise    <- control_mcmc$initgainGroupwise
@@ -1750,7 +1802,7 @@ covtrob <- function(x){
 		z$nImproveIters <- NULL # realized number of runs in improveMH
 		if  (nrunMHBatches%%2 == 1) # meaning that it is odd
 		{
-			cat("nrunMHBatches should be even. 1 is added to it.\n")
+			sienaMessage("nrunMHBatches should be even. 1 is added to it.\n")
 			nrunMHBatches <- nrunMHBatches + 1
 		}
 		if (nrunMHBatches >= 2)
@@ -1759,7 +1811,7 @@ covtrob <- function(x){
 		}
 		else
 		{
-			cat("nrunMHBatches increased to 2.\n")
+			sienaMessage("nrunMHBatches increased to 2.\n")
 			z$nrunMHBatches <- 2
 			nrunMHBatches <- 2
 		}
@@ -1767,7 +1819,7 @@ covtrob <- function(x){
 		if (nSampVarying < 1)
 		{
 			nSampVarying <- 1
-			cat("nSampVarying increased to 1.\n")
+			sienaMessage("nSampVarying increased to 1.\n")
 		}
 		z$nSampRates <- nSampRates
 
@@ -1778,7 +1830,10 @@ covtrob <- function(x){
 		z$nSampConst <- max(nSampConst, 1)
 		if (nSampConst < 1)
 		{
-			cat("nSampConst increased to 1.\n")
+			# (the local value is used in the MCMC cycles: with 0, the loop
+			# for (i2 in 1:0) made two constant-parameter steps)
+			nSampConst <- 1
+			sienaMessage("nSampConst increased to 1.\n")
 		}
 		class(z) <- "sienaBayesFit"
 		attr(z, "version") <- packageDescription(pkgname, fields = "Version")
@@ -1787,7 +1842,7 @@ covtrob <- function(x){
 		ctime1 <- proc.time()
 		if ((ctime1-ctime)[3] > 10)
 		{
-			cat(round((ctime1-ctime)[3]),' seconds elapsed\n')
+			sienaMessage(round((ctime1-ctime)[3]),' seconds elapsed\n')
 		}
 
 		# Pre-warming phase
@@ -1798,9 +1853,9 @@ covtrob <- function(x){
 			MCMCcycle(nrunMH=nrunMHBatches, nSampVar=nSampVarying,
 								nSampCons=nSampConst, nSampRate=nSampRates,
 								bgain=bgain)
-			cat('Pre-warming step',ii,'(',nprewarm,')\n')
+			sienaMessage('Pre-warming step',ii,'(',nprewarm,')\n')
 			accepts <- sum(zm$BayesAcceptances)
-			cat("Accepts ",sum(accepts),"/",
+			sienaMessage("Accepts ",sum(accepts),"/",
 				z$nGroup*nrunMHBatches,"\n")
 			if (max(accepts, accepts.earlier) <= 0)
 			{
@@ -1809,11 +1864,11 @@ covtrob <- function(x){
 			accepts.earlier <- accepts
 			flush.console()
 		}
-		print('end of pre-warming')
+		sienaMessage('end of pre-warming\n')
 		ctime3p<- proc.time()
 		if ((ctime3p-ctime1)[3] > 10)
 		{
-			cat('pre-warming took', round((ctime3p-ctime1)[3]),'seconds elapsed.\n')
+			sienaMessage('pre-warming took', round((ctime3p-ctime1)[3]),'seconds elapsed.\n')
 		}
 		flush.console()
 
@@ -1832,7 +1887,7 @@ covtrob <- function(x){
 		ctime2<- proc.time()
 		if ((ctime2-ctime1)[3] > 10)
 		{
-			cat('improveMH', round((ctime2-ctime1)[3]),' seconds elapsed for improveMH.\n')
+			sienaMessage('improveMH', round((ctime2-ctime1)[3]),' seconds elapsed for improveMH.\n')
 		}
 		flush.console()
 	}
@@ -1844,7 +1899,7 @@ covtrob <- function(x){
 		}
 		if (inherits(prevBayes, "sienaBayesFit"))
 		{
-				cat("Continuation from earlier multi_siena result",
+				sienaMessage("Continuation from earlier multi_siena result",
 					deparse(substitute(prevBayes)),".\n\n")
 		}
 		else
@@ -1872,27 +1927,27 @@ covtrob <- function(x){
 		if ((nrunMHBatches != z$nrunMHBatches) & (nrunMHBatches >= 2))
 		{
 			z$nrunMHBatches <- nrunMHBatches
-			cat("nrunMHBatches changed to ", nrunMHBatches, ".\n")
+			sienaMessage("nrunMHBatches changed to ", nrunMHBatches, ".\n")
 		}
 		if ((nSampVarying != z$nSampVarying) & (nSampVarying >= 1))
 		{
 			z$nSampVarying <- nSampVarying
-			cat("nSampVarying changed to ", nSampVarying, ".\n")
+			sienaMessage("nSampVarying changed to ", nSampVarying, ".\n")
 		}
 		if ((nSampRates != z$nSampRates) & (nSampRates >= 0))
 		{
 			z$nSampRates <- nSampRates
-			cat("nSampRates changed to ", nSampRates, ".\n")
+			sienaMessage("nSampRates changed to ", nSampRates, ".\n")
 		}
 		if ((nSampConst != z$nSampConst) & (nSampConst >= 1))
 		{
 			z$nSampConst <- nSampConst
-			cat("nSampConst changed to ", nSampConst, ".\n")
+			sienaMessage("nSampConst changed to ", nSampConst, ".\n")
 		}
 		if ((nImproveMH != z$nImproveMH) & (nImproveMH >= 1))
 		{
 			z$nImproveMH <- nImproveMH
-			cat("nImproveMH changed to ", nImproveMH, ".\n")
+			sienaMessage("nImproveMH changed to ", nImproveMH, ".\n")
 		}
 		flush.console()
 
@@ -1922,7 +1977,8 @@ covtrob <- function(x){
 		# proposal covariance matrices; then the scale factors are adapted
 		# further during the second half
 		halfWarm <- ceiling(nwarm/2)
-		for (ii in 1:nwarm)
+		# seq_len: with nwarm = 0 there is no warming (1:0 ran two steps)
+		for (ii in seq_len(nwarm))
 		{
 			collecting <- (ii <= halfWarm)
 			MCMCcycle(nrunMH=nrunMHBatches, nSampVar=nSampVarying,
@@ -1941,30 +1997,30 @@ covtrob <- function(x){
 				etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 				z$ThinnedScores[z$iimain, ] <- etaScores
 			}
-			cat('Warming step',ii,'(',nwarm,')\n')
-			cat("Accepts ",sum(zm$BayesAcceptances),"/",
+			sienaMessage('Warming step',ii,'(',nwarm,')\n')
+			sienaMessage("Accepts ",sum(zm$BayesAcceptances),"/",
 				z$nGroup*nrunMHBatches,"\n")
 			flush.console()
 		}
-		print('end of warming')
+		sienaMessage('end of warming\n')
 		ctime3<- proc.time()
 		if ((ctime3-ctime2)[3] > 10)
 		{
-			cat('warming took', round((ctime3-ctime2)[3]),'seconds elapsed for warming.\n')
+			sienaMessage('warming took', round((ctime3-ctime2)[3]),'seconds elapsed for warming.\n')
 		}
 		flush.console()
 
-		cat('Parameter values after warming up\n')
+		sienaMessage('Parameter values after warming up\n')
 		for (i in (1:z$nGroup))
 		{
-			cat(i,". ")
+			sienaMessage(i,". ")
 			byM(thetaMati(i))
 		}
-		cat('\n')
+		sienaMessage('\n')
 		ctime1 <- proc.time()
 		if (nImproveMH > 0)
 		{
-			cat('Second ')
+			sienaMessage('Second ')
 			improveMH(totruns=nImproveMH, target=targetMHProb)
 		}
 		# the proposals are fixed in the main phase
@@ -1976,7 +2032,7 @@ covtrob <- function(x){
 		ctime4<- proc.time()
 		if ((ctime4-ctime1)[3] > 10)
 		{
-			cat('Second improveMH', round((ctime4-ctime1)[3]),'seconds elapsed for second improveMH.\n')
+			sienaMessage('Second improveMH', round((ctime4-ctime1)[3]),'seconds elapsed for second improveMH.\n')
 		}
 		flush.console()
 	}
@@ -2005,10 +2061,9 @@ covtrob <- function(x){
 		}
 		else
 		{
-			if (exists(".Random.seed"))
-			{
-				rm(.Random.seed, pos=1)
-			}
+			# a seed from the user's random number stream, so that set.seed()
+			# before the call makes the results reproducible (the user's
+			# .Random.seed was removed here)
 			newseed <- trunc(runif(1) * 1000000)
 			set.seed(newseed)  ## get R to create a random number seed for me.
 		}
@@ -2017,7 +2072,7 @@ covtrob <- function(x){
 		z$FRAN <- getFromNamespace(algo$FRANname, pkgname)
 		z <- initializeFRAN(z, algo, data=data, effects=effects,
 				prevAns=NULL, initC=FALSE)
-		cat('back in multi_siena\n')
+		sienaMessage('back in multi_siena\n')
 		z$thetaMat <- prevThetaMat
 		initProposals()
 
@@ -2056,7 +2111,7 @@ covtrob <- function(x){
 				NULL
 			adsStart(groupCov, etaCov, prevAds$states)
 		}
-		cat('warm up lowest level')
+		sienaMessage('warm up lowest level')
 		for (ii in 1:3)
 		{
 			# (change = FALSE: the usual cycle, for each chain)
@@ -2070,7 +2125,7 @@ covtrob <- function(x){
 			}
 			if (!is.null(adsState)) {adsLoad(1)}
 		}
-		cat('\nend of warming up lowest level\n')
+		sienaMessage('\nend of warming up lowest level\n')
 
 		if (newProposalFromPrev)
 		{
@@ -2144,13 +2199,13 @@ covtrob <- function(x){
 			ctime01 <- proc.time()
 			if (nImproveMH > 0)
 			{
-				cat('For prevBayes ')
+				sienaMessage('For prevBayes ')
 				improveMH(totruns=nImproveMH, target=targetMHProb)
 			}
 			ctime04<- proc.time()
 			if ((ctime04-ctime01)[3] > 10)
 			{
-				cat('From prevBayes improveMH', round((ctime04-ctime01)[3]),'seconds elapsed.\n')
+				sienaMessage('From prevBayes improveMH', round((ctime04-ctime01)[3]),'seconds elapsed.\n')
 			}
 			flush.console()
 		}
@@ -2177,7 +2232,7 @@ covtrob <- function(x){
 		# 5 cycles that are not stored, then fixed.
 		if ((nImproveMH <= 0) || needGamma)
 		{
-			cat('adapting the proposals')
+			sienaMessage('adapting the proposals')
 			adaptScales <- (nImproveMH <= 0)
 			adsAdapting <- needGamma
 			for (ii in 1:5)
@@ -2187,7 +2242,7 @@ covtrob <- function(x){
 			}
 			adaptScales <- FALSE
 			adsAdapting <- FALSE
-			cat('\n')
+			sienaMessage('\n')
 		}
 		if (z$adsChains > 1)
 		{
@@ -2230,13 +2285,11 @@ covtrob <- function(x){
 			etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 			z$ThinnedScores[z$iimain, ] <- etaScores
 		}
-		cat('main', ii, '(', nwarm+nmain, ')')
+		sienaMessage('main', ii, '(', nwarm+nmain, ')')
 
-		cat("\nMu = ", round(z$muTemp,3), "\nEta = ",
-					round(z$ThinPosteriorEta[ii,],3), "\nSigma = \n")
-		print(round(z$SigmaTemp,2))
-		cat("\n")
-		cat('main', ii, '(', nwarm+nmain, ')',
+		reportMuSigma(ii, 2)
+		sienaMessage("\n")
+		sienaMessage('main', ii, '(', nwarm+nmain, ')',
 			" Accepts ",sum(zm$BayesAcceptances),"/",
 				z$nGroup*nrunMHBatches,"\n")
 #	cat("thetaMat = \n")
@@ -2257,7 +2310,6 @@ covtrob <- function(x){
 
 #	cat("thetaMat = \n")
 #	print(round(z$thetaMat,2))
-	ctime5<- proc.time()
 	flush.console()
 
 	# Phase 2
@@ -2275,12 +2327,10 @@ covtrob <- function(x){
 			etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 			z$ThinnedScores[z$iimain, ] <- etaScores
 		}
-		cat('main', ii, '(', nwarm+nmain, ')')
-		cat("\nMu = ", round(z$muTemp,3), "\nEta = ",
-				round(z$ThinPosteriorEta[ii,],3), "\nSigma = \n")
-		print(round(z$SigmaTemp,3))
-		cat("\n")
-		cat('main', ii, '(', nwarm+nmain, ')',
+		sienaMessage('main', ii, '(', nwarm+nmain, ')')
+		reportMuSigma(ii, 3)
+		sienaMessage("\n")
+		sienaMessage('main', ii, '(', nwarm+nmain, ')',
 			" Accepts ",sum(zm$BayesAcceptances),"/",
 				z$nGroup*nrunMHBatches,"\n")
 #		print(round(z$SigmaTemp,4))
@@ -2314,13 +2364,14 @@ covtrob <- function(x){
 		}
 	}
 
-	ctime6<- proc.time()
-	cat("\nMu = ", round(z$muTemp,3), "\nEta = ",
-				round(z$ThinPosteriorEta[ii,],3), "\nSigma = \n")
-	print(round(z$SigmaTemp,3))
-	cat("\n")
+	reportMuSigma(ii, 3)
+	sienaMessage("\n")
 	flush.console()
-	savePartial()
+	# only if asked for, as the other saves (saveFreq <= 1: no file)
+	if (saveFreq >= 2)
+	{
+		savePartial()
+	}
 
 # Phase 3
 	for (ii in (endPhase2+1):(nwarm+nmain))
@@ -2336,13 +2387,11 @@ covtrob <- function(x){
 			etaScores <- rowSums(scores[!z$basicRate,,drop=FALSE])
 			z$ThinnedScores[z$iimain, ] <- etaScores
 		}
-		cat('main', ii, '(', nwarm+nmain, ')')
-		cat("\nMu = ", round(z$muTemp,3), "\nEta = ",
-				round(z$ThinPosteriorEta[ii,],3), "\nSigma = \n")
-		print(round(z$SigmaTemp,3))
-		cat("\n")
+		sienaMessage('main', ii, '(', nwarm+nmain, ')')
+		reportMuSigma(ii, 3)
+		sienaMessage("\n")
 #		flush.console()
-		cat('main', ii, '(', nwarm+nmain, ')',
+		sienaMessage('main', ii, '(', nwarm+nmain, ')',
 			" Accepts ",sum(zm$BayesAcceptances),"/",
 			z$nGroup*nrunMHBatches,"\n")
 		# save intermediate results
@@ -2359,7 +2408,7 @@ covtrob <- function(x){
 	ctime7<- proc.time()
 	if ((ctime7-ctime)[3] > 10)
 	{
-		cat('Total time elapsed ',round((ctime7-ctime)[3]),'seconds.\n')
+		sienaMessage('Total time elapsed ',round((ctime7-ctime)[3]),'seconds.\n')
 	}
 	if (z$adsChains > 1)
 	{
@@ -2440,9 +2489,8 @@ initializeBayes <- function(data, effects, algo,
 	nprewarm <- control_mcmc$nprewarm 
 	nwarm <- control_mcmc$nwarm
 	incidentalBasicRates <- control_mcmc$incidentalBasicRates
-	targetMHProb <- control_mcmc$targetMHProb
 	
-	allDistances <- lapply(1:length(data),
+	allDistances <- lapply(seq_along(data),
 		function(i){lapply(data[[i]]$depvars, function(y){attr(y,'distance')})})
 	# long format: the groups may have different numbers of periods
 	distTab <- do.call(rbind, lapply(seq_along(data), function(i){
@@ -2458,9 +2506,9 @@ initializeBayes <- function(data, effects, algo,
 		wh <- wh[order(match(wh$name, unique(distTab$name)), wh$group), ]
 		message('The following shows the dependent variables and periods')
 		message('for which there are less than',dist.check+1, 'changes: ')
-		prmatrix(cbind(wh$group, wh$name, wh$dist),
-						rowlab=rep('',dim(wh)[1]),
-						collab=c('group', 'depvar/period', '# changes'), quote=FALSE)
+		sienaPrint(matrix(c(wh$group, wh$name, wh$dist), ncol=3,
+				dimnames=list(rep('', nrow(wh)),
+					c('group', 'depvar/period', '# changes'))), quote=FALSE)
 		message('In any case, there should be no groups with 0 changes.')
 		stop('No change in some variable: Adapt the data set.')
 	}
@@ -2479,6 +2527,25 @@ initializeBayes <- function(data, effects, algo,
 	{
 		message('The MaxDegree option is not implemented for likelihood-based estimation')
 		stop('Do not use MaxDegree.')
+	}
+	# One group: no variation between groups, so no distinction between
+	# randomly varying and non-varying parameters. All estimated parameters
+	# get the prior N(priorMu, priorSigma), and are sampled together
+	# (sampleVaryingParameters); there are no eta parameters.
+	oneGroup <- length(data) == 1
+	if (oneGroup)
+	{
+		effects$randomEffects[effects$fix & !effects$basicRate] <- FALSE
+		if (!is.null(priorSigEta) || !is.null(priorMeanEta))
+		{
+			message("With one group there are no non-varying parameters: ",
+				"priorMeanEta and priorSigEta are not used; ",
+				"priorMu and priorSigma are the prior of all parameters.")
+			priorSigEta <- NULL
+			priorMeanEta <- NULL
+		}
+		effects$randomEffects[effects$include & !effects$fix &
+			!effects$basicRate] <- TRUE
 	}
 	numberFixed <- sum((!effects$randomEffects) & effects$include &
 				(!effects$fix) & (!effects$basicRate))
@@ -2518,8 +2585,8 @@ initializeBayes <- function(data, effects, algo,
 		}
 		if (length(priorMeanEta) != length(priorSigEta))
 		{
-			cat("priorSigEta was specified with length ", length(priorSigEta),'\n')
-			cat("priorMeanEta was specified with length ", length(priorMeanEta),'\n')
+			sienaMessage("priorSigEta was specified with length ", length(priorSigEta),'\n')
+			sienaMessage("priorMeanEta was specified with length ", length(priorMeanEta),'\n')
 			stop("priorSigEta and priorMeanEta must have the same length.")
 		}
 	}
@@ -2587,10 +2654,9 @@ initializeBayes <- function(data, effects, algo,
 	}
 	else
 	{
-		if (exists(".Random.seed"))
-		{
-			rm(.Random.seed, pos=1)
-		}
+		# a seed from the user's random number stream, so that set.seed()
+		# before the call makes the results reproducible (the user's
+		# .Random.seed was removed here)
 		newseed <- trunc(runif(1) * 1000000)
 		set.seed(newseed)  ## get R to create a random number seed for me.
 		##seed <- NULL
@@ -2617,7 +2683,7 @@ initializeBayes <- function(data, effects, algo,
 	# Check that the groups do not differ with respect to uponly or downonly
 	# for some of the dependent variables, without allowOnly being set to FALSE.
 	# This would lead to different numbers of effects between groups.
-		for (j in 1:length(data[[1]]$depvars))
+		for (j in seq_along(data[[1]]$depvars))
 		{
 			# unlist: the attributes have one value per period, and the
 			# groups may have different numbers of periods
@@ -2631,9 +2697,9 @@ initializeBayes <- function(data, effects, algo,
 			message("\nThere is heterogeneity between the groups with respect to")
 			message("\ngoing up only, or down only, for dependent variable ",
 					attr(data[[1]]$depvars[[j]], "name"))
-			message("Define this variable in as_dependent_siena() for all groups",
+			message("Define this variable in as_dependent_rsiena() for all groups ",
 				"with allowOnly=FALSE.")
-			stop("allowOnly=FALSE should be set in as_dependent_siena().")
+			stop("allowOnly=FALSE should be set in as_dependent_rsiena().")
 			}
 		}
 	}
@@ -2644,14 +2710,12 @@ initializeBayes <- function(data, effects, algo,
 	}
 
 	# Short specification for initial multigroup model.
+	# initgainGlobal <= 0: no phase 2 (nsub = 0). This branch used to make
+	# an algorithm object that was not used, so that siena() below stopped
+	# with "object 'startup_model' not found".
 	if (initgainGlobal <= 0)
 	{
-		startupModel <- sienaAlgorithmCreate(n3=500, nsub=0, cond=FALSE,
-						lessMem=TRUE,
-						diagonalize=0.2, doubleAveraging=0,
-						modelType=algo$modelType, behModelType=algo$behModelType,
-						MaxDegree=algo$MaxDegree, Offset=algo$universalOffset,
-						seed=algo$randomSeed, projname=NULL)
+		nsub <- 0
 	}
 	else
 	{
@@ -2692,15 +2756,15 @@ initializeBayes <- function(data, effects, algo,
 				message('prevAns does not have same number of effects.\n')
 			}
 		}
-		startup_model <- set_model_saom(modelType = algo$modelType, 
-						behModelType = algo$behModelType,
-						MaxDegree=algo$MaxDegree, 
-						Offset=algo$universalOffset)
-		startup_algo <- set_algorithm_saom(n3=500, nsub=nsub, cond=FALSE,
-						firstg=initgainGlobal, seed=algo$randomSeed)
-		startup_out <- set_output_saom(lessMem = TRUE)	
 	}
-	cat("Estimate initial global parameters\n")
+	startup_model <- set_model_saom(modelType = algo$modelType,
+					behModelType = algo$behModelType,
+					MaxDegree=algo$MaxDegree,
+					Offset=algo$universalOffset)
+	startup_algo <- set_algorithm_saom(n3=500, nsub=nsub, cond=FALSE,
+					firstg=initgainGlobal, seed=algo$randomSeed)
+	startup_out <- set_output_saom(lessMem = TRUE)
+	sienaMessage("Estimate initial global parameters\n")
 	if (is.null(prevAns))
 	{
 		startupGlobal <- siena(data=data, effects=effects,
@@ -2731,21 +2795,27 @@ initializeBayes <- function(data, effects, algo,
 							clusterType=clusterType, prevAns=prevAns)
 		}
 	}
-	cat("Initial global estimates\n")
-	z$initialResults <- print(startupGlobal)
+	sienaMessage("Initial global estimates\n")
+	sienaPrint(startupGlobal)
+	# (as print.sienaFit returned it)
+	z$initialResults <- startupGlobal
+	if (is.null(z$initialResults$thetaFromFile))
+	{
+		z$initialResults$thetaFromFile <- FALSE
+	}
 	z$initialResults$sf <- NULL
 	z$initialResults$scores <- NULL
-	cat('\n')
+	sienaMessage('\n')
 	effects <- update_theta(effects, startupGlobal)
 	z$initialGlobalEstimates <- effects[effects$include,]
-	cat("\nmaximum initial global estimate is ",
+	sienaMessage("\nmaximum initial global estimate is ",
 		max(abs(startupGlobal$theta), na.rm=TRUE), "\n")
-	cat("\nmaximum initial global estimate for non-fixed non-basic rate effects is ",
+	sienaMessage("\nmaximum initial global estimate for non-fixed non-basic rate effects is ",
 		max(abs(startupGlobal$theta[(!effects$basicRate&!effects$fix)[effects$include]]), na.rm=TRUE) , "\n")
 	if (max(abs(startupGlobal$theta[(!effects$basicRate&!effects$fix)[effects$include]]), na.rm=TRUE) > 40)
 	{
 		message("\nThe initial global estimates are")
-		print(startupGlobal$theta)
+		sienaPrint(startupGlobal$theta)
 		message("\nThe largest absolute value is ",
 				max(abs(startupGlobal$theta), na.rm=TRUE),
 				"\nwhich is too large for good operation of this function.\n",
@@ -2761,7 +2831,7 @@ initializeBayes <- function(data, effects, algo,
 	{
 		if (with(startupGlobal$requestedEffects[startupGlobal$requestedEffects$type=='rate',], !all(fix)))
 		{
-			print(startupGlobal$requestedEffects)
+			sienaPrint(startupGlobal$requestedEffects)
 			stop('Either all, or no rate effects should be fixed.')
 		}
 		if (incidentalBasicRates)
@@ -2783,7 +2853,7 @@ initializeBayes <- function(data, effects, algo,
 	}
 	if (with(startupGlobal$requestedEffects, any(fix&randomEffects&(!basicRate))))
 	{
-		print(startupGlobal$requestedEffects, includeRandoms=TRUE)
+		sienaPrint(startupGlobal$requestedEffects, includeRandoms=TRUE)
 		stop('Fixed effects should not be random.')
 	}
 
@@ -2913,10 +2983,8 @@ initializeBayes <- function(data, effects, algo,
 	if (is.null(priorMu))
 	{
 		z$priorMu <- matrix( c(0), z$p1, 1 )
-		if ((priorRatesFromData >= 0) & (!incidentalBasicRates))
-		{
-			z$priorMu[z$ratesInVarying] <- 2
-		}
+		# (the prior mean 2 for the rates is set below, where
+		# z$ratesInVarying is defined; here it was NULL)
 	}
 	else
 	{
@@ -2974,7 +3042,7 @@ initializeBayes <- function(data, effects, algo,
 	priorPrec[randomInObjective, randomInObjective] <-
 				z$priorKappa * MASS::ginv(z$priorSigma[objectiveInRandom, objectiveInRandom])
 # for the group-constant parameters, define prior mean and its precision:
-	for (i in seq(along=z$set2prior))
+	for (i in seq_along(z$set2prior))
 	{
 		if (z$set2prior[i])
 		{
@@ -3020,7 +3088,7 @@ initializeBayes <- function(data, effects, algo,
 					silent=TRUE), "try-error"))
 		{
 			message("Even the amended precision(startupGlobal + prior) is non-invertible.")
-			print(prec.amended)
+			sienaPrint(prec.amended)
 			message("\n Please report this to Tom.")
 			stop("Non-invertible amended precision(startupGlobal).")
 		}
@@ -3064,7 +3132,7 @@ initializeBayes <- function(data, effects, algo,
 
 	for (i in 1:ngroups)
 	{
-		cat(paste("Group",i,"\n"))
+		sienaMessage(paste("Group",i,"\n"))
 		# Give the algorithm object two extra components that can be used
 		# internally in siena in CalculateDerivative in phase1.r
 		# to prevent a prolonged phase 1 in case of
@@ -3108,7 +3176,7 @@ initializeBayes <- function(data, effects, algo,
 			# copies estimated values in startupGlobal to initial values in effects0,
 			# and fixes non-random effects.
 			effects0 <- projectEffects(effects0,effects,startupGlobal,i)
-			cat("Estimate initial parameters group", i, "\n")
+			sienaMessage("Estimate initial parameters group", i, "\n")
 			# nbrNodes as in the global estimation above; without it this
 			# groupwise step (phase 3 with n3=500 for every group) runs
 			# single-threaded and dominates the initialization time
@@ -3128,7 +3196,7 @@ initializeBayes <- function(data, effects, algo,
 						nbrNodes=nbrNodes, clusterType=clusterType,
 						prevAns=startup1)
 			}
-			cat("\nInitial estimate obtained\n",
+			sienaMessage("\nInitial estimate obtained\n",
 				noquote(sprintf("%5.3f",startup1$theta)),"\n")
 		}
 		initialEstimates[i,use] <- startup1$theta
@@ -3175,6 +3243,11 @@ initializeBayes <- function(data, effects, algo,
 	z$effectDepvar <- effects0Ref$name[effects0Ref$include]
 	z$requestedEffects <- startup1$requestedEffects
 	z$FRAN <- getFromNamespace(algo$FRANname, pkgname)
+	# multi_siena has no thetaBound: divergent estimates are checked above
+	# and below (non-rate parameters > 40). With the default 50, large
+	# initial rates of small groups stopped with "thetaBound in the call
+	# of siena07 should be set higher."
+	z$thetaBound <- Inf
 	z <- initializeFRAN(z, algo, data=data, effects=effects,
 				prevAns=prevAns, initC=FALSE)
 	z$thetaMat <- initialEstimates
@@ -3184,8 +3257,8 @@ initializeBayes <- function(data, effects, algo,
 
 	if (max(abs(initialEstimates[,(!z$basicRate)&(!z$fix)]), na.rm=TRUE) > 40)
 	{
-		cat("\nThe initial estimates are\n")
-		print(initialEstimates)
+		sienaMessage("\nThe initial estimates are\n")
+		sienaPrint(initialEstimates)
 		message("\nThe largest absolute value is ",
 				max(abs(initialEstimates), na.rm=TRUE),
 				"\nwhich is too large for good operation of this function.\n",
@@ -3299,6 +3372,14 @@ initializeBayes <- function(data, effects, algo,
 	z$objectiveInVarying <- vec1[vec1 %in% c(1,3)] == 3
 	z$ratesInVarying <- !z$objectiveInVarying
 	z$varyingObjectiveParameters <- vec1 == 3
+	# Default prior mean 2 for the basic rates (as documented for
+	# priorRatesFromData = 0 and priorMu = NULL; for 1 and 2 it is replaced
+	# below). This was done before z$ratesInVarying existed, so that the
+	# prior mean of the rates was 0.
+	if (is.null(priorMu) && (priorRatesFromData >= 0) && !incidentalBasicRates)
+	{
+		z$priorMu[z$ratesInVarying] <- 2
+	}
 
 # Further determination of priors
 	z$priorDf <- z$p1 + 2
@@ -3313,6 +3394,24 @@ initializeBayes <- function(data, effects, algo,
 	{
 		z$priorDf <- z$p1 - z$nGroup + 2
 	}
+	if (oneGroup && (priorRatesFromData > 0))
+	{
+		# One group: no rates of other groups to base the prior on. The prior
+		# of the rates is centered at the initial estimates, with variance 4
+		# times their squared standard errors (a weak prior on the right
+		# scale), independent of each other and of the other parameters.
+		refRates <- reqEff$basicRate & (reqEff$group == refGroup)
+		rateSE <- sqrt(diag(startupGlobal$covtheta))[refRates] *
+			devtrafo(startupGlobal$theta[refRates])
+		bad <- !is.finite(rateSE) | (rateSE <= 0)
+		rateSE[bad] <- rateParameters[bad, 1] / 2
+		z$priorMu[z$ratesInVarying] <- rateParameters[, 1]
+		z$priorSigma[z$ratesInVarying,] <- 0
+		z$priorSigma[,z$ratesInVarying] <- 0
+		diag(z$priorSigma)[z$ratesInVarying] <- 4 * rateSE^2
+	}
+	else
+	{
 	if ((priorRatesFromData == 2) && anyNA(rateParameters))
 	{
 		# (Step 28) the robust estimates need all groups to have all periods
@@ -3383,6 +3482,7 @@ initializeBayes <- function(data, effects, algo,
 		diag(z$priorSigma)[z$ratesInVarying] <-
 			(diag(z$priorSigma)[z$ratesInVarying] + 0.01)
 	}
+	} # end else (oneGroup)
 	# Truncate initial parameter values for the rate parameters
 	# depending on the prior for the rates:
 	if ((priorRatesFromData >= 0) & (!incidentalBasicRates)) # else all rates are fixed or incidental
@@ -3407,8 +3507,7 @@ initializeBayes <- function(data, effects, algo,
 	z$delta <- delta
 	z$gamma <- gamma
 	z$reductionFactor <- reductionFactor
-	if (nwarm < 5){nwarm <<- 5}
-	if (nmain < 5 + nwarm){nmain <<- 5+nwarm}
+	## (The minimum of nmain and nwarm is checked in checkWarmMain().)
 
 	z$nwarm <- nwarm
 	z$nprewarm <- nprewarm
@@ -3468,6 +3567,14 @@ initializeBayes <- function(data, effects, algo,
 		z$muTemp <- matrix(meanThetaMat[z$randomParametersInGroup], z$p1, 1)
 	}
 	z$SigmaTemp <- diag(z$p1)
+	z$oneGroup <- oneGroup
+	if (oneGroup)
+	{
+		# the prior of the parameters of the group; mu and Sigma are not
+		# sampled (sampleMuSigma is for two or more groups)
+		z$muTemp <- z$priorMu
+		z$SigmaTemp <- z$priorSigma
+	}
 
 	is.batch(TRUE)
 
@@ -3502,21 +3609,7 @@ projectEffects <- function(effs, theEffects, prevAnss, ii)
 	effs[effs$shortName=='linear','include'] <- FALSE
 	effs[effs$shortName=='quad','include'] <- FALSE
 
-	prevEffects <- prevAnss$effects
 	prevReqEffects <- prevAnss$requestedEffects
-	prevefflist <- apply(prevEffects, 1, function(x)
-					paste(x[c("name", "shortName",
-							"type",
-							"interaction1", "interaction2",
-							"period")],
-						collapse="|"))
-	reqefflist <- apply(prevReqEffects, 1, function(x)
-					paste(x[c("name", "shortName",
-							"type",
-							"interaction1", "interaction2",
-							"period")],
-						collapse="|"))
-	includeEff <-  prevefflist %in% reqefflist
 # this is the list of requested effects;
 # if any interactions are included in prevEffects without some
 # corresponding main effects then prevEffects contains, in addition,
@@ -3543,7 +3636,8 @@ projectEffects <- function(effs, theEffects, prevAnss, ii)
 	use <- efflist %in% oldlist
 	# first define the include column for the main effects
 	effs$include[use] <-
-		prevReqEffects$include[match(efflist, oldlist)][use]
+		prevReqEffects$include[!oldInteract][match(efflist, oldlist)][use]
+	# (oldlist has the rows !oldInteract: match() numbers those)
 	# this is all TRUE;
 	# these are only for the main effects (!oldInteract);
 	# now treat the include column for the interactions
@@ -3694,9 +3788,9 @@ bayesScores <- function(z)
 ##@flattenChains algorithms converts a nested list of chains to a single list
 flattenChains <- function(zz)
 {
-		for (i in 1:length(zz)) ##group
+		for (i in seq_along(zz)) ##group
 		{
-			for (j in 1:length(zz[[i]])) ## period
+			for (j in seq_along(zz[[i]])) ## period
 			{
 				attr(zz[[i]][[j]], "group") <- i
 				attr(zz[[i]][[j]], "period") <- j
@@ -3845,8 +3939,8 @@ multi_glue <- function(z1,z2,nwarm2=0){
 	d1 <- sum(!is.na(z1$ThinPosteriorMu[,1]))
 	d2 <- sum(!is.na(z2$ThinPosteriorMu[,1]))
 	if (nstart2 > d2){stop("Insufficient data in z2.")}
-	cat("Use iterations", 1, "to", d1, "from the first object,")
-	cat("and", nstart2, "to", d2, "from the second object.\n")
+	sienaMessage("Use iterations", 1, "to", d1, "from the first object,")
+	sienaMessage("and", nstart2, "to", d2, "from the second object.\n")
 	z$ThinPosteriorMu <-
 		rbind(z1$ThinPosteriorMu[1:d1,,drop=FALSE],
 				z2$ThinPosteriorMu[nstart2:d2,,drop=FALSE])
@@ -3873,8 +3967,8 @@ multi_glue <- function(z1,z2,nwarm2=0){
 	z$nImproveMH  <- z1$nImproveMH
 	z$nwarm	 <- z1$nwarm
 	z$nmain	 <- d1 + z1$nwarm + d2 - nwarm2
-	cat("The new object has", z$nwarm, "warming iterations ")
-	cat("and", z$nmain, "main iterations.\n")
+	sienaMessage("The new object has", z$nwarm, "warming iterations ")
+	sienaMessage("and", z$nmain, "main iterations.\n")
 	what <- ''
 	if (all(z1$mult == z2$mult))
 	{
@@ -3983,11 +4077,16 @@ multi_glue <- function(z1,z2,nwarm2=0){
 	{
 		warning(paste("The two objects do not have the same specification. Difference in:", what))
 	}
+	# (what has only the differences in the prior; before, it also had
+	# those warned about above)
+	what <- ''
 	consider <- rep(TRUE, z1$p1)
-	if (z1$priorRatesFromData == 2)
+	if (z1$priorRatesFromData >= 1)
 	{
 		# (Step 29: z1$rates does not exist, so nothing was excluded and
-		# objects with data-dependent rate priors could not be glued)
+		# objects with data-dependent rate priors could not be glued;
+		# priorRatesFromData = 1 is data-dependent too: means and covariance
+		# of the initial estimates of the rates)
 		consider[z1$ratesInVarying] <- FALSE
 	}
 	if (all(z1$priorMu[consider] == z2$priorMu[consider]))
@@ -3997,7 +4096,7 @@ multi_glue <- function(z1,z2,nwarm2=0){
 	else
 	{
 		dif <- TRUE
-		what <- 'priorMu;'
+		what <- paste(what, 'priorMu;')
 	}
 	if (all(z1$priorSigma[consider,consider] == z2$priorSigma[consider,consider]))
 	{
@@ -4017,7 +4116,7 @@ multi_glue <- function(z1,z2,nwarm2=0){
 		dif <- TRUE
 		what <- paste(what, 'priorKappa;')
 	}
-	if ((!is.null(z1$anyPriorEta)) & (!is.null(z1$anyPriorEta)))
+	if ((!is.null(z1$anyPriorEta)) && (!is.null(z2$anyPriorEta)))
 	{
 		if (z1$anyPriorEta == z2$anyPriorEta)
 		{
@@ -4131,14 +4230,10 @@ protectedInverse <- function(x, delta0){
 		es <- eigen(x)
 		esv <- es$values
 		message("protectedInverse: Eigenvalues Sigma = ",  noquote(paste(sort(esv)," ")))
-		if (min(esv) < delta0)
-		{
-			delta <- delta0
-			tau <- pmax(delta, esv)
-	#		message("Smallest eigenvalue of Sigma now is ",
-	#					min(esv),"; make posdef.\n")
-			xinv <- es$vectors %*% diag(1/tau, dim(x)[1]) %*% t(es$vectors)
-		}
+		# (also if no eigenvalue is below delta0, but chol() failed
+		# numerically: then xinv was not defined)
+		tau <- pmax(delta0, esv)
+		xinv <- es$vectors %*% diag(1/tau, dim(x)[1]) %*% t(es$vectors)
 	}
 	xinv
 }

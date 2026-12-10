@@ -1,5 +1,5 @@
 /******************************************************************************
- * SIENA: Simulation Outvestigation for Empirical Network Analysis
+ * SIENA: Simulation Investigation for Empirical Network Analysis
  *
  * Web: http://www.stats.ox.ac.uk/~snijders/siena/
  *
@@ -30,6 +30,7 @@ class OutJaccardFunction: public NetworkAlterFunction
 public:
 	OutJaccardFunction(std::string networkName);
 
+	using NetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

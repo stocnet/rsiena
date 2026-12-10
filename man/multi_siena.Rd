@@ -42,9 +42,9 @@ set_algorithm_mcmc(nprewarm=50, nwarm=50, nmain=250,
 multi_glue(z1, z2, nwarm2=0)
 }
 \arguments{
-  \item{data}{A sienaGroup object as returned by \code{\link{make_group_rsiena}}.
-    It is planned to also allow a \code{\link{siena}} data object as returned by
-    \code{\link{make_data_rsiena}.}}
+  \item{data}{A sienaGroup object as returned by \code{\link{make_group_rsiena}},
+    or a siena data object for one group as returned by
+    \code{\link{make_data_rsiena}} (see Details).}
   \item{effects}{sienaEffects object as returned by 
                  \code{\link{make_specification}(data)}.
     The effects indicated by its column \code{randomEffects} get
@@ -170,11 +170,14 @@ multi_glue(z1, z2, nwarm2=0)
       functions, not for use by users.}
   \item{nprewarm}{Number of iterations in the pre-warm-up phase,
     before \code{improveMH}.}
-  \item{nwarm}{Number of iterations in the warm-up phase.
-    Used only if \code{prevBayes} is \code{NULL}.
-    Then it should be at least 5.}
-  \item{nmain}{Number of iterations in the main phase.
-     Should be at least 10.}
+  \item{nwarm}{Number of iterations in the warm-up phase, at least 0.
+    Used only if \code{prevBayes} is \code{NULL}. The draws of its first
+    half give new proposal covariance matrices; with \code{nwarm = 0} the
+    proposals of the pre-warming phase and \code{improveMH} are used, as
+    with \code{prevBayes}.}
+  \item{nmain}{Number of iterations in the main phase; at least 5
+     (an error otherwise). The main phase has three parts, which end after
+     about \code{nmain/5}, \code{4*nmain/5} and \code{nmain} iterations.}
   \item{nrunMHBatches}{Integer: thinning ratio in MCMC process;
      but thinning at the lowest level is further determined by parameter
      \code{mult} in \code{control_algo},
@@ -305,6 +308,24 @@ multi_glue(z1, z2, nwarm2=0)
   \code{NA} in \code{ThinParameters}. With \code{priorRatesFromData = 1},
   the prior mean and covariance of each rate parameter are computed from the
   groups that have its period. \cr
+  If \code{data} is one siena data object (one group), there is no variation
+  between groups: there are no \code{mu}, \code{Sigma} and \code{eta}, and
+  all estimated parameters (whether \code{random} or not) are sampled
+  together. \code{priorMu} and \code{priorSigma} are then the mean and
+  covariance matrix of the normal prior of the parameters themselves;
+  their length and dimension are the number of estimated parameters,
+  the basic rate parameters included. With \code{priorRatesFromData} 1 or 2
+  (default), the prior of the basic rate parameters is replaced by a normal
+  distribution centered at their initial (method of moments) estimates,
+  with variance 4 times their squared standard errors, independent of the
+  other parameters.
+  \code{priorDf}, \code{priorKappa}, \code{priorMeanEta} and
+  \code{priorSigEta} are not used. The posterior draws of the parameters
+  are in \code{ThinParameters} and in \code{ThinPosteriorMu};
+  \code{print}, \code{summary}, \code{\link{shortBayesResults}} and
+  \code{\link{extract_posteriorMeans}} give the results of the group,
+  without between-group standard deviations;
+  \code{\link{plotPostMeansMDS}} needs two or more groups. \cr
   The procedure consists of three parts: initialization, warming,
   main phase.\cr
   In the initialization phase, initial parameter values and the proposal
@@ -516,7 +537,7 @@ multi_glue(z1, z2, nwarm2=0)
   Koskinen, J.H. and T.A.B. Snijders (2023).
   Multilevel Longitudinal Analysis of Social Networks.
   Journal of the Royal Statistical Society, Series A, 186, 376-400,
-  DOI: \url{https://doi.org/10.1093/jrsssa/qnac009}
+  \doi{10.1093/jrsssa/qnac009}
 
   ter Braak, C.J.F. (2006).
   A Markov chain Monte Carlo version of the genetic algorithm Differential

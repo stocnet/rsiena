@@ -148,16 +148,16 @@ double TotalGwInAltDist2NCEffect::egoStatistic(int ego,
 		int alter = iter.actor();
 		double total = 0;
 
-		for (IncidentTieIterator iter = this->lforward ?
+		for (IncidentTieIterator iter2 = this->lforward ?
 				pNetwork->outTies(alter) : pNetwork->inTies(alter);
-			iter.valid();
-			iter.next())
+			iter2.valid();
+			iter2.next())
 		{
-			int alter = iter.actor();
+			int alter2 = iter2.actor();
 
-			if (alter != ego)
+			if (alter2 != ego)
 			{
-				total += currentValues[alter] + this->overallCenterMean();
+				total += currentValues[alter2] + this->overallCenterMean();
 			}
 		}
 

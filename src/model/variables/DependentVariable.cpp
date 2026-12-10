@@ -102,7 +102,7 @@ namespace siena
 		{
 			this->lnumberSettings = 0;
 			this->lsettingProbs = 0;
-			// TODO: Check correctness
+			// No settings: every use of lsettings loops to lnumberSettings = 0.
 			this->lsettings = 0;
 		}
 		this->lstepType = -1;
@@ -1676,8 +1676,8 @@ namespace siena
 		const vector<EffectInfo *> &rRateEffects =
 			this->pSimulation()->pModel()->rRateEffects(this->name());
 
-		for (unsigned i = 0; i < rRateEffects.size(); i++)
-		{
+		// (This loop was nested in a second loop over the same effects,
+		// which computed the same values once per rate effect.)
 		size_t diffusionEffectIndex = 0;
 		for (unsigned i = 0; i < rRateEffects.size(); i++)
 		{
@@ -1693,7 +1693,6 @@ namespace siena
 				this->ldiffusionsumterms[pInfo] = timesRate;
 				diffusionEffectIndex++;
 			}
-		}
 		}
 	}
 
@@ -1989,7 +1988,7 @@ namespace siena
 	 */
 	bool DependentVariable::networkVariable() const
 	{
-		// This method is overriden in NetworkVariable. Here we return false.
+		// This method is overridden in NetworkVariable. Here we return false.
 		return false;
 	}
 
@@ -1998,7 +1997,7 @@ namespace siena
 	 */
 	bool DependentVariable::behaviorVariable() const
 	{
-		// This method is overriden in BehaviorVariable. Here we return false.
+		// This method is overridden in BehaviorVariable. Here we return false.
 		return false;
 	}
 

@@ -46,6 +46,7 @@ public:
 						std::string networkName, double parameter, bool excludeMissing,
 						bool byTies);
 	virtual ~DoubleCovariateCatFunction();
+	using DoubleCovariateFunction::initialize;
 	virtual void initialize(const Data * pData, State * pState, int period,
 			Cache * pCache);
 	virtual void preprocessEgo(int ego);	

@@ -54,7 +54,7 @@ void UnionNeighborIterator::next() {
 		throw InvalidIteratorException();
 	}
 
-	// increase the iterator that points at the minium value
+	// increase the iterator that points at the minimum value
 	// if both point at the same value, increase both
 	if (this->liter1.valid() && this->liter2.valid()){
 		if (this->liter1.actor() == this->liter2.actor()){

@@ -62,7 +62,7 @@ ContinuousLongitudinalData::ContinuousLongitudinalData(int id,
 
 
 /**
- * Dealloacates this data object.
+ * Deallocates this data object.
  */
 ContinuousLongitudinalData::~ContinuousLongitudinalData()
 {
@@ -293,7 +293,7 @@ double ContinuousLongitudinalData::observedDistribution(int value,
 void ContinuousLongitudinalData::calculateProperties()
 {
 	this->lmin = numeric_limits<double>::max();
-	this->lmax = numeric_limits<double>::min();
+	this->lmax = numeric_limits<double>::lowest(); // min() is the smallest positive double
 	this->loverallMean = 0;
 
 	for (int i = 0; i < this->observationCount(); i++)

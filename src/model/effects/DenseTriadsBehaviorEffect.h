@@ -26,6 +26,7 @@ public:
 	DenseTriadsBehaviorEffect(const EffectInfo * pEffectInfo);
 	virtual ~DenseTriadsBehaviorEffect();
 
+	using NetworkDependentBehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

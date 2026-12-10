@@ -37,7 +37,7 @@ short names to identify the effects which should be included or excluded.}
   \item{test}{
   Boolean. Are the effects to be tested or not (requires \code{fix}).}
 \item{character}{Boolean: are the effect names character strings or not.}
-  \item{verbose}{Boolean: should the print of altered effects be produced.}
+  \item{verbose}{Boolean: should the altered effects be shown (as a message).}
 }
 \details{Recall from the help page for \code{\link{make_specification}}
    that a Siena effects object (class \code{sienaEffects} or
@@ -83,7 +83,19 @@ short names to identify the effects which should be included or excluded.}
     An updated version of the input effects object, with the
     \code{include}, \code{test}, and \code{fix}
     columns for one or more rows updated.
-    Details of the rows altered will be printed.
+    Details of the rows altered are shown as a message, unless
+    \code{verbose=FALSE}; \code{suppressMessages()} also silences them.
+
+    A short name that matches no effect gives a warning, which says what
+    may have been meant: the same short name with another \code{type},
+    \code{interaction1} or \code{interaction2}, or for another dependent
+    variable, or similar short names. The other short names are used.
+    If \code{verbose=TRUE}, the effects that were changed are then shown
+    in blue and the short names that were not found in bold orange, colors
+    that can be told apart also with color vision deficiency.
+    Colors are used only where the console shows them (RStudio,
+    terminals); \code{options(RSiena.color = FALSE)} or the environment
+    variable \code{NO_COLOR} turns them off.
 }
 \references{See \url{https://www.stats.ox.ac.uk/~snijders/siena/}}
 \author{Ruth Ripley }

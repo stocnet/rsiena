@@ -35,7 +35,7 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
     nm <- names(dots)
     if (is.null(nm))
     {
-        fixup <- seq(along=dots)
+        fixup <- seq_along(dots)
     }
     else
     {
@@ -43,13 +43,15 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
     }
 	if (fitList)
 	{
-		listName <- deparse(substitute(fitList))
+		# the expression of the list (this deparsed fitList, the local
+		# TRUE, so that the fits were named "TRUE1" and NA)
+		listName <- deparse1(substitute(list(...))[[2]])
 # Check if it looks like a pipe chain 
 		if (any(grepl("%>%|\\|>", listName)))
 		{
 			stop("Cannot auto-generate filename from piped data. Please apply this function to an object with a name.") 
 		}
-		dep <- paste(listName, seq(along=fitList), sep='')
+		dep <- paste(listName, seq_along(dots), sep='')
 	}
 	else
 	{
@@ -77,7 +79,7 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
     }
 
     ##first make a data frame
-    mydf <- do.call(rbind, lapply(1:length(ex), function(i, y)
+    mydf <- do.call(rbind, lapply(seq_along(ex), function(i, y)
                               {
                                   x <- y[[i]]
                                   n <- length(x$theta)
@@ -116,6 +118,15 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
         x1 <- x[!is.na(x$theta) & !is.na(x$se) & x$se < bound,]
         if (any(x1$theta != 0))
         {
+            if (nrow(x1) > 1 && all(x1$theta == x1$theta[1]))
+            {
+                ## the maximum likelihood estimate would search an empty range
+                stop("All fits have the same estimate (", x1$theta[1],
+                    ") for effect '", as.character(x1$effects[1]), "'; a ",
+                    "meta-analysis needs estimates that differ. Was the same ",
+                    "fit given more than once, or is the parameter fixed?",
+                    call. = FALSE)
+            }
             if (sum((x1$se < bound)) >= 3)
             {
                 suppressWarnings(check.correl <- cor.test(x1$theta, x1$se,
@@ -136,7 +147,7 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
             ##(18), (17), (15)
             Tsq <- sum((x1$theta / x1$se)^2)
             regsummary <- summary(regfit)
-            tratio <- regsummary$coef[1, 3]
+            tratio <- regsummary$coefficients[1, 3]
             ttilde <- sum(x1$theta / x1$se^2) / sqrt(sum(1 / x1$se^2))
             Qstat <- Tsq - ttilde^2
             cjplus <- -2 * sum(pnorm(x1$theta / x1$se, lower.tail=FALSE,
@@ -195,9 +206,11 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
 # to components requestedEffects, theta and se
 	requestedEffects <- ex[[1]]$requestedEffects
 	if (dim(requestedEffects)[1] != length(unique(mydf$effects))){
-		warning('\nWarning: length requestedEffects incorrect.\n')
-		print(requestedEffects)
-		print(mydf$effects)
+		warning("The number of requested effects (", dim(requestedEffects)[1],
+			") differs from the number of effects in the fits (",
+			length(unique(mydf$effects)), ").", call. = FALSE)
+		sienaPrint(requestedEffects)
+		sienaPrint(mydf$effects)
 	}
 	meta.theta <- sapply(meta,
 					function(x){ifelse(is.null(x$mu.ml),NA,x$mu.ml)})
@@ -287,7 +300,7 @@ print.sienaMeta <- function(x, file=FALSE, reportEstimates=FALSE, ...)
               sep="", outf)
 	   if (reportEstimates)
 	   {
-       tmp <- paste("Data set ", 1:nrow(x), ", ", format(x$projname),
+       tmp <- paste("Data set ", seq_len(nrow(x)), ", ", format(x$projname),
                     " :  Estimate ",
                     format(round(x$theta, 4), width=12),
                     " (standard error ",
@@ -390,7 +403,7 @@ print.sienaMeta <- function(x, file=FALSE, reportEstimates=FALSE, ...)
            {
                Report(c("\n", "(", i, ")   ",
                         as.character(x$effects[1]), "\n"), sep="", outf)
-               tmp <- paste("Data set ", 1:nrow(x), ", ", format(x$projname),
+               tmp <- paste("Data set ", seq_len(nrow(x)), ", ", format(x$projname),
                             " : z = ", ifelse(is.na(x$scoretests), "NA",
                                               format(round(x$scoretests, 4),
                                                      width=12)),
@@ -434,7 +447,7 @@ reportp <- function(p, ndec)
 }
 
 ##@plot.sienaMeta Methods
-plot.sienaMeta <- function(x, ..., which = 1:length(x$theta), useBound=TRUE, layout = c(2,2))
+plot.sienaMeta <- function(x, ..., which = seq_along(x$theta), useBound=TRUE, layout = c(2,2))
 {
     ## library(lattice)
 	if (useBound)
@@ -575,13 +588,13 @@ print.summary.sienaMeta <- function(x, file=FALSE, extra=TRUE, ...)
 			Report(c("Object <", x$projname[1], "> contains estimates of ",
 					nrow(x), " parameters.\n"), sep="", outf)
 			Report(c("The number of valid score tests found was ",
-					sum(is.na(x$scoretests)), ".\n"),
+					sum(!is.na(x$scoretests)), ".\n"),
 				sep="", outf);
 		})
 	##parameters:
 	Report(c("\nA total of", nEffects, "parameters in", nProjects,
 			"projects :\n"),   outf)
-	Report(paste(format(1:length(effects)), ". " , effects, "\n", sep=""),
+	Report(paste(format(seq_along(effects)), ". " , effects, "\n", sep=""),
 		sep="", outf)
 	Report(c("\nThe projects contain the parameters as follows",
 			"(1=present, 0=absent):\n\n"), outf)
@@ -606,7 +619,7 @@ print.summary.sienaMeta <- function(x, file=FALSE, extra=TRUE, ...)
 	by(x$thetadf, x$thetadf$projname, function(x)
 		{
 			Report(c("\nProject", x$projname[1], "\n"), outf)
-			tmp <- paste("par.", 1:nEffects, "estimate",
+			tmp <- paste("par.", seq_len(nrow(x)), "estimate",
 				format(round(x$theta, 4), width=12), "(s.e. ",
 				format(round(x$se, 4), width=11), ") (conv_t",
 				format(round(x$tconv, 4), width=9), ")\n")
@@ -635,7 +648,7 @@ print.summary.sienaMeta <- function(x, file=FALSE, extra=TRUE, ...)
 			Report(c("\n", dashes, "\nParameter ", i, ": ",
 					as.character(x$effects[1]), "\n", dashes, "\n"),
 				sep="", outf)
-			tmp <- paste("Data set ", 1:nrow(x), ", ", format(x$projname),
+			tmp <- paste("Data set ", seq_len(nrow(x)), ", ", format(x$projname),
 				" :  Estimate ",
 				format(round(x$theta, 4), width=12),
 				" (standard error ",
@@ -747,7 +760,7 @@ print.summary.sienaMeta <- function(x, file=FALSE, extra=TRUE, ...)
 					{
 						Report(c("\n", "(", i, ")   ",
 								as.character(x$effects[1]), "\n"), sep="", outf)
-						tmp <- paste("Data set ", 1:nrow(x), ", ", format(x$projname),
+						tmp <- paste("Data set ", seq_len(nrow(x)), ", ", format(x$projname),
 							" : z = ",
 							ifelse(is.na(x$scoretests), "NA",
 								format(round(x$scoretests, 4), width=12)),
@@ -793,7 +806,8 @@ funnelPlot <- function(anslist, k, threshold=NULL, origin=TRUE,
 		stop(paste('no estimations of parameter ',k,'.', sep=''))
 	}
 	notUsed <- sum(!use, na.rm=TRUE)
-	efNames <- sapply(anslist, function(x){x$effects$effectName[k]})
+	# (requestedEffects: x$effects has all effects, also those not included)
+	efNames <- sapply(anslist, function(x){x$requestedEffects$effectName[k]})
 	if (!all(efNames == efNames[1]))
 	{
 		warning('not all tested effect names are the same.')
@@ -833,23 +847,23 @@ funnelPlot <- function(anslist, k, threshold=NULL, origin=TRUE,
 	}
 	if ((notUsed > 0) & verbose)
 	{
-		cat(notUsed, 'groups had no estimation of parameter', k,'.\n')
-		cat('Table of parameter values for these groups : \n')
+		sienaMessage(notUsed, 'groups had no estimation of parameter', k,'.\n')
+		sienaMessage('Table of parameter values for these groups : \n')
 	#	print(round(cbind((th0[!use0]), se0[!use0]), 4))
 		t0 <- table(round(th0[!use0], 4))
-		t <- matrix(t0, 1, length(t0))
-		colnames(t) <- names(t0)
-		rownames(t) <- 'count'
-		print(t)
-		cat('\n')
+		value_table <- matrix(t0, 1, length(t0))
+		colnames(value_table) <- names(t0)
+		rownames(value_table) <- 'count'
+		sienaPrint(value_table)
+		sienaMessage('\n')
 	}
 	if ((tooLarge > 0) & verbose)
 	{
-		cat(tooLarge, 'groups had standard errors larger than', threshold,'.\n')
-		cat('Rounded parameter values for these groups : \n')
-		t <- as.matrix(round(rbind(th[!use], se[!use]), 2))
-		rownames(t) <- c('par', 'se')
-		print(t)
+		sienaMessage(tooLarge, 'groups had standard errors larger than', threshold,'.\n')
+		sienaMessage('Rounded parameter values for these groups : \n')
+		value_table <- as.matrix(round(rbind(th[!use], se[!use]), 2))
+		rownames(value_table) <- c('par', 'se')
+		sienaPrint(value_table)
 		flush.console()
 	}
 	invisible(cbind(th[use],se[use]))
@@ -904,6 +918,9 @@ meta.table <- function(x, d=3, option=2,
 	line <- c(paste("Estimation date",startdate))
 	cat("\n%",line, "\n", file=filename, append = TRUE)
 	neff <- length(unique((x$thetadf$effects))) # number of effects
+	# the effect of x[[i]] (the levels of the factor, as by() in siena08);
+	# the first rows of thetadf are those of the first project only
+	effnames <- levels(x$thetadf$effects)
 	nscores <- 0
 	if (option == 1)
  {
@@ -927,7 +944,7 @@ meta.table <- function(x, d=3, option=2,
 # body 1
 	for (i in 1:neff)
 	{
-	line <- paste(fromObjectToLaTeX(x$thetadf$effects[i], max.eff.width), "&")
+	line <- paste(fromObjectToLaTeX(effnames[i], max.eff.width), "&")
 	line <- paste(line, x[[i]]$n1, " & ")
 	if (x[[i]]$n1 >= 2)
 	{
@@ -980,7 +997,7 @@ meta.table <- function(x, d=3, option=2,
 # body 2
 	for (i in 1:neff)
 	{
-	line <- paste(fromObjectToLaTeX(x$thetadf$effects[i], max.eff.width), "&")
+	line <- paste(fromObjectToLaTeX(effnames[i], max.eff.width), "&")
 	line <- paste(line, x[[i]]$n1, " & ")
 	if (x[[i]]$n1 >= 2)
 	{
@@ -1032,7 +1049,7 @@ meta.table <- function(x, d=3, option=2,
 # body 3
 	for (i in 1:neff)
 	{
-	line <- paste(fromObjectToLaTeX(x$thetadf$effects[i], max.eff.width), "&")
+	line <- paste(fromObjectToLaTeX(effnames[i], max.eff.width), "&")
 	line <- paste(line, x[[i]]$n1, " & ")
 	if (x[[i]]$n1 >= 2)
 	{
@@ -1048,6 +1065,7 @@ meta.table <- function(x, d=3, option=2,
 				formatC(x[[i]]$pttilde, digits=3, format="f", decimal.mark=sepsign), ")", sep="")
 	}
 	cat(line,"\\\\\n", file=filename, append = TRUE)
+	nscores <- nscores + x[[i]]$ns
 	}
 # tailer 3
 	if (nscores > 0)
@@ -1071,7 +1089,7 @@ meta.table <- function(x, d=3, option=2,
 # body 4
 	for (i in 1:neff)
 	{
-	line <- paste(fromObjectToLaTeX(x$thetadf$effects[i], max.eff.width), "&")
+	line <- paste(fromObjectToLaTeX(effnames[i], max.eff.width), "&")
 	line <- paste(line, formatC(x[[i]]$cjplusp, digits=3, format="f", decimal.mark=sepsign),
 					" & ", sep="")
 	line <- paste(line, formatC(x[[i]]$cjminusp, digits=3, format="f", decimal.mark=sepsign),
@@ -1082,7 +1100,7 @@ meta.table <- function(x, d=3, option=2,
 	cat("\\end{tabular}\n\n\n", file=filename, append=TRUE)
 	if (filename > "")
 	{
-		cat('Results written to file', filename,'.\n')
+		sienaMessage('Results written to file', filename,'.\n')
 	}
 }
 

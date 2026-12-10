@@ -1,5 +1,4 @@
 #/******************************************************************************
-#/******************************************************************************
 # * SIENA: Simulation Investigation for Empirical Network Analysis
 # *
 # * Web: https://www.stats.ox.ac.uk/~snijders/siena
@@ -18,6 +17,10 @@ includeEffects <- function(myeff, ..., include=TRUE, name=myeff$name[1],
 	{
 		stop("The first argument is not of class <sienaEffects>.")
 	}
+	if (type == "gmm")
+	{
+		stop("To include a GMoM statistic use the function includeGMoMStatistics.")
+	}
 	if (character)
 	{
 		dots <- sapply(list(...), function(x)x)
@@ -25,6 +28,17 @@ includeEffects <- function(myeff, ..., include=TRUE, name=myeff$name[1],
 	else
 	{
 		dots <- substitute(list(...))[-1] ##first entry is the word 'list'
+	}
+	## arguments of setEffect given here are not short names (their values
+	## were reported as short names not found)
+	ignored <- intersect(names(dots), c("initialValue", "parameter", "random"))
+	if (length(ignored) > 0)
+	{
+		warning("Argument", if (length(ignored) > 1) "s", " ",
+			paste0("'", ignored, "'", collapse = ", "),
+			" ha", if (length(ignored) > 1) "ve" else "s",
+			" no effect in includeEffects; use setEffect.", call. = FALSE)
+		dots <- dots[!(names(dots) %in% ignored)]
 	}
 	if (length(dots) == 0)
 	{
@@ -36,7 +50,7 @@ includeEffects <- function(myeff, ..., include=TRUE, name=myeff$name[1],
 	}
 	else
 	{
-		effectNames <- dots
+		effectNames <- unlist(dots, use.names = FALSE)
 	}
 	if ("AltsAvAlt" %in% effectNames)
 	{
@@ -54,45 +68,147 @@ includeEffects <- function(myeff, ..., include=TRUE, name=myeff$name[1],
 	myeff[use, "include"] <- include
 	myeff[use, "test"] <- test
 	myeff[use, "fix"] <- fix
-  	if (sum(myeff[use, "type"]=="gmm") > 0)
-  	{
-	    stop("\n To include a GMoM statistic use the function includeGMoMStatistics.")
-	}
-	if (sum(use) <= 0)
+	tableLines <- character(0)
+	if (verbose && any(use))
 	{
-		cat(paste("There is no effect with short name "))
-		cat(paste(effectNames,", \n", sep=""))
-		cat(paste("and with interaction1 = <",interaction1,">, ", sep=""))
-		cat(paste("interaction2 = <",interaction2,">, ", sep=""))
-		cat(paste("and type = <",type,">, \n", sep=""))
-		cat(paste("for dependent variable",name,".\n"))
-		cat("See effectsDocumentation() for this effects object.\n")
+		tableLines <- utils::capture.output(print.sienaEffects(myeff[use, ],
+			includeOnly = FALSE, includeShortNames = TRUE,
+			includeRandoms = any(myeff$randomEffects &
+				(myeff$shortName != "density"))))
 	}
-	else
-	{
-#		print.data.frame(myeff[use, c("name", "shortName", "type",
-#			"interaction1", "interaction2", "include")])
-		if (verbose)
-		{		
-			myeff2 <- myeff[use,]		
-			print.sienaEffects(myeff2, includeOnly=FALSE, 
-								includeRandoms=any(myeff$random & (myeff$shortName != 'density')),
-								includeShortNames=TRUE)
-		}
-	}
-	if (hasArg('initialValue'))
-	{
-		warning("Warning: argument 'initialValue' has no effect in includeEffects; use setEffect.\n")
-	}
-	if (hasArg('parameter'))
-	{
-		warning("Warning: argument 'parameter' has no effect in includeEffects; use setEffect.\n")
-	}
-	if (hasArg('random'))
-	{
-		warning("Warning: argument 'random' has no effect in includeEffects; use setEffect.\n")
-	}
+	notFound <- setdiff(effectNames, myeff$shortName[use])
+	reportEffectChanges(myeff, tableLines, any(use), notFound, name, type,
+		interaction1, interaction2, verbose)
 	myeff
+}
+
+##@effectSelectionText DataCreate the dependent variable, type and
+## interactions asked for, as text for messages
+effectSelectionText <- function(name, type, interaction1 = "",
+	interaction2 = "")
+{
+	selection_text <- paste0("dependent variable ", name, ", type ", type)
+	if (nzchar(interaction1))
+	{
+		selection_text <- paste0(selection_text, ", interaction1 = <", interaction1, ">")
+	}
+	if (nzchar(interaction2))
+	{
+		selection_text <- paste0(selection_text, ", interaction2 = <", interaction2, ">")
+	}
+	selection_text
+}
+
+##@effectNotFoundHint DataCreate why a short name matched no effect, and what
+## may have been meant: the same short name with another type, interaction1
+## or interaction2, or for another dependent variable; else similar names.
+effectNotFoundHint <- function(effects, shortName, name, type,
+	interaction1 = "", interaction2 = "")
+{
+	if (!(name %in% effects$name))
+	{
+		return(paste0("there is no dependent variable ", name))
+	}
+	same <- effects$shortName == shortName
+	here <- same & effects$name == name
+	if (any(here))
+	{
+		rows <- effects[here, , drop = FALSE]
+		if (any(rows$type == type))
+		{
+			rows <- rows[rows$type == type, , drop = FALSE]
+		}
+		## the types are joined for the same interaction variables
+		interactions <- paste0(
+			ifelse(rows$interaction1 != interaction1,
+				paste0(", interaction1 = <", rows$interaction1, ">"), ""),
+			ifelse(rows$interaction2 != interaction2,
+				paste0(", interaction2 = <", rows$interaction2, ">"), ""))
+		settings <- vapply(unique(interactions), function(inter)
+			{
+				types <- unique(rows$type[interactions == inter &
+						rows$type != type])
+				paste0(if (length(types) > 0)
+					paste0(", type ", paste(types, collapse = "/")), inter)
+			}, "", USE.NAMES = FALSE)
+		settings <- sub("^, ", "", settings[nzchar(settings)])
+		if (length(settings) == 0)
+		{
+			return("it exists, but not with these settings")
+		}
+		more <- if (length(settings) > 4) " or ..." else ""
+		return(paste0("it exists with ",
+				paste(settings[seq_len(min(4, length(settings)))],
+					collapse = " or "), more))
+	}
+	if (any(same))
+	{
+		return(paste0("it exists for dependent variable ",
+				paste(unique(effects$name[same]), collapse = " and ")))
+	}
+	candidates <- unique(effects$shortName[effects$name == name])
+	distance <- utils::adist(shortName, candidates, ignore.case = TRUE)[1, ]
+	closest <- candidates[distance == min(distance) &
+		distance <= max(2, nchar(shortName) %/% 4)]
+	if (length(closest) > 0)
+	{
+		return(paste0("did you mean ",
+				paste(closest[seq_len(min(3, length(closest)))],
+					collapse = " or "), "?"))
+	}
+	"no similar short name; see effectsDocumentation()"
+}
+
+##@reportEffectChanges DataCreate print the changed effects and the short
+## names that matched no effect, and warn about the latter.
+## tableLines: the printed table of the changed effects (empty when not
+## verbose). When some names were not found, the table is printed in blue
+## and these names, each with a hint, in bold orange (see colorLines); each
+## part has a heading, so that the meaning does not depend on the color.
+reportEffectChanges <- function(effects, tableLines, anyChanged, notFound,
+	name, type, interaction1, interaction2, verbose)
+{
+	# The tables are messages, so that suppressMessages() silences them
+	# (they were written to stdout)
+	if (length(notFound) == 0)
+	{
+		if (verbose && length(tableLines) > 0)
+		{
+			message(paste(tableLines, collapse = "\n"))
+		}
+		return(invisible(NULL))
+	}
+	hints <- vapply(notFound, function(shortName)
+		effectNotFoundHint(effects, shortName, name, type, interaction1,
+			interaction2), "")
+	where <- effectSelectionText(name, type, interaction1, interaction2)
+	if (verbose)
+	{
+		color <- consoleColor(stderr())
+		if (length(tableLines) > 0)
+		{
+			message(paste(colorLines(c("Effects changed:", tableLines), "blue",
+					color), collapse = "\n"))
+		}
+		message(paste(colorLines(c(paste0("Not found, nothing changed (", where,
+						"):"), paste0("  ", notFound, ": ", hints)), "orange",
+				color), collapse = "\n"))
+	}
+	warning(ngettext(length(notFound), "Short name", "Short names"),
+		" not found for ", where, ": ",
+		paste0(notFound, " (", hints, ")", collapse = "; "),
+		if (anyChanged) "; the other effects were changed." else
+			"; nothing was changed.", call. = FALSE)
+}
+
+##@messageEffectsTable DataCreate the changed rows of an effects object, as
+## print.sienaEffects shows them, as a message (suppressMessages() silences
+## it; includeInteraction and setEffect printed it)
+messageEffectsTable <- function(x, random=FALSE)
+{
+	lines <- utils::capture.output(print.sienaEffects(x, includeOnly=FALSE,
+			includeRandoms=random, includeShortNames=TRUE))
+	message(paste(lines, collapse = "\n"))
 }
 
 ##@includeInteraction DataCreate
@@ -103,6 +219,10 @@ includeInteraction <- function(x, ...,
 				initialValue=0,
 				character=FALSE, verbose=TRUE)
 {
+	if (hasArg("parameter"))
+	{
+		stop("includeInteraction should not mention a parameter; see the help page")
+	}
 	if (character)
 	{
 		dots <- sapply(list(...), function(x)x)
@@ -120,10 +240,6 @@ includeInteraction <- function(x, ...,
 	{
 		 stop("need exactly two or three effect short names")
 	}
-	if (hasArg("parameter"))
-	{
-		stop("includeInteraction should not mention a parameter; see the help page")
-	}
 	if (!character)
 	{
 		shortNames <- sapply(dots, function(x)deparse(x))
@@ -132,67 +248,39 @@ includeInteraction <- function(x, ...,
 	{
 		shortNames <- dots
 	}
-	## find the first underlying effect
-	shortName <- shortNames[1]
-	interact1 <- interaction1[1]
-	interact2 <- interaction2[1]
-	use <- x$shortName == shortName &
-	x$type==type &
-	x$name==name &
-	x$interaction1 == interact1 &
-	x$interaction2 == interact2
-	if (sum(use) == 0)
+	## the effect number of the k-th underlying effect; the error says which
+	## one was not found, for what, and what may have been meant
+	findComponent <- function(k)
 	{
-		stop("First effect not found")
-	}
-	if (sum(use) > 1)
-	{
-		stop("First effect not unique")
-	}
-	effect1 <- x[use, "effectNumber"]
-	## find the second underlying effect
-	shortName <- shortNames[2]
-	interact1 <- ifelse (length(interaction1) > 1, interaction1[2], "")
-	interact2 <- ifelse (length(interaction2) > 1, interaction2[2], "")
-	use <- x$shortName == shortName &
-	x$type==type &
-	x$name==name &
-	x$interaction1 == interact1 &
-	x$interaction2 == interact2
-	if (sum(use) == 0)
-	{
-		stop("Second effect not found")
-	}
-	if (sum(use) > 1)
-	{
-		stop("Second effect not unique")
-	}
-	effect2 <- x[use, "effectNumber"]
-	## find the third underlying effect, if any
-	if (length(shortNames) > 2)
-	{
-		shortName <- shortNames[3]
-		interact1 <- ifelse (length(interaction1) > 2, interaction1[3], "")
-		interact2 <- ifelse (length(interaction2) > 2, interaction2[3], "")
+		ordinal <- c("First", "Second", "Third")[k]
+		shortName <- shortNames[k]
+		interact1 <- if (length(interaction1) >= k) interaction1[k] else ""
+		interact2 <- if (length(interaction2) >= k) interaction2[k] else ""
 		use <- x$shortName == shortName &
-		x$type==type &
-		x$name==name &
-		x$interaction1 == interact1 &
-		x$interaction2 == interact2
+			x$type == type &
+			x$name == name &
+			x$interaction1 == interact1 &
+			x$interaction2 == interact2
+		where <- effectSelectionText(name, type, interact1, interact2)
 		if (sum(use) == 0)
 		{
-			stop("Third effect not found")
+			stop(ordinal, " effect not found: no effect with short name ",
+				shortName, " for ", where, "; ",
+				effectNotFoundHint(x, shortName, name, type, interact1,
+					interact2), call. = FALSE)
 		}
 		if (sum(use) > 1)
 		{
-			stop("Third effect not unique")
+			stop(ordinal, " effect not unique: ", sum(use), " effects with ",
+				"short name ", shortName, " for ", where, " (effect numbers ",
+				paste(x$effectNumber[use], collapse = ", "), ")",
+				call. = FALSE)
 		}
-		effect3 <- x[use, "effectNumber"]
+		x[use, "effectNumber"]
 	}
-	else
-	{
-		effect3 <- 0
-	}
+	effect1 <- findComponent(1)
+	effect2 <- findComponent(2)
+	effect3 <- if (length(shortNames) > 2) findComponent(3) else 0
     ## interaction effects not yet implemented for continuous behavior
  #   if (any(x$netType[c(effect1, effect2, effect3)] == "continuous"))
  #   {
@@ -207,10 +295,9 @@ includeInteraction <- function(x, ...,
 	# intn indicates the rows of the effects object with this interaction
 	if (sum(intn) >= 2)
 	{
-		cat('The given effects object is corrupted:\n')
-		cat('It already contains more than one copy of this interaction.\n')
-		cat('Make a new effects object from scratch.\n')
-		stop('Corrupted effects object')
+		stop("Corrupted effects object: it contains more than one copy of ",
+			"this interaction. Make a new effects object with getEffects().",
+			call. = FALSE)
 	}
 
 	## if want to include, check that we have a spare row
@@ -261,16 +348,13 @@ includeInteraction <- function(x, ...,
 	x <- fixUpEffectNames(x)
 	if (verbose)
 	{
-		intn2 <- intn
 		intn[effect1] <- TRUE
 		intn[effect2] <- TRUE
 		if (effect3 > 0)
 		{
 			intn[effect3] <- TRUE
 		}
-		myeff2 <- x[intn,]	
-		print.sienaEffects(myeff2, includeOnly=FALSE, includeRandoms=random,
-								includeShortNames=TRUE)
+		messageEffectsTable(x[intn,], random)
 	}
 	x
 }
@@ -302,7 +386,7 @@ setEffect <- function(x, shortName, parameter=NULL,
 	}
 	if (type=="gmm")
 	{
-	    stop("\n To include a GMoM statistic use the function includeGMoMStatistics.")
+	    stop("To include a GMoM statistic use the function includeGMoMStatistics.")
 	}
 	use <- x$shortName == shortName &
 			x$name == name &
@@ -318,25 +402,25 @@ setEffect <- function(x, shortName, parameter=NULL,
 	}
 	if (sum(use) == 0)
 	{
-		cat(paste("There is no effect with short name "))
-		cat(paste(shortName,", \n", sep=""))
-		cat(paste("and with interaction1 = <",interaction1,">, ", sep=""))
-		cat(paste("interaction2 = <",interaction2,">, ", sep=""))
-		cat(paste("type = <",type,">, ", sep=""))
-		cat(paste("period = <",period,">, ", sep=""))
+		where <- paste0(effectSelectionText(name, type, interaction1,
+				interaction2), ", period ", period, ", group ", group)
 		if (shortName %in% c("unspInt", "behUnspInt", "contUnspInt"))
 		{
-		cat(paste("effects1-2-3 = <",effect1, effect2, effect3,">,", sep=" "))
+			where <- paste0(where, ", effect1-2-3 = ", effect1, ", ", effect2,
+				", ", effect3)
 		}
-		cat(paste("and group = <",group,">, \n ", sep=""))
-		cat(paste("for dependent variable",name,".\n"))
-		stop("Effect not found")
+		stop("Effect not found: no effect with short name ", shortName,
+			" for ", where, "; ", effectNotFoundHint(x, shortName, name, type,
+				interaction1, interaction2), call. = FALSE)
 	}
 	if (sum(use) > 1)
 	{
-		stop("Effect not unique")
+		stop("Effect not unique: ", sum(use), " effects with short name ",
+			shortName, " (effect numbers ",
+			paste(x$effectNumber[use], collapse = ", "), "); give period ",
+			"or group, or effect1-2-3 for an interaction", call. = FALSE)
 	}
-	if (!is.null(parameter)) 
+	if (!is.null(parameter))
 	{
 		olderParameter <- x[use, "parm"]
 		x[use, "parm"] <- parameter
@@ -380,9 +464,7 @@ setEffect <- function(x, shortName, parameter=NULL,
 	}
 	if (verbose)
 	{		
-		myeff2 <- x[use,]		
-		print.sienaEffects(myeff2, includeOnly=FALSE, includeRandoms=random,
-								includeShortNames=TRUE)
+		messageEffectsTable(x[use,], random)
 	}
 	x
 }
@@ -414,14 +496,14 @@ includeGMoMStatistics <- function(myeff, ..., include=TRUE, depvar=myeff$name[1]
   }
   if (hasArg("name"))
   {
-		stop("The name of the dependent variable now should be given as 'depvar', not 'name'.
-      See the help file for includeGMoMStatistics.  ")
+		stop("The name of the dependent variable now should be given as ",
+			"'depvar', not 'name'; see the help file for includeGMoMStatistics.")
   }
   if (hasArg("interaction1") | hasArg("interaction2"))
   {
-		stop("The name of the explanatory variable now should be given 
-    as 'covar1' and 'covar2', not 'interaction1' and 'interaction2'.
-    See the help file for includeGMoMStatistics.  ")
+		stop("The names of the explanatory variables now should be given ",
+			"as 'covar1' and 'covar2', not 'interaction1' and 'interaction2'; ",
+			"see the help file for includeGMoMStatistics.")
   }
   use <- myeff$shortName %in% effectNames &
     myeff$type=="gmm" &
@@ -432,25 +514,17 @@ includeGMoMStatistics <- function(myeff, ..., include=TRUE, depvar=myeff$name[1]
   myeff[use, "test"] <- FALSE
   myeff[use, "fix"] <- TRUE
   myeff[use, "initialValue"] <- 0
-  if (sum(use) <= 0)
+  tableLines <- character(0)
+  if (verbose && any(use))
   {
-    cat(paste("There is no GMoM statistic with short name "))
-    cat(paste(effectNames,", \n", sep=""))
-    cat(paste("and with interaction1 = <",covar1,">, ", sep=""))
-    cat(paste("interaction2 = <",covar2,">, ", sep=""))
-    cat(paste("for dependent variable",depvar,".\n"))
+    myeff2 <- as.data.frame(myeff[use,])
+    rownames(myeff2) <- seq_len(nrow(myeff2))
+    tableLines <- utils::capture.output(
+      print.data.frame(myeff2[, c("name", "shortName", "type","include")]))
   }
-  else
-  {
-    #		print.data.frame(myeff[use, c("name", "shortName", "type",
-    #			"interaction1", "interaction2", "include")])
-    if (verbose)
-    {
-      myeff2 <- as.data.frame(myeff[use,])
-      rownames(myeff2) <- 1:nrow(myeff2)
-      print.data.frame(myeff2[, c("name", "shortName", "type","include")])
-    }
-  }
+  notFound <- setdiff(effectNames, myeff$shortName[use])
+  reportEffectChanges(myeff, tableLines, any(use), notFound, depvar, "gmm",
+    covar1, covar2, verbose)
   myeff
 }
 
@@ -458,327 +532,156 @@ includeGMoMStatistics <- function(myeff, ..., include=TRUE, depvar=myeff$name[1]
 fixUpEffectNames <- function(effects)
 ##@fixUpEffectNames siena07 Replace # and construct interaction names
 {
-    ## replace # by the parm value in function and effect names:
-    effects$effectName <-
-        sapply(1:nrow(effects), function(x, y)
-           {
-               y <- y[x, ]
-               gsub("#", y$parm, y$effectName)
-           }, y=effects)
-    effects$functionName <-
-        sapply(1:nrow(effects), function(x, y)
-           {
-               y <- y[x, ]
-               gsub("#", y$parm, y$functionName)
-           }, y=effects)
+    ## replace # by the parm value in function and effect names; on the
+    ## columns, not row by row (a data frame row per effect made this the
+    ## largest part of the start of multi_siena())
+    replaceParm <- function(names)
+    {
+        names <- as.character(names)
+        has <- which(grepl("#", names, fixed = TRUE))
+        names[has] <- vapply(has, function(i) gsub("#", effects$parm[i],
+            names[i]), character(1))
+        names
+    }
+    effects$effectName <- replaceParm(effects$effectName)
+    effects$functionName <- replaceParm(effects$functionName)
+    ## The included rows of an interaction type; their names are made below
+    ## and written back to the same rows. An included row without effects
+    ## that interact (effect1 = 0) was not made by includeInteraction().
+    selectInteractions <- function(shortName)
+    {
+        selected <- effects$shortName == shortName & effects$include
+        undefined <- selected & (is.na(effects$effect1) | effects$effect1 <= 0)
+        if (any(undefined))
+        {
+            stop("The effect ", shortName, " is included for dependent ",
+                "variable ", paste(unique(effects$name[undefined]),
+                    collapse = ", "),
+                " without the effects that interact; ",
+                "use includeInteraction() to define an interaction.",
+                call. = FALSE)
+        }
+        selected
+    }
+    ## The rows of the effects that interact in the interaction row y: one
+    ## row for each effect number, all for the same variable and of the
+    ## same type. what: "network", "behavior" or "continuous".
+    interactingRows <- function(y, what)
+    {
+        numbers <- c(y$effect1, y$effect2, if (y$effect3 != 0) y$effect3)
+        for (k in seq_along(numbers))
+        {
+            if (sum(effects$effectNumber == numbers[k]) != 1)
+            {
+                stop("invalid ", what, " interaction specification: ",
+                    "effect number ", k)
+            }
+        }
+        inters <- effects[match(numbers, effects$effectNumber), ]
+        if (length(unique(inters$name)) > 1)
+        {
+            stop("invalid ", what, " interaction specification: ",
+                "must all be same ",
+                if (what == "network") "network" else paste(what, "variable"))
+        }
+        if (length(unique(inters$type)) > 1)
+        {
+            stop("invalid ", what, " interaction specification: ",
+                "must all be same type: ",
+                if (what == "continuous") "evaluation" else
+                    "evaluation, endowment or creation")
+        }
+        inters
+    }
+    ## the name of the interaction of the rows inters: the names of the
+    ## effects joined by " x ", without the variable name after the first
+    interactionName <- function(inters, prefix, twoway, mark)
+    {
+        tmpnames <- inters$effectName
+        tmpnames[-1] <- sub(prefix, "", tmpnames[-1])
+        tmpname <- paste(tmpnames, collapse = " x ")
+        if (mark)
+        {
+            if (twoway && nchar(tmpname) < 38)
+            {
+                tmpname <- paste("int. ", tmpname)
+            }
+            if (!twoway)
+            {
+                tmpname <- paste("i3.", tmpname)
+            }
+        }
+        tmpname
+    }
     ##validate user-specified network interactions
-    interactions <- effects[effects$shortName == "unspInt" & effects$include &
-                            effects$effect1 > 0 , ]
+    selected <- selectInteractions("unspInt")
+    interactions <- effects[selected, ]
     if (nrow(interactions) > 0)
     {
-        unspIntNames <-
-            sapply(1:nrow(interactions), function(x, y, z)
-               {
-                   y <- y[x, ] ## get the interaction effect
-                   twoway <- y$effect3 == 0
-                   ## now get the rows which are to interact
-                   inter1 <- z[z$effectNumber == y$effect1, ]
-                   if (nrow(inter1) != 1 )
-                   {
-                       stop("invalid network interaction specification: ",
-                            "effect number 1")
-                   }
-                   inter2 <- z[z$effectNumber == y$effect2, ]
-                   if (nrow(inter2) != 1 )
-                   {
-                       stop("invalid network interaction specification: ",
-                            "effect number 2")
-                   }
-                   if (!twoway)
-                   {
-                       inter3 <- z[z$effectNumber == y$effect3, ]
-                       if (nrow(inter3) != 1)
-                       {
-                           stop("invalid network interaction specification: ",
-                                "effect number 3")
-                       }
-                   }
-                   else
-                   {
-                       inter3 <- z[is.na(z$effectNumber), ]
-                       ## should be empty row
-                   }
-                   if (twoway)
-                   {
-                       if (inter1$name != inter2$name)
-                       {
-                           stop("invalid network interaction specification: ",
-                                "must all be same network")
-                       }
-                       if (inter1$type != inter2$type)
-                       {
-                           stop("invalid network interaction specification: ",
-                                "must all be same type: ",
-                                "evaluation, endowment or creation")
-                       }
-                   }
-                   else
-                   {
-                       if (inter1$name != inter2$name ||
-                           inter1$name != inter3$name)
-                       {
-                           stop("invalid network interaction specification: ",
-                                "must all be same network")
-                       }
-                       if (inter1$type != inter2$type ||
-                           inter1$type != inter3$type)
-                       {
-                           stop("invalid network interaction specification: ",
-                                "must all be ",
-                                "same type: evaluation, endowment or creation ")
-                       }
-                   }
-                   ## check types
-                   inters <- rbind(inter1, inter2, inter3)
-                   egos <- which(inters$interactionType == "ego")
-                   egoCount <- length(egos)
-                   dyads <- which(inters$interactionType == "dyadic")
-                   dyadCount <- length(dyads)
-                   if (twoway)
-                   {
-                       if (egoCount < 1 && dyadCount != 2)
-                       {
-                           stop("invalid network interaction specification: ",
-                                "must be at least one ego or both dyadic ",
-                                "effects")
-                       }
-                   }
-                   else
-                   {
-                       if (egoCount < 2 && (egoCount + dyadCount < 3))
-                       {
-                      stop("invalid network 3-way interaction specification: ",
-									"must be at least two ego effects ",
-									"or all ego or dyadic effects")
-                       }
-                   }
-                   ## construct a name
-                   ## make sure the egos are at the front of inters
-                   if (egoCount > 0)
-                   {
-                       inters <- rbind(inters[egos, ], inters[-egos, ])
-                   }
- 				   tmpnames <- inters$effectName
-				   tmpnames[-1] <- sub(paste(inters$name[1], ": ",
-											 sep=""), "", tmpnames[-1])
-				   tmpname <- paste(tmpnames, collapse = " x ")
-# following lines dropped, might be restored if desired
-#                   if (twoway && nchar(tmpname) < 38)
-#                   {
-#                       tmpname <- paste("int. ", tmpname)
-#                   }
-#                   if (!twoway)
-#                  {
-#                      tmpname <- paste("i3.", tmpname)
-#                  }
-                   tmpname
-               }, y=interactions, z=effects)
-        effects[effects$shortName == "unspInt" & effects$include &
-                !is.na(effects$effect1), c("effectName", "functionName")] <-
-                    unspIntNames
+        unspIntNames <- sapply(seq_len(nrow(interactions)), function(x)
+            {
+                y <- interactions[x, ]
+                twoway <- y$effect3 == 0
+                inters <- interactingRows(y, "network")
+                ## check types
+                egos <- which(inters$interactionType == "ego")
+                egoCount <- length(egos)
+                dyadCount <- sum(inters$interactionType == "dyadic")
+                if (twoway)
+                {
+                    if (egoCount < 1 && dyadCount != 2)
+                    {
+                        stop("invalid network interaction specification: ",
+                            "must be at least one ego or both dyadic ",
+                            "effects")
+                    }
+                }
+                else if (egoCount < 2 && (egoCount + dyadCount < 3))
+                {
+                    stop("invalid network 3-way interaction specification: ",
+                        "must be at least two ego effects ",
+                        "or all ego or dyadic effects")
+                }
+                ## the egos at the front of the name
+                if (egoCount > 0)
+                {
+                    inters <- rbind(inters[egos, ], inters[-egos, ])
+                }
+                interactionName(inters, paste0(inters$name[1], ": "), twoway,
+                    FALSE)
+            })
+        effects[selected, c("effectName", "functionName")] <- unspIntNames
     }
-    ##validate user-specified behavior interactions
-    interactions <- effects[effects$shortName == "behUnspInt" &
-                            effects$include &
-                            effects$effect1 > 0 , ]
-    if (nrow(interactions) > 0)
+    ##validate user-specified behavior and continuous interactions
+    for (what in c("behavior", "continuous"))
     {
-        unspIntNames <-
-            sapply(1:nrow(interactions), function(x, y, z)
-               {
-                   y <- y[x, ] ## get the interaction effect
-                   twoway <- y$effect3 == 0
-                   ## now get the rows which are to interact
-                   inter1 <- z[z$effectNumber == y$effect1, ]
-                   if (nrow(inter1) != 1 )
-                   {
-                       stop("invalid behavior interaction specification: ",
-                            "effect number 1")
-                   }
-                   inter2 <- z[z$effectNumber == y$effect2, ]
-                   if (nrow(inter2) != 1 )
-                   {
-                       stop("invalid behavior interaction specification: ",
-                            "effect number 2")
-                   }
-                   if (!twoway)
-                   {
-                       inter3 <- z[z$effectNumber == y$effect3, ]
-                       if (nrow(inter3) != 1)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "effect number 3")
-                       }
-                   }
-                   else
-                   {
-                       inter3 <- z[is.na(z$effectNumber), ]
-                       ## should be empty row
-                   }
-                   if (twoway)
-                   {
-                       if (inter1$name != inter2$name)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must all be same behavior variable")
-                       }
-                       if (inter1$type != inter2$type)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must be same type: evaluation, endowment ",
-                                "or creation")
-                       }
-                   }
-                   else
-                   {
-                       if (inter1$name != inter2$name ||
-                           inter1$name != inter3$name)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must all be same behavior variable")
-                       }
-                       if (inter1$type != inter2$type ||
-                           inter1$type != inter3$type)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must all be ",
-                                "same type: evaluation, endowment or creation")
-                       }
-                   }
-                   ## check types - at most one should be not OK here
-                   inters <- rbind(inter1, inter2, inter3)
-                   if (length(which(inters$interactionType != "OK")) > 1)
-				   {
-				   	   stop("invalid behavior interaction specification: ",
-				   			"at most one effect with interactionType ",
-				   			"not OK is allowed")
-                   }
-                   ##if (any(inters$interactionType != "OK"))
-                   ##{
-                   ##    stop("invalid behavior interaction specification: ",
-                   ##         "only effects with interactionType OK are allowed")
-                   ##}
-                   ## construct a name
-				   tmpnames <- inters$effectName
-				   tmpnames[-1] <- sub(paste("behavior ", inters$name[1], " ",
-											 sep=""), "", tmpnames[-1])
-				   tmpname <- paste(tmpnames, collapse = " x ")
-                   if (twoway && nchar(tmpname) < 38)
-                   {
-                       tmpname <- paste("int. ", tmpname)
-                   }
-                   if (!twoway)
-                   {
-                       tmpname <- paste("i3.", tmpname)
-                   }
-                   tmpname
-               }, y=interactions, z=effects)
-        effects[effects$shortName == "behUnspInt" & effects$include &
-                !is.na(effects$effect1), c("effectName", "functionName")] <-
-                    unspIntNames
-    }
-    ##validate user-specified continuous interactions
-    interactions <- effects[effects$shortName == "contUnspInt" &
-                            effects$include &
-                            effects$effect1 > 0 , ]
-    if (nrow(interactions) > 0)
-    {
-        unspIntNames <-
-            sapply(1:nrow(interactions), function(x, y, z)
-               {
-                   #browser()
-				   y <- y[x, ] ## get the interaction effect
-                   twoway <- y$effect3 == 0
-                   ## now get the rows which are to interact
-                   inter1 <- z[z$effectNumber == y$effect1, ]
-                   if (nrow(inter1) != 1 )
-                   {
-                       stop("invalid behavior interaction specification: ",
-                            "effect number 1")
-                   }
-                   inter2 <- z[z$effectNumber == y$effect2, ]
-                   if (nrow(inter2) != 1 )
-                   {
-                       stop("invalid behavior interaction specification: ",
-                            "effect number 2")
-                   }
-                   if (!twoway)
-                   {
-                       inter3 <- z[z$effectNumber == y$effect3, ]
-                       if (nrow(inter3) != 1)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "effect number 3")
-                       }
-                   }
-                   else
-                   {
-                       inter3 <- z[is.na(z$effectNumber), ]
-                       ## should be empty row
-                   }
-                   if (twoway)
-                   {
-                       if (inter1$name != inter2$name)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must all be same behavior variable")
-                       }
-                       if (inter1$type != inter2$type)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must be same type: evaluation")
-                       }
-                   }
-                   else
-                   {
-                       if (inter1$name != inter2$name ||
-                           inter1$name != inter3$name)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must all be same behavior variable")
-                       }
-                       if (inter1$type != inter2$type ||
-                           inter1$type != inter3$type)
-                       {
-                           stop("invalid behavior interaction specification: ",
-                                "must all be same type: evaluation")
-                       }
-                   }
-                   ## check types - all should be OK here
-                   inters <- rbind(inter1, inter2, inter3)
-                   if (any(inters$interactionType != "OK"))
-				   {
-				   	   stop("invalid behavior interaction specification: ",
-				   			"only effects with interactionType OK are allowed")
-                   }
-                   ## construct a name
-				   tmpnames <- inters$effectName
-				   tmpnames[-1] <- sub(paste("behavior ", inters$name[1], " ",
-											 sep=""), "", tmpnames[-1])
-				   tmpname <- paste(tmpnames, collapse = " x ")
-                   if (twoway && nchar(tmpname) < 38)
-                   {
-                       tmpname <- paste("int. ", tmpname)
-                   }
-                   if (!twoway)
-                   {
-                       tmpname <- paste("i3.", tmpname)
-                   }
-                   tmpname
-               }, y=interactions, z=effects)
-        effects[effects$shortName == "contUnspInt" & effects$include &
-                !is.na(effects$effect1), c("effectName", "functionName")] <-
-                    unspIntNames
+        selected <- selectInteractions(if (what == "behavior") "behUnspInt"
+            else "contUnspInt")
+        interactions <- effects[selected, ]
+        if (nrow(interactions) > 0)
+        {
+            unspIntNames <- sapply(seq_len(nrow(interactions)), function(x)
+                {
+                    y <- interactions[x, ]
+                    inters <- interactingRows(y, what)
+                    notOK <- sum(inters$interactionType != "OK")
+                    ## behavior: at most one not OK; continuous: all OK
+                    if (what == "behavior" && notOK > 1)
+                    {
+                        stop("invalid behavior interaction specification: ",
+                            "at most one effect with interactionType ",
+                            "not OK is allowed")
+                    }
+                    if (what == "continuous" && notOK > 0)
+                    {
+                        stop("invalid continuous interaction specification: ",
+                            "only effects with interactionType OK are allowed")
+                    }
+                    interactionName(inters, paste0("behavior ", inters$name[1],
+                        " "), y$effect3 == 0, TRUE)
+                })
+            effects[selected, c("effectName", "functionName")] <- unspIntNames
+        }
     }
     effects
 }

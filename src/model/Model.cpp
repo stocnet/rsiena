@@ -8,6 +8,7 @@
  * Description: This file contains the implementation of the Model class.
  *****************************************************************************/
 #include <stdexcept>
+#include <string>
 #include <R_ext/Print.h>
 #include <R_ext/Error.h>
 #include <vector>
@@ -72,14 +73,15 @@ Model::~Model()
 
 	// Delete the arrays of settings basic rate parameters
 
-	while (!this->lsettingRateParameters.empty())
+	// (one array per setting; only that of the first setting was deleted)
+	for (auto & rNetworkSettings : this->lsettingRateParameters)
 	{
-		double * array =
-				this->lsettingRateParameters.begin()->second.begin()->second;
-		this->lsettingRateParameters.erase(
-			this->lsettingRateParameters.begin());
-		delete[] array;
+		for (auto & rSetting : rNetworkSettings.second)
+		{
+			delete[] rSetting.second;
+		}
 	}
+	this->lsettingRateParameters.clear();
 	deallocateVector(this->leffects);
 
 	// Delete the arrays of target changes
@@ -335,12 +337,19 @@ void Model::basicRateParameter(LongitudinalData * pDependentVariableData,
 	int period,
 	double value)
 {
-//TODO find out why we have obs here and not below
+	// One basic rate per period: periods 0 to observationCount() - 2 (the
+	// array had one element more, which was never used).
+	if (period < 0 || period >= pDependentVariableData->observationCount() - 1)
+	{
+		throw std::out_of_range("basic rate parameter for period " +
+			std::to_string(period + 1) + " of a variable with " +
+			std::to_string(pDependentVariableData->observationCount() - 1) +
+			" periods");
+	}
 	if (!this->lbasicRateParameters[pDependentVariableData])
 	{
 		double * array =
-			//	new double[pDependentVariableData->observationCount() - 1];
-			new double[pDependentVariableData->observationCount() ];
+			new double[pDependentVariableData->observationCount() - 1];
 
 		// The default basic rate is 1.
 

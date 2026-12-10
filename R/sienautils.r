@@ -16,17 +16,20 @@ sienaCompositionChange <- function(changelist, nodeSet="Actors", option=1)
 	{
         stop("changelist must be a list")
 	}
-    warn <- getOption("warn")
-    options(warn = -1)
-    changelist <- lapply(changelist, as.numeric)
-    options(warn = warn)
+	compositionChangeObject(changelist, nodeSet, option)
+}
+
+##@compositionChangeObject internal the object for sienaCompositionChange
+compositionChangeObject <- function(changelist, nodeSet, option)
+{
+    changelist <- suppressWarnings(lapply(changelist, as.numeric))
     if (any(sapply(changelist,function(x)any(is.na(x)))))
 	{
         stop("Non numeric data")
 	}
     out <- changelist
     class(out) <- "compositionChange"
-	 attr(out, "version") <- packageDescription(pkgname, fields = "Version")
+	attr(out, "version") <- packageDescription(pkgname, fields = "Version")
     if (is.vector(nodeSet) && length(nodeSet) > 1)
 	{
         stop ("only one node set relevant")
@@ -61,49 +64,16 @@ sienaCompositionChangeFromFile <- function(filename, nodeSet="Actors",
 	}
     changelist <- lapply(tmp, function(x)
                      {
-						 ##  cat("x1",x)
                          x <- sub("^ +", "", x)
-						 ##  cat("x2",x, "x")
-                         x <- unlist(strsplit(x, " +"))
-						 ##   print(x)
-                         x
+                         unlist(strsplit(x, " +"))
                      })
-    warn <- getOption("warn")
-    options(warn = -1)
-    changelist <- lapply(changelist, as.numeric)
-    options(warn = warn)
-    if (any(sapply(changelist, function(x)any(is.na(x)))))
-	{
-        stop("Non numeric data")
-	}
-    out <- changelist
-    class(out) <- "compositionChange"
-	 attr(out, "version") <- packageDescription(pkgname, fields = "Version")
-    if (is.vector(nodeSet) && length(nodeSet) > 1)
-	{
-        stop ("only one node set relevant")
-	}
-    if (!is.character(nodeSet))
-	{
-        stop ("nodeset should be a character string")
-	}
-    if (!is.numeric(option))
-	{
-        stop("option should be numeric")
-	}
-    if (option < 1 || option > 4)
-	{
-        stop("option should be between 1 and 4")
-	}
-    attr(out, "nodeSet") <- nodeSet
-    attr(out, "ccOption") <- option
-    out
+	compositionChangeObject(changelist, nodeSet, option)
 }
 
 ##@as_composition_rsiena Create
 as_composition_rsiena <- sienaCompositionChange
 
-##@as_composition_rsiena Create
+##@as_composition_file_rsiena Create
 as_composition_file_rsiena <- sienaCompositionChangeFromFile
 
 ##@as_nodeset_rsiena Create
@@ -141,7 +111,7 @@ as_covariate_rsiena <- function(val, type="monadic", centered=TRUE,
 # It figures out whether it is a monadic or dyadic covariate,
 # and if dyadic, whether it is a list of sparse matrices.
 {
-	if ((is.null(dim(val)) | (length(dim(val))==1)) &  (type=="monadic")){
+	if ((is.null(dim(val)) || (length(dim(val))==1)) && (type=="monadic")){
 # Then val should be a numeric vector
 		if (is.null(centered))
 		{
@@ -149,10 +119,10 @@ as_covariate_rsiena <- function(val, type="monadic", centered=TRUE,
 		}
 		if (is.list(val))
 		{
-			cat("You gave a list of values, probably a sparse matrix,\n") 
-			cat("which implies that it will be a dyadic covariate;\n")
-			cat("but you also specified 'type=monadic'.\n")
-			stop("Inconsistency between values and type.")
+			stop("Inconsistency between values and type: you gave a list of ",
+				"values, probably a sparse matrix, which implies a dyadic ",
+				"covariate, but you also specified type = 'monadic'.",
+				call. = FALSE)
 		}
 		return(coCovar(val, centered=centered, nodeSet=nodeSet, warn=warn, 
 								imputationValues=imputationValues))
@@ -199,7 +169,7 @@ stop("For a matrix of values, a type (monadic, oneMode or bipartite) should be g
 		}
 		else
 		{
-			if ((length(dim(val))==3) | is.list(val)) 
+			if ((length(dim(val))==3) || is.list(val)) 
 			# Then val is a 3-dimensional array or list and the covariate should be dyadic
 			{
 				if (length(nodeSet)==1)
@@ -210,15 +180,17 @@ stop("For a matrix of values, a type (monadic, oneMode or bipartite) should be g
 				{
 	stop("The one-mode dyadic covariate should have only one nodeSet")
 				}
-				square <- ifelse(is.list(val), (dim(val[[1]]) == dim(val[[2]])),
-												 (dim(val)[1] == dim(val)[2]))
-				if ((!square) & (type=="oneMode"))
+				## (this compared the numbers of rows of the first two
+				## matrices of a list, and failed for a list of one matrix)
+				dims <- if (is.list(val)) dim(val[[1]]) else dim(val)
+				square <- dims[1] == dims[2]
+				if ((!square) && (type=="oneMode"))
 				{
 		stop("The one-mode dyadic covariate should be represented by square matrices")
 				}
-				if (is.list(val) & is.null(centered))
+				if (is.null(centered))
 				{
-					centered <- FALSE
+					centered <- !is.list(val)
 				}
 				return(varDyadCovar(val, centered=centered, nodeSets=nodeSet, 
 															warn=warn, type=type))
@@ -369,7 +341,7 @@ coDyadCovar <- function(val, centered=TRUE, nodeSets=c("Actors","Actors"),
             stop("val must be numeric or a factor")
         }
     }
-	if ((!is.factor(val)) & warn)
+	if ((!is.factor(val)) && warn)
 	{
 		if (max(val, na.rm=TRUE) == min(val, na.rm=TRUE))
 		{
@@ -401,6 +373,11 @@ coDyadCovar <- function(val, centered=TRUE, nodeSets=c("Actors","Actors"),
     {
         stop("nodeSets must be a vector of character strings")
     }
+	## one node set (as in varDyadCovar; this stopped with an error)
+    if (length(nodeSets) == 1)
+	{
+        nodeSets <- c(nodeSets, nodeSets)
+	}
 	if (missing(type))
 	{
 		if (nodeSets[1] == nodeSets[2])
@@ -454,7 +431,7 @@ varDyadCovar<- function(val, centered=TRUE, nodeSets=c("Actors","Actors"),
         if (!(is.numeric(val) || is.factor(val)))
             stop("val must be numeric or a factor")
         vardims <- dim(val)
-		if ((!is.factor(val)) & warn)
+		if ((!is.factor(val)) && warn)
 		{
 			if (max(val, na.rm=TRUE) == min(val, na.rm=TRUE))
 			{
@@ -537,7 +514,7 @@ sienaDependent <- function(netarray, type=c("oneMode","bipartite","behavior",
     {
         if (!is.array(netarray))
 		{
-            stop("The first argument must be an matrix, array, or list of sparse matrices")
+            stop("The first argument must be a matrix, array, or list of sparse matrices")
 		}
         netdims <- dim(netarray)
         if (length(netdims) == 2) ## assume behavior network
@@ -678,7 +655,7 @@ sienaDependent <- function(netarray, type=c("oneMode","bipartite","behavior",
         }
 		if (!(is.numeric(imputationValues)))
 		{
-			stop("imputationValues must be numeric or a factor")
+			stop("imputationValues must be numeric")
 		}
 		if (any(is.na(imputationValues)))
 		{
@@ -715,17 +692,22 @@ as_dependent_rsiena <- sienaDependent
 sienaDataConstraint <- function(x, net1, net2, 
 		type, value=FALSE)
 {
- #   type <- match.arg(type)
-    net1 <- deparse(substitute(net1))
-    net2 <- deparse(substitute(net2))	
- # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", net1) ||  grepl("%>%|\\|>", net2))
-	{
-		stop("Cannot auto-generate filename from piped data. Please apply this function to net1 and net2 with a name.") 
-	}
-	sienaDataConstraintFromStrings(x, net1, net2, type, value)
+	sienaDataConstraintFromStrings(x, constraintNetName(substitute(net1)),
+		constraintNetName(substitute(net2)), type, value)
 }
 
+
+##@constraintNetName DataCreate the name of a network given to make_constraint
+constraintNetName <- function(expr)
+{
+	net <- deparse1(expr)
+	if (grepl("%>%|\\|>", net))
+	{
+		stop("net1 and net2 must be given as the names of the networks, ",
+			"not as piped expressions.", call. = FALSE)
+	}
+	net
+}
 
 ##@sienaDataConstraintFromStrings DataCreate
 sienaDataConstraintFromStrings <- function(x, net1, net2, 
@@ -765,28 +747,16 @@ make_constraint <- function(x, ...) UseMethod("make_constraint", x)
 make_constraint.sienadata <- function(x, net1, net2, 
 		type, value=FALSE, ...)
 {
-    net1 <- deparse(substitute(net1))
-    net2 <- deparse(substitute(net2))	
- # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", net1) ||  grepl("%>%|\\|>", net2))
-	{
-		stop("Cannot auto-generate filename from piped data. Please apply this function to net1 and net2 with a name.") 
-	}
-	sienaDataConstraintFromStrings(x, net1, net2, type, value)
+	sienaDataConstraintFromStrings(x, constraintNetName(substitute(net1)),
+		constraintNetName(substitute(net2)), type, value)
 }
 
 ##@make_constraint  method for sienaGroup data objects
 make_constraint.sienaGroup <- function(x, net1, net2, 
 		type, value=FALSE, ...)
 {
-    net1 <- deparse(substitute(net1))
-    net2 <- deparse(substitute(net2))	
- # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", net1) ||  grepl("%>%|\\|>", net2))
-	{
-		stop("Cannot auto-generate filename from piped data. Please apply this function to net1 and net2 with a name.") 
-	}
-	sienaDataConstraintFromStrings(x, net1, net2, type, value)
+	sienaDataConstraintFromStrings(x, constraintNetName(substitute(net1)),
+		constraintNetName(substitute(net2)), type, value)
 }
 
 ## extra for backward compatibility with siena objects

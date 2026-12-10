@@ -23,6 +23,7 @@ public:
 	CovariateDistance2NetworkFunction(std::string networkName, std::string covariateName,
 						bool excludeMissing, bool outgoing, bool nc = false);
 	virtual ~CovariateDistance2NetworkFunction();
+	using CovariateNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

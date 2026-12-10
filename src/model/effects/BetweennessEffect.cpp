@@ -83,7 +83,7 @@ double BetweennessEffect::tieStatistic(int alter)
 		statistic--;
 	}
 
-	// There are three cases where an actor h shoudln't contribute:
+	// There are three cases where an actor h shouldn't contribute:
 	// - There is a tie (h,j).
 	// - The tie (h,j) is missing at the start of the period.
 	// - The tie (h,j) is missing at the end of the period.

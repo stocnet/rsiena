@@ -49,7 +49,7 @@ Total of 388 iteration steps.
 > (myeff <- set_effect(myeff, list(transTrip, cycle4)))
   effectNumber effectName          shortName include fix   test  initialValue
 1  20          transitive triplets transTrip TRUE    FALSE FALSE          0  
-2 215          4 cycles (#)        cycle4    TRUE    FALSE FALSE          0  
+2 230          4 cycles (#)        cycle4    TRUE    FALSE FALSE          0  
   parm
 1 0   
 2 1   
@@ -61,7 +61,7 @@ Total of 388 iteration steps.
 5 4 cycles (#)                TRUE    FALSE FALSE    0.00000   1   
 > (myeff <- set_effect(myeff, cycle4, include=FALSE))
   effectNumber effectName   shortName include fix   test  initialValue parm
-1 215          4 cycles (1) cycle4    FALSE   FALSE FALSE          0   1   
+1 230          4 cycles (1) cycle4    FALSE   FALSE FALSE          0   1   
   effectName                  include fix   test  initialValue parm
 1 basic rate parameter mynet1 TRUE    FALSE FALSE    4.80941   0   
 2 outdegree (density)         TRUE    FALSE FALSE   -0.56039   0   
@@ -142,7 +142,7 @@ Total of 388 iteration steps.
   effectNumber effectName                          shortName include fix  
 1  14          reciprocity                         recip     TRUE    FALSE
 2  77          indegree - popularity               inPop     TRUE    FALSE
-3 261          reciprocity x indegree - popularity unspInt   TRUE    TRUE 
+3 276          reciprocity x indegree - popularity unspInt   TRUE    TRUE 
   test  initialValue parm effect1 effect2
 1 FALSE          0   0     0       0     
 2 FALSE          0   0     0       0     
@@ -190,7 +190,7 @@ Tested effects:
  reciprocity x indegree - popularity eval 
 chi-squared = 10.97, d.f. = 2; two-sided p = 0.004. 
 > (goft <- test_gof(ans, IndegreeDistribution, verbose=TRUE, varName="mynet1",
-+           test=NULL))
++           tested=NULL))
 Detected 50 iterations and 1 group.
 Calculating auxiliary statistics for period  1 .
   Period 1
@@ -352,12 +352,12 @@ Total of 322 iteration steps.
 > myeff <- make_specification(mydata)
 > myeff <- set_effect(myeff, linear, depvar="mynet2", initialValue=0.34699930338)
   effectNumber effectName          shortName include fix   test  initialValue
-1 538          mynet2 linear shape linear    TRUE    FALSE FALSE      0.347  
+1 577          mynet2 linear shape linear    TRUE    FALSE FALSE      0.347  
   parm
 1 0   
 > myeff <- set_effect(myeff, avAlt, depvar="mynet2", covar1="mynet1")
   effectNumber effectName           shortName include fix   test  initialValue
-1 687          mynet2 average alter avAlt     TRUE    FALSE FALSE          0  
+1 729          mynet2 average alter avAlt     TRUE    FALSE FALSE          0  
   parm
 1 0   
 > ##test10
@@ -572,12 +572,12 @@ Estimates, standard errors and convergence t-ratios
 
                                    Estimate   Standard   Convergence 
                                                 Error      t-ratio   
-  1. rate basic rate parameter net  3.7816  ( 0.4178   )   0.6167    
-  2. eval outdegree (density)      -1.5840  ( 0.3353   )   2.9602    
-  3. eval reciprocity               1.8606  ( 0.2314   )   1.4786    
-  4. eval indegree - popularity     0.1082  ( 0.0440   )   2.5318    
+  1. rate basic rate parameter net  3.7505  ( 0.3841   )   0.6758    
+  2. eval outdegree (density)      -1.6225  ( 0.3358   )   1.3177    
+  3. eval reciprocity               1.8051  ( 0.2445   )   1.5288    
+  4. eval indegree - popularity     0.1246  ( 0.0449   )   1.6988    
 
-Overall maximum convergence ratio:    4.7198 
+Overall maximum convergence ratio:    2.9012 
 
 
 Total of 266 iteration steps.
@@ -606,8 +606,8 @@ Total of 266 iteration steps.
 9 mynet2 mynet2 quadratic shape          TRUE    FALSE FALSE    0.00000   0   
 > (myeff <- set_effect(myeff, list(egoX, simX), covar1="mynet2"))
   effectNumber effectName        shortName include fix   test  initialValue
-1 281          mynet2 ego        egoX      TRUE    FALSE FALSE          0  
-2 330          mynet2 similarity simX      TRUE    FALSE FALSE          0  
+1 296          mynet2 ego        egoX      TRUE    FALSE FALSE          0  
+2 345          mynet2 similarity simX      TRUE    FALSE FALSE          0  
   parm
 1 0   
 2 0   
@@ -625,7 +625,7 @@ Total of 266 iteration steps.
 11 mynet2 mynet2 quadratic shape          TRUE    FALSE FALSE    0.00000   0   
 > (myeff <- set_effect(myeff, avSim, depvar="mynet2", covar1="mynet1"))
   effectNumber effectName                shortName include fix   test 
-1 589          mynet2 average similarity avSim     TRUE    FALSE FALSE
+1 628          mynet2 average similarity avSim     TRUE    FALSE FALSE
   initialValue parm
 1          0   0   
    name   effectName                      include fix   test  initialValue parm
@@ -818,12 +818,12 @@ Observations       2
 Nodeset            Actors  
 Range              0 - 1   
 
-"uponly":  mybeh:    all periods
+uponly:  mybeh:    all periods
 > myeff <- make_specification(mydata)
 > (myeff <- set_effect(myeff, avExposure, type="rate", depvar="mybeh",
 +          covar1="mynet", parameter=2))
   effectNumber effectName                            shortName  include fix  
-1 522          average exposure effect on rate mybeh avExposure TRUE    FALSE
+1 561          average exposure effect on rate mybeh avExposure TRUE    FALSE
   test  initialValue parm
 1 FALSE          0   2   
   name  effectName                            include fix   test  initialValue
@@ -871,7 +871,7 @@ Total of 290 iteration steps.
 > myeff <- make_specification(mygroup)
 > myeff <- set_effect(myeff, simX, covar1="cova")
   effectNumber effectName      shortName include fix   test  initialValue parm
-1 330          cova similarity simX      TRUE    FALSE FALSE          0   0   
+1 345          cova similarity simX      TRUE    FALSE FALSE          0   0   
 > alg_alg <- set_algorithm_saom(seed=1293, n3=10, nsub=1)
 > (ans  <- siena(data=mygroup, effects=myeff, batch=TRUE, silent=TRUE,
 +          control_algo=alg_alg))
@@ -921,14 +921,14 @@ Total of 285 iteration steps.
 +          "smoke", "alc"))
   effectNumber effectName                               shortName include fix  
 1 132          outdegree-trunc(2)                       outTrunc  FALSE   FALSE
-2 281          alc ego                                  egoX      FALSE   FALSE
-3 498          smoke ego                                egoX      FALSE   FALSE
-4 697          smoke ego x alc ego x outdegree-trunc(2) unspInt   TRUE    FALSE
+2 296          alc ego                                  egoX      FALSE   FALSE
+3 537          smoke ego                                egoX      FALSE   FALSE
+4 760          smoke ego x alc ego x outdegree-trunc(2) unspInt   TRUE    FALSE
   test  initialValue parm effect1 effect2 effect3
 1 FALSE          0   2      0       0       0    
 2 FALSE          0   0      0       0       0    
 3 FALSE          0   0      0       0       0    
-4 FALSE          0   0    132     498     281    
+4 FALSE          0   0    132     537     296    
 > alg_alg <- set_algorithm_saom(seed=1943, n3=20, nsub=1)
 > (ans  <- siena(data=mydata, effects=myeff, batch=TRUE, silent=TRUE,
 +          control_algo=alg_alg))
@@ -960,10 +960,10 @@ Total of 297 iteration steps.
 > myeff <- make_specification(mydata)
 > myeff <- set_effect(myeff, crprod, depvar="mynet2", covar1="mynet1")
   effectNumber effectName     shortName include fix   test  initialValue parm
-1 754          mynet2: mynet1 crprod    TRUE    FALSE FALSE          0   0   
+1 784          mynet2: mynet1 crprod    TRUE    FALSE FALSE          0   0   
 > myeff <- set_effect(myeff, from, depvar="mynet1", covar1="mynet2")
   effectNumber effectName                        shortName include fix   test 
-1 367          mynet1: from mynet2 agreement (0) from      TRUE    FALSE FALSE
+1 382          mynet1: from mynet2 agreement (0) from      TRUE    FALSE FALSE
   initialValue parm
 1          0   0   
 > (myeff <- includeGMoMStatistics(myeff, from_gmm, depvar='mynet1',
@@ -1430,8 +1430,7 @@ attr(,"networkType")
 +      intervalsPerPeriod=10)
 > RIDynamics1
 
-  Relative importance of effects in micro-steps of 
-	dependent variable 'mynet'. 
+  Relative importance of effects in micro-steps of dependent variable 'mynet'. 
  
   Periods between observations are divided into 10 intervals. 
  
@@ -1441,30 +1440,30 @@ attr(,"networkType")
 Period 1:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.4655    0.4968    0.5145    0.5309    0.5459  
-  2. eval reciprocity                               0.3777    0.3621    0.3477    0.3390    0.3305  
-  3. eval transitive triplets                       0.1569    0.1411    0.1378    0.1301    0.1236  
+  1. eval outdegree (density)                       0.4653    0.4968    0.5148    0.5309    0.5467  
+  2. eval reciprocity                               0.3774    0.3620    0.3477    0.3389    0.3303  
+  3. eval transitive triplets                       0.1572    0.1412    0.1376    0.1302    0.1231  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.5445    0.5558    0.5624    0.5515    0.5625  
-  2. eval reciprocity                               0.3316    0.3245    0.3186    0.3185    0.3168  
-  3. eval transitive triplets                       0.1239    0.1198    0.1189    0.1300    0.1207  
+  1. eval outdegree (density)                       0.5463    0.5566    0.5635    0.5528    0.5652  
+  2. eval reciprocity                               0.3305    0.3243    0.3182    0.3177    0.3153  
+  3. eval transitive triplets                       0.1231    0.1190    0.1183    0.1295    0.1194  
 
 
 
 Period 2:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.5404    0.5485    0.5568    0.5575    0.5643  
-  2. eval reciprocity                               0.3109    0.3110    0.3113    0.3130    0.3078  
-  3. eval transitive triplets                       0.1487    0.1405    0.1319    0.1296    0.1279  
+  1. eval outdegree (density)                       0.5416    0.5483    0.5569    0.5573    0.5660  
+  2. eval reciprocity                               0.3102    0.3113    0.3115    0.3127    0.3060  
+  3. eval transitive triplets                       0.1483    0.1404    0.1316    0.1299    0.1280  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.5595    0.5694    0.5735    0.5738    0.5701  
-  2. eval reciprocity                               0.3105    0.3045    0.3047    0.3072    0.3038  
-  3. eval transitive triplets                       0.1300    0.1261    0.1219    0.1190    0.1261  
+  1. eval outdegree (density)                       0.5600    0.5690    0.5745    0.5756    0.5715  
+  2. eval reciprocity                               0.3090    0.3046    0.3035    0.3055    0.3027  
+  3. eval transitive triplets                       0.1310    0.1264    0.1220    0.1189    0.1258  
 
 > ### Unconditional Estimation with model rerun
 > mycontrols2 <- sienaAlgorithmCreate(nsub=2, n3=60, cond=FALSE, seed = 84)
@@ -1487,8 +1486,7 @@ If you use this algorithm object, siena07 will create/use an output file Siena.t
 > RIDynamics2 <-  interpret_size_dynamics(mydata2, ans=ans2)
 > RIDynamics2
 
-  Relative importance of effects in micro-steps of 
-	dependent variable 'mynet2'. 
+  Relative importance of effects in micro-steps of dependent variable 'mynet2'. 
  
   Periods between observations are divided into 10 intervals. 
  
@@ -1498,15 +1496,15 @@ If you use this algorithm object, siena07 will create/use an output file Siena.t
 Period 1:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.4007    0.4116    0.4002    0.3899    0.3818  
-  2. eval reciprocity                               0.2198    0.2190    0.2067    0.2026    0.2012  
-  3. eval transitive ties                           0.3511    0.3410    0.3648    0.3792    0.3887  
+  1. eval outdegree (density)                       0.4121    0.4207    0.4081    0.3986    0.3921  
+  2. eval reciprocity                               0.2259    0.2241    0.2113    0.2093    0.2058  
+  3. eval transitive ties                           0.3621    0.3552    0.3806    0.3922    0.4021  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.3895    0.3744    0.3877    0.3789    0.3673  
-  2. eval reciprocity                               0.2016    0.1941    0.1915    0.1884    0.1860  
-  3. eval transitive ties                           0.3806    0.4032    0.3924    0.4044    0.4184  
+  1. eval outdegree (density)                       0.3987    0.3832    0.3991    0.3891    0.3750  
+  2. eval reciprocity                               0.2057    0.1974    0.1964    0.1936    0.1906  
+  3. eval transitive ties                           0.3956    0.4194    0.4045    0.4173    0.4344  
 
 > ### Don't use ans but previously estimated coefficients ----
 > RIDynamics3 <- interpret_size_dynamics(data=mydata2, 
@@ -1514,8 +1512,7 @@ Period 1:
 +              algorithm=mycontrols2, effects=mymodel2, intervalsPerPeriod=10)
 > RIDynamics3
 
-  Relative importance of effects in micro-steps of 
-	dependent variable 'mynet2'. 
+  Relative importance of effects in micro-steps of dependent variable 'mynet2'. 
  
   Periods between observations are divided into 10 intervals. 
  
@@ -1525,15 +1522,15 @@ Period 1:
 Period 1:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.4007    0.4116    0.4002    0.3899    0.3818  
-  2. eval reciprocity                               0.2198    0.2190    0.2067    0.2026    0.2012  
-  3. eval transitive ties                           0.3511    0.3410    0.3648    0.3792    0.3887  
+  1. eval outdegree (density)                       0.4121    0.4207    0.4081    0.3986    0.3921  
+  2. eval reciprocity                               0.2259    0.2241    0.2113    0.2093    0.2058  
+  3. eval transitive ties                           0.3621    0.3552    0.3806    0.3922    0.4021  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.3895    0.3744    0.3877    0.3789    0.3673  
-  2. eval reciprocity                               0.2016    0.1941    0.1915    0.1884    0.1860  
-  3. eval transitive ties                           0.3806    0.4032    0.3924    0.4044    0.4184  
+  1. eval outdegree (density)                       0.3987    0.3832    0.3991    0.3891    0.3750  
+  2. eval reciprocity                               0.2057    0.1974    0.1964    0.1936    0.1906  
+  3. eval transitive ties                           0.3956    0.4194    0.4045    0.4173    0.4344  
 
 > ## Conditional Estimation ----
 > alg_alg <- set_algorithm_saom(cond=TRUE, condvarno=1, seed=4242, n3=60, nsub=2)
@@ -1542,8 +1539,7 @@ Period 1:
 > RIDynamics4 <- interpret_size_dynamics(mydata2, ans=ans3, effects = mymodel2)
 > RIDynamics4
 
-  Relative importance of effects in micro-steps of 
-	dependent variable 'mynet2'. 
+  Relative importance of effects in micro-steps of dependent variable 'mynet2'. 
  
   Periods between observations are divided into 10 intervals. 
  
@@ -1553,15 +1549,15 @@ Period 1:
 Period 1:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.3993    0.3945    0.3919    0.3846    0.3905  
-  2. eval reciprocity                               0.2338    0.2241    0.2162    0.2082    0.1931  
-  3. eval transitive ties                           0.3336    0.3481    0.3586    0.3739    0.3830  
+  1. eval outdegree (density)                       0.4134    0.4059    0.4030    0.3946    0.4026  
+  2. eval reciprocity                               0.2421    0.2330    0.2234    0.2155    0.1993  
+  3. eval transitive ties                           0.3445    0.3611    0.3736    0.3899    0.3981  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.3695    0.3813    0.3684    0.3608    0.3652  
-  2. eval reciprocity                               0.1982    0.1933    0.1902    0.1892    0.1940  
-  3. eval transitive ties                           0.3990    0.3920    0.4081    0.4166    0.4075  
+  1. eval outdegree (density)                       0.3764    0.3907    0.3774    0.3711    0.3761  
+  2. eval reciprocity                               0.2053    0.1978    0.1957    0.1941    0.1976  
+  3. eval transitive ties                           0.4183    0.4115    0.4269    0.4348    0.4263  
 
 > ##test23
 > ## Test interpret_size_dynamics with behavior variable ----
@@ -1603,8 +1599,7 @@ Period 1:
 +                                useChangeContributions=TRUE)
 > RIDynamics5
 
-  Relative importance of effects in micro-steps of 
-	dependent variable 'mybeh'. 
+  Relative importance of effects in micro-steps of dependent variable 'mybeh'. 
  
   Periods between observations are divided into 10 intervals. 
  
@@ -1614,26 +1609,26 @@ Period 1:
 Period 1:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval mybeh linear shape                        0.3186    0.3844    0.4154    0.4316    0.4456  
-  2. eval mybeh quadratic shape                     0.2980    0.3423    0.3729    0.3834    0.3911  
+  1. eval mybeh linear shape                        0.5173    0.5310    0.5307    0.5376    0.5346  
+  2. eval mybeh quadratic shape                     0.4827    0.4690    0.4693    0.4624    0.4654  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval mybeh linear shape                        0.4593    0.4649    0.4865    0.4913    0.4871  
-  2. eval mybeh quadratic shape                     0.3973    0.4068    0.4019    0.4020    0.4112  
+  1. eval mybeh linear shape                        0.5435    0.5361    0.5501    0.5483    0.5381  
+  2. eval mybeh quadratic shape                     0.4565    0.4639    0.4499    0.4517    0.4619  
 
 
 
 Period 2:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval mybeh linear shape                        0.4320    0.4946    0.5104    0.5126    0.5364  
-  2. eval mybeh quadratic shape                     0.3663    0.4254    0.4279    0.4524    0.4502  
+  1. eval mybeh linear shape                        0.5411    0.5302    0.5425    0.5279    0.5484  
+  2. eval mybeh quadratic shape                     0.4589    0.4698    0.4575    0.4721    0.4516  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval mybeh linear shape                        0.5353    0.5328    0.5480    0.5416    0.5448  
-  2. eval mybeh quadratic shape                     0.4580    0.4622    0.4520    0.4584    0.4552  
+  1. eval mybeh linear shape                        0.5465    0.5373    0.5509    0.5386    0.5431  
+  2. eval mybeh quadratic shape                     0.4535    0.4627    0.4491    0.4614    0.4569  
 
 > net_steps <- Filter(function(ministep) getDepvarName(ministep)  == "mynet3", 
 +      ans4$changeContributions[[1]][[1]][[1]]) 
@@ -1641,8 +1636,7 @@ Period 2:
 > RIDynamics6 <- interpret_size_dynamics(mydata3, ans=ans4, depvar="mynet3")
 > RIDynamics6
 
-  Relative importance of effects in micro-steps of 
-	dependent variable 'mynet3'. 
+  Relative importance of effects in micro-steps of dependent variable 'mynet3'. 
  
   Periods between observations are divided into 10 intervals. 
  
@@ -1652,34 +1646,34 @@ Period 2:
 Period 1:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.4615    0.5102    0.5237    0.5386    0.5562  
-  2. eval reciprocity                               0.3203    0.2884    0.2814    0.2764    0.2671  
-  3. eval transitive triplets                       0.0785    0.0738    0.0715    0.0696    0.0670  
-  4. eval transitive ties                           0.1397    0.1276    0.1234    0.1154    0.1097  
+  1. eval outdegree (density)                       0.4615    0.5097    0.5230    0.5388    0.5582  
+  2. eval reciprocity                               0.3205    0.2887    0.2818    0.2765    0.2665  
+  3. eval transitive triplets                       0.0784    0.0739    0.0717    0.0698    0.0667  
+  4. eval transitive ties                           0.1396    0.1278    0.1235    0.1149    0.1086  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.5560    0.5622    0.5574    0.5766    0.5723  
-  2. eval reciprocity                               0.2638    0.2603    0.2625    0.2481    0.2515  
-  3. eval transitive triplets                       0.0682    0.0681    0.0714    0.0709    0.0734  
-  4. eval transitive ties                           0.1121    0.1094    0.1088    0.1044    0.1029  
+  1. eval outdegree (density)                       0.5585    0.5665    0.5592    0.5810    0.5753  
+  2. eval reciprocity                               0.2627    0.2573    0.2618    0.2449    0.2491  
+  3. eval transitive triplets                       0.0677    0.0676    0.0710    0.0705    0.0738  
+  4. eval transitive ties                           0.1111    0.1086    0.1080    0.1036    0.1018  
 
 
 
 Period 2:
                                                     int 1     int 2     int 3     int 4     int 5     
  
-  1. eval outdegree (density)                       0.5151    0.5431    0.5477    0.5545    0.5619  
-  2. eval reciprocity                               0.2789    0.2635    0.2696    0.2623    0.2635  
-  3. eval transitive triplets                       0.0813    0.0769    0.0723    0.0737    0.0711  
-  4. eval transitive ties                           0.1247    0.1166    0.1104    0.1095    0.1035  
+  1. eval outdegree (density)                       0.5144    0.5448    0.5465    0.5537    0.5609  
+  2. eval reciprocity                               0.2793    0.2627    0.2706    0.2623    0.2645  
+  3. eval transitive triplets                       0.0815    0.0760    0.0722    0.0740    0.0712  
+  4. eval transitive ties                           0.1248    0.1165    0.1107    0.1100    0.1034  
 
                                                     int 6     int 7     int 8     int 9     int 10    
  
-  1. eval outdegree (density)                       0.5668    0.5791    0.5709    0.5733    0.5751  
-  2. eval reciprocity                               0.2580    0.2579    0.2555    0.2507    0.2508  
-  3. eval transitive triplets                       0.0720    0.0675    0.0723    0.0735    0.0735  
-  4. eval transitive ties                           0.1031    0.0955    0.1014    0.1025    0.1006  
+  1. eval outdegree (density)                       0.5679    0.5806    0.5724    0.5718    0.5739  
+  2. eval reciprocity                               0.2561    0.2561    0.2531    0.2509    0.2506  
+  3. eval transitive triplets                       0.0721    0.0677    0.0727    0.0740    0.0745  
+  4. eval transitive ties                           0.1039    0.0955    0.1018    0.1033    0.1011  
 
 > ##test24
 > mynet1 <- as_dependent_rsiena(array(c(tmp3,tmp4),dim=c(32,32,2)))
@@ -1852,4 +1846,4 @@ Total of 307 iteration steps.
 > 
 > proc.time()
    user  system elapsed 
-  37.06    1.59   39.28 
+  18.20    0.64   19.43 

@@ -91,6 +91,9 @@ void MixedThreeCyclesFunction::initialize(const Data * pData,
 	}
 	// A helper array of ltimesFound
 	this->ln = this->pFirstNetwork()->n();
+	// initialize runs for every period: delete the array(s) of the last one
+	// (they leaked)
+	delete[] this->ltimesFound;
 	this->ltimesFound = new int[this->ln];
 	for (int h = 0; h < this->ln; h++)
 	{

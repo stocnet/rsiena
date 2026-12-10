@@ -80,7 +80,7 @@ public:
 	/**
 	 * Assuming that the ego would flip the tie to the given actor,
 	 * this method calculates the change in the statistic corresponding
-	 * to this effect. The method has to be overriden by all concrete
+	 * to this effect. The method has to be overridden by all concrete
 	 * effect classes.
 	 */
 	virtual double calculateContribution(int alter) const = 0;

@@ -39,6 +39,7 @@ public:
 		std::string secondNetworkName, std::string dyadicCovariateName);
 	virtual ~DyadicCovariateMixedNetworkAlterFunction();
 
+	using MixedNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

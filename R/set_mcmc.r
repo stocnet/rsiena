@@ -22,6 +22,7 @@ set_algorithm_mcmc <- function(nprewarm=50, nwarm=50, nmain=250, nrunMHBatches=2
 	adsChains=1, adsGamma=NULL, adsGammaRandom=TRUE)
 # Sets details of mcmc algorithm specification
 {
+	checkWarmMain(nwarm, nmain)
 	algo <- list()
 	algo$nprewarm <- nprewarm
 	algo$nwarm <- nwarm
@@ -45,7 +46,7 @@ set_algorithm_mcmc <- function(nprewarm=50, nwarm=50, nmain=250, nrunMHBatches=2
 	{
 		stop("adsChains should be 1 (no adaptive direction sampling) or at least 4.")
 	}
-	if (!is.null(adsGamma) && (length(adsGamma) != 1 || !(adsGamma > 0)))
+	if (!is.null(adsGamma) && (length(adsGamma) != 1 || !isTRUE(adsGamma > 0)))
 	{
 		stop("adsGamma should be NULL or one positive number.")
 	}
@@ -57,3 +58,21 @@ set_algorithm_mcmc <- function(nprewarm=50, nwarm=50, nmain=250, nrunMHBatches=2
 	algo
 }
 
+##@checkWarmMain: nwarm may be 0 (the proposals then come from the
+## pre-warming phase and improveMH, as with prevBayes); nmain at least 5
+## (the minimum of the manual): the main phase is split at round(nmain/5)
+## and round(4*nmain/5), and with nmain < 3 a part would run backwards.
+checkWarmMain <- function(nwarm, nmain)
+{
+	if (!is.numeric(nwarm) || length(nwarm) != 1 || is.na(nwarm) ||
+		nwarm < 0 || nwarm != round(nwarm))
+	{
+		stop("nwarm must be a whole number >= 0.")
+	}
+	if (!is.numeric(nmain) || length(nmain) != 1 || is.na(nmain) ||
+		nmain < 5 || nmain != round(nmain))
+	{
+		stop("nmain must be a whole number >= 5.")
+	}
+	invisible(TRUE)
+}

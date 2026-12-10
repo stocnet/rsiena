@@ -19,7 +19,7 @@
 # These are functions for constructing and presenting influence tables      #
 # for the interpretation of results for network and behavior dynamics       #
 # obtained with the RSiena or multiSiena packages.                          #
-# Also consult the manual, s                         #
+# Also consult the manual.                                                  #
 #                                                                           #
 # The main function to use is                                               #
 # influenceMatrix <- function(x,xd,netname,behname,levls, levls.alt=levls)  #
@@ -83,13 +83,13 @@ influenceTable.basis <- function(x, xd, netname, behname,
 #
 	if(!silent)
 	{
-		cat("Network",netname, "; dependent behavior",behname,".\n")
+		sienaMessage("Network",netname, "; dependent behavior",behname,".\n")
 	}
-    if (!(inherits(x, "sienaFit") | inherits(x, "sienaBayesFit")))
+    if (!(inherits(x, "sienaFit") || inherits(x, "sienaBayesFit")))
     {
         stop("x should be a sienaFit or sienaBayesFit object")
     }
-    if (!(inherits(xd, "sienadata") | inherits(xd, "siena")))
+    if (!(inherits(xd, "sienadata") || inherits(xd, "siena")))
     {
         stop("xd should be a siena data set")
     }
@@ -120,7 +120,7 @@ influenceTable.basis <- function(x, xd, netname, behname,
 # Obtain means
     if (inherits(xd, "sienaGroup"))
     {
-        cat("A sienaGroup data object was given.\n")
+        sienaMessage("A sienaGroup data object was given.\n")
         # Does the variable exist, and is it a dependent variable?
         thebeh <- xd[[1]]$depvars[[behname]]
         thenet <- xd[[1]]$depvars[[netname]]
@@ -151,7 +151,15 @@ influenceTable.basis <- function(x, xd, netname, behname,
     else
     {
         zmean  <- mean(colMeans(thebeh, na.rm=TRUE))
-        zsmean <- attr(thebeh, 'simMean')
+        # avSim and totSim are centered in the model by the similarity mean
+        # for this network (attribute simMeans), not by the mean over all
+        # pairs of actors (simMean) that was used here
+        zsmean <- attr(thebeh, 'simMeans')[netname]
+        if (is.null(zsmean) || is.na(zsmean))
+        {
+            zsmean <- attr(thebeh, 'simMean')
+        }
+        zsmean <- unname(zsmean)
         Delta  <- attr(thebeh, 'range')
         if (is.null(levls))
         {
@@ -164,8 +172,6 @@ influenceTable.basis <- function(x, xd, netname, behname,
         levls.alt <- levls
 # I'm not sure this works if the effect used is totAlt and out.ego is not 1.
     }
-# perhaps attr(thebeh, 'simMean') fails if there are more than one dependent network?
-# is this attribute then a vector of length >= 2?
 # Note that zsmean is used only if the model includes avSim or totSim.
     replace0 <- function(k){ifelse(length(k)==0,0,k)}
     efNames <- c('linear','quad','avAlt','avSim','totAlt','totSim',
@@ -209,51 +215,51 @@ influenceTable.basis <- function(x, xd, netname, behname,
     }
     if (all(ztheta == 0))
     {
-        cat('All parameters found for the effect of', netname, 'on',
+        sienaMessage('All parameters found for the effect of', netname, 'on',
                                                 behname, 'are 0.\n')
     stop('there seems to be something wrong with x, xd, netname, or behname.')
     }
     if (!silent){
-        cat('Parameters found are\n')
-        print(noquote(format(round(ztheta[ztheta != 0.0],4))))
+        sienaMessage('Parameters found are\n')
+        sienaPrint(noquote(format(round(ztheta[ztheta != 0.0],4))))
         if (include.endow)
         {
-            cat('This includes evaluation and endowment (maintenance) effects.\n')
+            sienaMessage('This includes evaluation and endowment (maintenance) effects.\n')
         }
         if (include.creation)
         {
-            cat('This includes evaluation and creation effects.\n')
+            sienaMessage('This includes evaluation and creation effects.\n')
         }
     }
     found <- (ztheta != 0.0)
     if (!silent){
 		if (any(found[9:12]))
 		{
-			cat("Threshold internal effect parameters are ",
+			sienaMessage("Threshold internal effect parameters are ",
                         zparm[intersect(which(found), 9:12)], '\n')
 		}
 		if (sum(found[3:8]) == 0)
 		{
-			cat("Note: no influence effect was found.\n")
+			sienaMessage("Note: no influence effect was found.\n")
 		}
 		if (sum(found[3:8]) >= 2)
 		{
-			cat("Note: more that one influence effect was found.\n")
+			sienaMessage("Note: more that one influence effect was found.\n")
         }
 		if (found[5] | found[6])
 		{
-			cat("Note that influence in this model depends on ego's outdegree. \n")
-			cat("Outdegree of ego is given as ", out.ego, "; can be changed.\n")
+			sienaMessage("Note that influence in this model depends on ego's outdegree. \n")
+			sienaMessage("Outdegree of ego is given as ", out.ego, "; can be changed.\n")
         }
 		if (found[4] | found[6] | found[7] | found[8])
 		{
-			cat("Levels of alter refer to constant values of alter's behavior.\n\n")
+			sienaMessage("Levels of alter refer to constant values of alter's behavior.\n\n")
         } 
 		else if (found[3] | found[5])
 		{
-			cat("Levels of alter refer to average values of alter's behavior.\n\n")
+			sienaMessage("Levels of alter refer to average values of alter's behavior.\n\n")
         }
-		cat('\n')
+		sienaMessage('\n')
 		flush.console()
 	}
     quad <- !any(found[c(4,6:12)])
@@ -261,10 +267,11 @@ influenceTable.basis <- function(x, xd, netname, behname,
 # ztheta contains the parameter values in x
     K <- length(levls)
     KA <- length(levls.alt)
-    zalter <- rep(levls.alt,each=KA)
-    zego <- rep(levls,K)
-    fact <- 1:K
-    alter <- factor(rep(fact,each=KA))
+    # ego varies fastest, alter slowest (rep(levls.alt, each=KA) and
+    # rep(levls, K) were right only if levls and levls.alt had equal lengths)
+    zalter <- rep(levls.alt, each=K)
+    zego <- rep(levls, KA)
+    alter <- factor(rep(seq_len(KA), each=K))
     coeffs <- matrix(NA, K*KA, length(efNames))
     coeffs[,1] <- (zego - zmean)
     coeffs[,2] <- (zego - zmean)*(zego - zmean)
@@ -278,7 +285,6 @@ influenceTable.basis <- function(x, xd, netname, behname,
     coeffs[,10] <- 1*(zego >= zparm[10])
     coeffs[,11] <- 1*(zego >= zparm[11])
     coeffs[,12] <- 1*(zego >= zparm[12])
-    select <- coeffs %*% ztheta
     df <- data.frame(alter, zalter, zego, select=(coeffs%*%ztheta))
     list(df=df, zeff.eval=zeff.eval, zeff.endow=zeff.endow,
          zeff.creation=zeff.creation, ztheta=ztheta, zmean=zmean, zsmean=zsmean,
@@ -313,13 +319,6 @@ influenceTable <- function(x, xd, netname, behname,
 	attr(df, "levls.alt") <- infl.t$levls.alt
 	if (as.matrix)
 	{
-	    {
-			levls <- unique(df$zego)
-		}
-		if (is.null(levls.alt))
-		{
-			levls.alt <- unique(df$alter)
-		}
 		mat <- matrix(as.numeric(as.character(df$select)),
             length(unique(df$zalter)),
             length(unique(df$zego)), byrow=TRUE)
@@ -341,22 +340,23 @@ influenceTable.se <- function(x, xd, netname, behname, levls, ww, levls.alt=levl
 # network variable netname (should be a character string),
 # levels for ego levls, levels for alter levls.alt.
 # Coefficients of the linear combination are in matrix ww,
-# which is assumed to have rows corresponding to levls and columns to levls.alt.
+# which is assumed to have rows corresponding to levls.alt (alter) and
+# columns to levls (ego), as the influence table.
 # The linear combination for which the standard error is computed is
 # sum_{h,k} ww[h,k] * influenceTable[h,k].
-    if (!all(dim(ww) == c(length(levls), length(levls.alt)))){
-        stop('Dimension of ww should be the lengths of levls and levls.alt.\n')
+    if (!all(dim(ww) == c(length(levls.alt), length(levls)))){
+        stop('Dimension of ww should be the lengths of levls.alt and levls.\n')
     }
     if (inherits(x, "sienaBayesFit")){
         stop('This function does not work for sienaBayesFit objects.\n')
     }
-    cat("Requested cell weights (row = alter's, col = ego's behavior value):\n")
-    print(cbind(which(ww != 0, arr.ind=TRUE),
+    sienaMessage("Requested cell weights (row = alter's, col = ego's behavior value):\n")
+    sienaPrint(cbind(which(ww != 0, arr.ind=TRUE),
             value=ww[which(ww != 0, arr.ind=TRUE)]))
     if (!all(rowSums(ww) == 0)){
-        cat("Warning: not all row sums of cell weights are 0.\n Row sums are:\n")
-        print(rowSums(ww))
-        cat("Only contrasts are meaningful. Change weight matrix.\n\n")
+        warning("Not all row sums of cell weights are 0; the row sums are ",
+            paste(rowSums(ww), collapse = ", "), ". Only contrasts are ",
+            "meaningful. Change the weight matrix.", call. = FALSE)
     }
     inftb <- influenceTable.basis(x=x, xd=xd, netname=netname, 
 				behname=behname, levls=levls, levls.alt=levls.alt,
@@ -366,15 +366,17 @@ influenceTable.se <- function(x, xd, netname, behname, levls, ww, levls.alt=levl
     cth[is.na(cth)] <- 0 # if any effects were fixed, they have NA in covtheta
     lincomb <- sum(as.vector(t(ww)) * inftb$df["select"])
     # the desired linear combination of cell values of the influence matrix
-    wt <- colSums(as.vector(t(ww)) * inftb$coeff)
+    wt <- colSums(as.vector(t(ww)) * inftb$coeffs)
     # Vector of weights for the linear combination of parameters
     names(wt) <- names(inftb$zeff.eval)
     wt.r <- wt[names(zeff.r)] # should be restricted to what is in the model
-    cat("Parameter estimates and their resulting weights are \n")
-    print(rbind('param'=inftb$ztheta[inftb$zeff.eval != 0], 'weight'=wt.r))
-    cat("Linear combination of cells of influence matrix", round(lincomb,4),
+    sienaMessage("Parameter estimates and their resulting weights are \n")
+    sienaPrint(rbind('param'=inftb$ztheta[inftb$zeff.eval != 0], 'weight'=wt.r))
+    sienaMessage("Linear combination of cells of influence matrix", round(lincomb,4),
         "\nStandard error\n")
-    print(sqrt((wt.r %*% cth %*% wt.r)[1,1]))
+    # the standard error, returned (it was printed, and print() returned it
+    # invisibly)
+    sqrt((wt.r %*% cth %*% wt.r)[1,1])
 }
 
 

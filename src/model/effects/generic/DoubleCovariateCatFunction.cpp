@@ -94,6 +94,12 @@ void DoubleCovariateCatFunction::initialize(const Data * pData,
 	firstMax++;
 	this->lSecondMax++;
 
+	// initialize runs for every period: delete the array(s) of the last one
+	// (they leaked)
+	delete[] this->lpNumberTieValues;
+	delete[] this->lpTotalCovariateCombinations;
+	delete[] this->lpFirstCovariateNumbers;
+	delete[] this->lpSecondCovariateNumbers;
 	this->lpNumberTieValues = new int[this->lSecondMax] {};
 	this->lpTotalCovariateCombinations = new int[this->lSecondMax] {};
 	this->lpFirstCovariateNumbers = new int[firstMax] {};

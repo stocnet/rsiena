@@ -44,22 +44,24 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
     #######################################################
     ##do initial setup call of FRAN
     #######################################################
-    if (!is.function(x$FRAN))
+    if (!is.function(x[["FRAN"]]))
     {
         x$FRAN <- getFromNamespace(x$FRANname, pkgname)
     }
     z <- initializeFRAN(z, x, initC=FALSE, ...)
    ## If gmm=TRUE and no gmm effects are included, the algorithm stops and 
     ## asks the user to select the regular MoM estimation
-    if (gmm(x) & sum(z$gmmEffects)==0)
+    if (gmm(x) && sum(z$gmmEffects) == 0)
     {
-        stop ("\n No gmm effects are selected. Use the regular Method of Moments estimation. \n")
+        stop("No GMoM statistics are included (includeGMoMStatistics()): ",
+            "use the regular Method of Moments (gmm = FALSE).")
     }
     ## If gmm=FALSE and gmm effects are included, the algorithm stops and 
     ## asks the user to select use the GMoM estimation
-    if (!gmm(x) & sum(z$gmmEffects)>0)
+    if (!gmm(x) && sum(z$gmmEffects) > 0)
     {
-      stop ("\n gmm effects are selected. Use the Generalized Methods of Moments estimation. \n")
+      stop("GMoM statistics are included: use the Generalized Method of ",
+          "Moments (gmm = TRUE in sienaAlgorithmCreate()).")
     }
 
 	if (z$maxlike && !is.batch())
@@ -117,14 +119,14 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 		## check the version has not been updated since we started R: possible
 		## on linux and Mac. Not very stringent check, as environment
 		## variables or path could lead to different R or different RSiena.
-		packageVersion <- packageDescription(pkgname,
+		pkg_version <- packageDescription(pkgname,
 											 fields=c("Version", "Date"))
-		if (packageVersion$Version != pkgvers$Version ||
-			packageVersion$Date != pkgvers$Date)
+		if (pkg_version$Version != pkgvers$Version ||
+			pkg_version$Date != pkgvers$Date)
 
 		{
-			stop(c("Incompatible RSiena versions for sub process: exit R ",
-				 "and restart"))
+			stop("Incompatible RSiena versions for sub process: exit R ",
+				 "and restart")
 		}
        # if (!is.null(x$FRANname) && x$FRANname != "simstats0c")
        # {
@@ -138,7 +140,10 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
         {
             stop("Not enough observations to use the nodes")
         }
-		if (!length(cl)) {
+		# A cluster given by the user (cl) is left running, as in boot();
+		# it was stopped at the end, so that it could not be used again.
+		ownCluster <- !length(cl)
+		if (ownCluster) {
 			unlink("cluster.out")
 			if (clusterType == "FORK")
 			{
@@ -417,7 +422,7 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
         }
         if (!z$OK || !z$Phase3Interrupt)
 		{
-			if (useCluster)
+			if (useCluster && ownCluster)
 			{
 				stopCluster(cl)
 			}
@@ -462,7 +467,7 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
 	}
 #	z$gmm <- FALSE
     z$termination <- 'OK'
-    if (useCluster)
+    if (useCluster && ownCluster)
     {
 		stopCluster(cl)
 	}

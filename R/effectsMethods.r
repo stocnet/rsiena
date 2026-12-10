@@ -158,27 +158,27 @@ print.sienaEffects <- function(x, fileName=NULL, includeOnly=TRUE,
     if (!inherits(x, "sienaEffects"))
         stop("not a legitimate Siena effects object")
 
+    # a selection of columns keeps the class but cannot be printed as below
+    needed <- c("name", "effectName", "shortName", "include", "fix", "test",
+        "initialValue", "parm", "type", "timeDummy", "basicRate", "effect1",
+        "effect2", "effect3")
+    if (!all(needed %in% names(x)))
+    {
+        print.data.frame(x, ...)
+        return(invisible(x))
+    }
     if (typeof(fileName)=="character")
     {
         sink(fileName, split=TRUE)
+        on.exit(sink()) # also after an error
     }
 
-    interactions <- x[x$shortName %in% c("unspInt", "behUnspInt", "contUnspInt") & x$include &
-        x$effect1 > 0, ]
     if (expandDummies)
     {
         if(includeOnly && !all(x[x$include, "timeDummy"] == ",")
             || !all(x[, "timeDummy"] == "," ))
         {
             x <- sienaTimeFix(x)$effects
-#            x <- fixUpEffectNames(x)
-        }
-        else
-        {
-            if (nrow(interactions) > 0)
-            {
-#                x <- fixUpEffectNames(x)
-            }
         }
     }
     if (nrow(x) > 0)
@@ -216,20 +216,17 @@ print.sienaEffects <- function(x, fileName=NULL, includeOnly=TRUE,
         specs <- specs[included, ]
         if (nrow(specs) > 0)
         {
-            row.names(specs) <- 1:nrow(specs)
+            row.names(specs) <- seq_len(nrow(specs))
         }
         if (nDependents == 1)
         {
 			whichname <- which(names(specs)=="name")
             specs <- specs[, -whichname]  # drop name of dependent variable
         }
-        if (any(endowments))
+        # (with both, the column type was added twice)
+        if (any(endowments) || gmm)
         {
             specs <- cbind(specs, type=x[included, "type"])
-        }
-        if (gmm)
-        {
-          specs <- cbind(specs, type=x[included, "type"])
         }
         if (any(timeDummies))
         {
@@ -254,11 +251,11 @@ print.sienaEffects <- function(x, fileName=NULL, includeOnly=TRUE,
           if (gmm)
               {
                 cat('\n Effects and statistics for estimation by the Generalized Method of Moments\n')
-                if (any(specs$type!='gmm'))
+                specs1 <- specs[specs$type!='gmm',]
+                if (nrow(specs1) > 0)
                 {
                   cat('\n Effects\n')
-                  specs1 <- specs[specs$type!='gmm',]
-                  row.names(specs1) <- 1:nrow(specs1)
+                  row.names(specs1) <- seq_len(nrow(specs1))
                   print(as.matrix(specs1), quote=FALSE)
                 }
                 if (any(specs$type=='gmm'))
@@ -268,8 +265,12 @@ print.sienaEffects <- function(x, fileName=NULL, includeOnly=TRUE,
                   specs3 <- rbind(specs1, specs2)
                   specs3$Statistic <- c(rep("Regular",nrow(specs1)),
                                         rep("GMoM",nrow(specs2)))
-                  row.names(specs3) <- 1:nrow(specs3)
-                  print(as.matrix(specs3[,c(1:2,9)]), quote=FALSE)
+                  row.names(specs3) <- seq_len(nrow(specs3))
+                  # by name: column 9 was right only for some column sets
+                  # (one dependent variable: "undefined columns selected")
+                  shown <- c(intersect(c("name", "effectName"), names(specs3)),
+                      "Statistic")
+                  print(as.matrix(specs3[, shown]), quote=FALSE)
                 }
               }
             else
@@ -306,15 +307,11 @@ print.sienaEffects <- function(x, fileName=NULL, includeOnly=TRUE,
             cat('There are', nreff, 'random effects.\n')
         }
     }
-    if (typeof(fileName)=="character")
-    {
-        sink()
-    }
     invisible(x)
 }
 
 ##@summary.sienaEffects Methods
-summary.sienaEffects <- function(object, fileName=NULL, includeOnly=TRUE,
+summary.sienaEffects <- function(object, includeOnly=TRUE,
     expandDummies=FALSE, ...)
 {
     if (!inherits(object, "sienaEffects"))
@@ -351,15 +348,12 @@ print.summary.sienaEffects <- function(x, fileName=NULL, ...)
     if (typeof(fileName)=="character")
     {
         sink(fileName, split=TRUE)
+        on.exit(sink()) # also after an error
     }
     print.data.frame(x)
     if (any(problem))
     {
         lapply(x1, print)
-    }
-    if (typeof(fileName)=="character")
-    {
-        sink()
     }
     invisible(x)
 }
@@ -473,7 +467,7 @@ updateSpecification <- function(effects.to, effects.from,
 	{
 	# look up the interacting main effects, and try to get information
 	# about which are the interacting effects.
-	    cat("Handling interactions ... ")
+	    sienaMessage("Handling interactions ... ")
 		efn1 <- prevEffects$effect1[inter]
 		efn2 <- prevEffects$effect2[inter]
 		efn3 <- prevEffects$effect3[inter]
@@ -560,7 +554,7 @@ updateSpecification <- function(effects.to, effects.from,
 		initv <- prevEffects[inter,"initialValue"]
 #browser()
         for (k in seq_along(inter)){
-			cat(k," ")
+			sienaMessage(k," ")
 			flush.console()
 			if (three[k])
 			{
@@ -593,7 +587,7 @@ updateSpecification <- function(effects.to, effects.from,
 				}
 			}
         }
-		cat("\n")
+		sienaMessage("\n")
     }
     effects.to
 }

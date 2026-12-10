@@ -36,6 +36,7 @@ public:
 	GwespFunction(std::string networkName,
 		EgocentricConfigurationTable * (NetworkCache::*pTable)() const,
 		double parameter) ;
+	using NetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

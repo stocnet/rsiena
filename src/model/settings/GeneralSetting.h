@@ -28,6 +28,7 @@ protected:
 
 	GeneralSetting();
 
+	using Setting::terminateSetting;
 	virtual void terminateSetting();
 
 private:

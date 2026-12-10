@@ -25,6 +25,7 @@ public:
 		std::string secondNetworkName, std::string covariateName, 
 		bool same, bool excludeMissing);
 		
+	using CovariateMixedNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

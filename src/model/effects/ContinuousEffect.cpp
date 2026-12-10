@@ -221,7 +221,7 @@ double BehaviorEffect::creationStatistic(int * difference,
 	double *currentValues)
 {
 	// Here we use a trick. The creation statistics are very similar to the
-	// endowmnent statistics, but instead of summing over all actors with
+	// endowment statistics, but instead of summing over all actors with
 	// decreasing values, we must now sum over all actors with increasing
 	// values. So we just reverse the differences and call the endowment
 	// statistic.

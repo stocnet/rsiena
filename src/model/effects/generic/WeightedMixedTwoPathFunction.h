@@ -24,6 +24,7 @@ public:
 	WeightedMixedTwoPathFunction(std::string firstNetworkName,
 		std::string secondNetworkName, std::string dyadicCovariateName, bool excludeMissing);
 
+	using DyadicCovariateMixedNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

@@ -27,6 +27,8 @@ class Cache;
 class IntAlterFunction
 {
 public:
+	virtual ~IntAlterFunction() {}
+
 	/**
 	 * Returns the value of this function for the given alter.
 	 */

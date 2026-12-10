@@ -73,8 +73,8 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 	{
 		stop("jobs must be a positive whole number")
 	}
-	windows <- .Platform$OS.type == "windows"
-	clang <- !windows && grepl("clang", rCmdConfig("CXX"))
+	on_windows <- .Platform$OS.type == "windows"
+	clang <- !on_windows && grepl("clang", rCmdConfig("CXX"))
 	if (pgo && clang)
 	{
 		## clang needs llvm-profdata for the profiles; not done here
@@ -107,7 +107,7 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 	bdir <- ltoCopySource(source, work)
 	makevars <- function(extra = character(0), final = TRUE)
 	{
-		c(oldMakevars, ltoMakevars(jobs, windows = windows, clang = clang,
+		c(oldMakevars, ltoMakevars(jobs, windows = on_windows, clang = clang,
 				extra = c(extra, if (final) extraFlags)),
 			if (final) extraMakevars)
 	}
@@ -174,7 +174,7 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 	## On Windows the DLL of a loaded package cannot be replaced.
 	sameLib <- normalizePath(dirname(pkgpath), winslash = "/",
 		mustWork = FALSE) == lib
-	if (windows && sameLib && pkgname %in% names(getLoadedDLLs()))
+	if (on_windows && sameLib && pkgname %in% names(getLoadedDLLs()))
 	{
 		library.dynam.unload(pkgname, pkgpath)
 	}
@@ -211,7 +211,7 @@ ltoInstall <- function(source = NULL, lib = NULL, jobs = NULL,
 	{
 		stop("the installation failed; see the messages above and the log ",
 			"files in ", normalizePath(logdir, winslash = "/"), ".",
-			if (windows) " Rtools must be installed.")
+			if (on_windows) " Rtools must be installed.")
 	}
 	if (!quiet)
 	{
@@ -301,14 +301,19 @@ ltoTraining <- function()
 		invisible(utils::capture.output(suppressMessages(suppressWarnings(
 						expr))))
 	}
+	## data and effect names written so that R CMD check sees no
+	## undefined variables (the function runs in a separate R)
+	s501 <- RSiena::s501
+	s502 <- RSiena::s502
+	s503 <- RSiena::s503
 	net <- sienaDependent(array(c(s501, s502, s503), dim = c(50, 50, 3)))
-	alc <- coCovar(s50a[, 1])
+	alc <- coCovar(RSiena::s50a[, 1])
 	dat <- sienaDataCreate(net, alc)
 	eff <- getEffects(dat)
-	eff <- includeEffects(eff, transTrip, transRecTrip, outAct, inPop,
-		verbose = FALSE)
-	eff <- includeEffects(eff, egoX, altX, simX, interaction1 = "alc",
-		verbose = FALSE)
+	eff <- includeEffects(eff, "transTrip", "transRecTrip", "outAct", "inPop",
+		character = TRUE, verbose = FALSE)
+	eff <- includeEffects(eff, "egoX", "altX", "simX", interaction1 = "alc",
+		character = TRUE, verbose = FALSE)
 	## method of moments: phases 1 to 3, scores and derivatives
 	run(siena(dat, eff, control_algo = set_algorithm_saom(seed = 11,
 				nsub = 2, n3 = 100), batch = TRUE, silent = TRUE))
@@ -330,9 +335,11 @@ ltoTraining <- function()
 	}
 	gd <- sienaGroupCreate(groups)
 	eg <- getEffects(gd)
-	eg <- setEffect(eg, density, random = TRUE, verbose = FALSE)
-	eg <- setEffect(eg, recip, random = TRUE, verbose = FALSE)
-	eg <- setEffect(eg, transTrip, verbose = FALSE)
+	eg <- setEffect(eg, "density", character = TRUE, random = TRUE,
+		verbose = FALSE)
+	eg <- setEffect(eg, "recip", character = TRUE, random = TRUE,
+		verbose = FALSE)
+	eg <- setEffect(eg, "transTrip", character = TRUE, verbose = FALSE)
 	run(multi_siena(data = gd, effects = eg,
 			control_algo = set_algorithm_saom(prML = 2, seed = 14),
 			control_mcmc = set_algorithm_mcmc(nprewarm = 2, nwarm = 3,
@@ -356,17 +363,7 @@ ltoFlagPath <- function(path)
 ##@ltoNote Utilities a message in color where the console shows colors
 ltoNote <- function(text)
 {
-	color <- nzchar(Sys.getenv("RSTUDIO")) || (isatty(stderr()) &&
-		.Platform$GUI != "Rgui" && !Sys.getenv("TERM") %in% "dumb")
-	if (nzchar(Sys.getenv("NO_COLOR")))
-	{
-		color <- FALSE
-	}
-	if (color)
-	{
-		text <- paste0("\033[1;36m", text, "\033[0m")
-	}
-	message(text)
+	message(colorLines(text, "cyan", consoleColor(stderr())))
 }
 
 ##@ltoSourceUrls Utilities where the source of an installed RSiena can be found
@@ -376,7 +373,7 @@ ltoNote <- function(text)
 ltoSourceUrls <- function(desc, repos = getOption("repos"))
 {
 	version <- desc$Version
-	file <- paste0(desc$Package, "_", version, ".tar.gz")
+	tarball <- paste0(desc$Package, "_", version, ".tar.gz")
 	if (identical(tolower(desc$RemoteType), "github") &&
 		!is.null(desc$RemoteSha) && !is.null(desc$RemoteUsername) &&
 		!is.null(desc$RemoteRepo))
@@ -402,8 +399,8 @@ ltoSourceUrls <- function(desc, repos = getOption("repos"))
 		}
 	}
 	repos <- sub("/+$", "", repos)
-	c(paste0(repos, "/src/contrib/", file),
-		paste0(repos, "/src/contrib/Archive/", desc$Package, "/", file))
+	c(paste0(repos, "/src/contrib/", tarball),
+		paste0(repos, "/src/contrib/Archive/", desc$Package, "/", tarball))
 }
 
 ##@ltoDownload Utilities download the first of urls that exists

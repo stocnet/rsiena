@@ -38,14 +38,11 @@ double DyadicCovariateReciprocityEffect::calculateContribution(
 	
 	if (this->inTieExists(alter))
 	{
-		if (this->constantCovariate() && !this->missing(ego, alter))
-		{
-			change = this->value(ego, alter);
-		}
-		else
-		{
-			change = this->value(ego, alter);
-		}
+		// There were two identical branches here, for a constant covariate
+		// without a missing value and otherwise; whether missing values
+		// were meant to be treated differently is open (see
+		// dev/MAINTAINERS_robert.md, 1.7).
+		change = this->value(ego, alter);
 	}
 		
 	return change;

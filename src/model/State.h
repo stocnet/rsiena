@@ -22,6 +22,10 @@ public:
 	State(EpochSimulation * pSimulation);
 	State();
 	virtual ~State();
+	// No copies: a copy of a state that owns its values would delete them
+	// a second time.
+	State(const State &) = delete;
+	State & operator=(const State &) = delete;
 
 	const Network * pNetwork(std::string name) const;
 	void pNetwork(std::string name, const Network * pNetwork);

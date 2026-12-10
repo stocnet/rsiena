@@ -71,7 +71,9 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 				nties[subs] <- atts$ones
 				if (gpatts$symmetric[net])
 				{
-					nties <- nties / 2
+					# (this halved all of nties, so the earlier groups again
+					# for each later one)
+					nties[subs] <- nties[subs] / 2
 				}
 				periodFromStart <- periodFromStart + data[[group]]$observations
 			}
@@ -81,17 +83,17 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 				format(nties, width=7),
 				format(round(missings, 3), nsmall=3, width=7))
 			startCol <- 1
-			text <- c("observation time", "density", "average degree",
+			row_labels <- c("observation time", "density", "average degree",
 				"number of ties", "missing fraction")
-			text <- c(format(text[1], width=24), format(text[-1], width=25))
-			eols <- rep("\n", length(text))
+			row_labels <- c(format(row_labels[1], width=24), format(row_labels[-1], width=25))
+			eols <- rep("\n", length(row_labels))
 			repeat
 			{
 				endCol <- startCol + 6
 				endCol <- min(endCol, nobs)
 				tmp3 <- rbind(format(startCol:endCol, width=7),
 					tmp[, startCol:endCol, drop=FALSE])
-				tmp2 <- cbind(text, tmp3, eols)
+				tmp2 <- cbind(row_labels, tmp3, eols)
 				Report(t(tmp2), sep="", outf)
 				startCol <- startCol + 7
 				if (startCol > nobs)
@@ -209,7 +211,8 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 						matchange[2, per] *
 							(matchange[3, per] + matchange[4, per]) )
 						{
-							Report(c("\nThis means that in period ", per,
+							Report(c("\nThis means that in period ",
+									per + periodFromStart,
 									", proportionately fewer 1-ties stayed 1,\n",
 									" than 0-ties became 1. A great reversal",
 									" of the network pattern!\n",
@@ -233,7 +236,7 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 			if (!bipartite)
 			{
 				Report("Directed dyad Counts:\n", outf)
-				if (valmin == 0 & valmax == 1)
+				if (valmin == 0 && valmax == 1)
 				{
 					Report(" observation    total    mutual    asymm.     null\n",
 						outf)
@@ -348,7 +351,7 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 				sep = "", outf)
 			myeff <- effects[effects$name == netnames[net],]
 			myrate <- myeff[myeff$shortName == "Rate",]
-			for (i in 1:nrow(myrate))
+			for (i in seq_len(nrow(myrate)))
 			{
 				Report(c(format(myrate$effectName[i], width=35),
 						format(round(myrate$initialValue[i], 4), nsmall=4,
@@ -362,17 +365,17 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 				Report(c(format(myobj$effectName, width=46),
 						format(round(untrimmed, 4), nsmall=4, width=10),
 						"\n"), outf)
+				# (the two messages were interchanged)
 				if (untrimmed > 3)
 				{
-					Report(c("The initial parameter value is very low.",
-							"It is truncated to -3. \n"), outf)
+					Report(c("The initial parameter value is very high.",
+							"It is truncated to 3.\n"), outf)
 				}
-				else
-					if (untrimmed < -3)
-					{
-						Report(c("The initial parameter value is very high.",
-								"It is truncated to 3.\n"), outf)
-					}
+				else if (untrimmed < -3)
+				{
+					Report(c("The initial parameter value is very low.",
+							"It is truncated to -3.\n"), outf)
+				}
 			}
 		}
 		Report("\n", outf)
@@ -427,7 +430,7 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 				}
 				periodFromStart <- periodFromStart + atts$netdims[3]
 			}
-			for (i in 1:nrow(vals))
+			for (i in seq_len(nrow(vals)))
 			{
 				Report(c(format(i - 1 + minval, width=3), rep(" ", 13),
 						format(vals[i, ], width=6), "\n"), sep="", outf)
@@ -531,10 +534,13 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 					ups <- mytab[numvals > 0]
 					downs <- mytab[numvals < 0]
 					constants <- mytab[numvals == 0]
-					averageup <- sum(ups * numvals[numvals > 0]) / length(ups)
+					# Averages over actors: the table counts the actors per
+					# value of the change (these divided by the number of
+					# distinct values, and the total ignored the counts).
+					averageup <- sum(ups * numvals[numvals > 0]) / sum(ups)
 					averagedown <- sum(downs * numvals[numvals < 0]) /
-																  length(downs)
-					averagechange <- sum(numvals) / length(numvals != 0) 
+						sum(downs)
+					averagechange <- sum(mytab * numvals) / sum(mytab)
 					Report(c(format(i + periodFromStart, width=3),
 						"  =>", format(i + 1 + periodFromStart, width=3),
 						format(sum(downs), width=14),
@@ -599,6 +605,6 @@ printInitialDescription <- function(data, effects, modelName="Siena",
 		initialContinuous()
 	}
 	Report(c("Initialisation of data set <<", dataname,
-			">> executed succesfully.\n"), sep="", outf)
+			">> executed successfully.\n"), sep="", outf)
 }
 

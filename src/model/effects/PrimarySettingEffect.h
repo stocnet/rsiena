@@ -30,6 +30,7 @@ class PrimarySettingEffect : public NetworkWithPrimaryEffect
 public:
 	PrimarySettingEffect(const EffectInfo * pEffectInfo,
 		bool difference, bool logar, bool root, bool inv);
+	using NetworkWithPrimaryEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 

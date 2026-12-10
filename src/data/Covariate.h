@@ -38,6 +38,7 @@ class Covariate : public NamedObject
 {
 public:
 	Covariate(std::string name, const ActorSet * pActorSet);
+	virtual ~Covariate() {}
 
 	const ActorSet * pActorSet() const;
 

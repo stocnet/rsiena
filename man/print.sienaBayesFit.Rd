@@ -11,7 +11,8 @@
 
 \method{summary}{sienaBayesFit}(object, nfirst=NULL, allGroups=FALSE, ...)
 
-\method{print}{summary.sienaBayesFit}(x, nfirst=NULL, allGroups=FALSE, ...)
+\method{print}{summary.sienaBayesFit}(x, nfirst=x$summaryNfirst,
+    allGroups=isTRUE(x$summaryAllGroups), ...)
 
 multi_siena_table(x, nfirst=NULL, d=3,
     filename=paste(deparse(substitute(x)),'.tex',sep=""), align=TRUE)
@@ -33,7 +34,9 @@ plotPostMeansMDS(x=NULL, pm=NULL, pmonly=1, dim=2,  method=1, excludeRates=TRUE,
       properties of the chain; i.e., the first element for which
       it is assumed that convergence has occurred. If \code{NULL},
       the value \code{x$nwarm+1} will be used.}
-  \item{allGroups}{Logical: whether to print results for each group.}
+  \item{allGroups}{Logical: whether to print results for each group.
+      For \code{print.summary.sienaBayesFit}, \code{nfirst} and
+      \code{allGroups} default to the values given to \code{summary}.}
   \item{pm}{In \code{plotPostMeansMDS}, at least one of \code{x} or \code{pm}
       should be given.\cr
       If \code{pm} is not \code{NULL}, it should be an earlier obtained result of
@@ -64,8 +67,12 @@ plotPostMeansMDS(x=NULL, pm=NULL, pmonly=1, dim=2,  method=1, excludeRates=TRUE,
   The function \code{print.sienaBayesFit} prints results (estimated posterior means,
   posterior standard deviations, and percentiles) of a Bayesian analysis, as resulting
   from function \code{\link{multi_siena}}.\cr
-  The function \code{summary.sienaBayesFit} prints more extensive results,
-  including groupwise results.\cr
+  The function \code{summary.sienaBayesFit} returns an object of class
+  \code{summary.sienaBayesFit}; its print method gives more extensive results,
+  including the prior, the algorithm, the acceptance proportions, and
+  (with \code{allGroups=TRUE}) groupwise results.
+  As for \code{summary} of other fits, typing \code{summary(x)} prints it,
+  and \code{s <- summary(x)} stores it without printing.\cr
   The columns "cred. from" and "cred. to" give the left and right end points
   of the estimated 95 percent credibility interval for the parameters, and the
   column "p" gives the estimated posterior probability that the parameter is
@@ -101,9 +108,13 @@ plotPostMeansMDS(x=NULL, pm=NULL, pmonly=1, dim=2,  method=1, excludeRates=TRUE,
   \code{\link{sienaBayesFit}} object.
 }
 \value{
+  \code{summary.sienaBayesFit} returns \code{object} with class
+  \code{c("summary.sienaBayesFit", class(object))} and components
+  \code{summaryNfirst} and \code{summaryAllGroups} (the arguments).
+
   The function \code{shortBayesResults} produces a data frame containing
   posterior means and between-group standard deviations, and
-  95 percent crdibility intervals.
+  95 percent credibility intervals.
   This is meant to be a component for use in other functions.\cr
   Of this data frame, variables "name" to "effectName" are as in a
   \code{\link{sienaEffects}} object;
@@ -164,7 +175,7 @@ alg.ml <- set_algorithm_saom(prML=2, seed=1234)
 Mu <- c(1,-1,0.5,0.2)
 Sig <- matrix(0,4,4)
 diag(Sig) <- 0.09
-alg_mcmc <- set_algorithm_mcmc(nprewarm=10, nwarm=25, nmain=100, 
+alg_mcmc <- set_algorithm_mcmc(nprewarm=10, nwarm=25, nmain=60, 
        nrunMHBatches=2, nImproveMH=0, initgainGroupwise=0)
 # Estimate: 
 (multi_ans <- multi_siena(data=multiData, effects=eff.p, 
@@ -173,10 +184,10 @@ alg_mcmc <- set_algorithm_mcmc(nprewarm=10, nwarm=25, nmain=100,
        reductionFactor=0.1,
        silentstart=FALSE, saveFreq=0))
 # If one would assume that convergence was reached 
-# by iteration 30 out of 25+40=65:
+# by iteration 30 out of 25+60=85:
 print(multi_ans, nfirst=30)
 summary(multi_ans)
-siena_table(multi_ans, fileName="results.html", type="html", d=3)
+siena_table(multi_ans, fileName=tempfile(fileext=".html"), type="html", d=3)
 shortBayesResults(multi_ans)
 pm <- extract_posteriorMeans(multi_ans)
 ppm <- plotPostMeansMDS(multi_ans, pm=pm, method=3)

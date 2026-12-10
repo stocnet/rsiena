@@ -42,6 +42,7 @@ class DyadicCovariateAndNetworkBehaviorEffect : public NetworkDependentBehaviorE
 {
 public:
 	DyadicCovariateAndNetworkBehaviorEffect(const EffectInfo * pEffectInfo);
+	using NetworkDependentBehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

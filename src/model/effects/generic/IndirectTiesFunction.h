@@ -1,5 +1,5 @@
 /******************************************************************************
- * SIENA: Simulation Outvestigation for Empirical Network Analysis
+ * SIENA: Simulation Investigation for Empirical Network Analysis
  *
  * Web: http://www.stats.ox.ac.uk/~snijders/siena/
  *
@@ -44,6 +44,7 @@ public:
 	virtual ~IndirectTiesFunction();
 
 
+	using NetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

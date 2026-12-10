@@ -39,6 +39,7 @@ public:
 	ConstantFunction(double constant);
 	ConstantFunction(std::string variableName, ConstantType constantType);
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

@@ -43,7 +43,7 @@ ChangingCovariate::ChangingCovariate(std::string name,
 		}
 	}
 	this->lmin = numeric_limits<double>::max();
-	this->lmax = numeric_limits<double>::min();
+	this->lmax = numeric_limits<double>::lowest(); // min() is the smallest positive double
 }
 
 

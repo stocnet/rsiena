@@ -37,9 +37,11 @@ class BothDegreesEffect : public NetworkEffect
 public:
 	BothDegreesEffect(const EffectInfo * pEffectInfo, bool centered);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 	virtual double calculateContribution(int alter) const;
+	using NetworkEffect::endowmentStatistic;
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 
 

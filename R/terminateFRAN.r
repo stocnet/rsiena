@@ -14,8 +14,10 @@ terminateFRAN <- function(z, x)
 		  }
 			else 
 			{ 
-			  z$covtheta[z$posj[-which(z$requestedEffects$type=="gmm")], ] <- z$covtheta[z$posj[-which(z$requestedEffects$type=="gmm")], ] * z$rate
-			  z$covtheta[, z$posj[-which(z$requestedEffects$type=="gmm")]] <- z$covtheta[,z$posj[-which(z$requestedEffects$type=="gmm")] ] * z$rate  
+			  ## covtheta has no rows for the gmm statistics
+			  posj <- z$posj[z$requestedEffects$type != "gmm"]
+			  z$covtheta[posj, ] <- z$covtheta[posj, ] * z$rate
+			  z$covtheta[, posj] <- z$covtheta[, posj] * z$rate
 			}
 		}	
     }
@@ -31,7 +33,7 @@ terminateFRAN <- function(z, x)
     if (sum(z$test))
     {
         z$fra <- colMeans(z$sf, na.rm=TRUE)
-		z$redundant <- (z$fix & (!z$test))
+		z$redundant <- (z$fixed & (!z$test))
         ans <- ScoreTest(z$pp, z$dfra, z$msf, z$fra, z$test, z$redundant, x$maxlike)
         z <- c(z, ans)
         TestOutput(z, x)

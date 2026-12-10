@@ -33,6 +33,7 @@ class MixedOnlyTwoPathEffect : public MixedNetworkEffect
 public:
 	MixedOnlyTwoPathEffect(const EffectInfo * pEffectInfo);
 
+	using MixedNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 			State * pState, int period, Cache * pCache);
 	virtual double calculateContribution(int alter) const;

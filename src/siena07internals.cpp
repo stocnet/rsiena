@@ -500,19 +500,27 @@ void setupOneModeGroup(SEXP ONEMODEGROUP, Data * pData)
 			// asserts
 			if (id.length() == 0) Rf_error("settings id should not be empty");
 			if (type.length() == 0) Rf_error("settings type should not be empty");
-			// add it
-			Rprintf("%s %s %s %s\n", id.c_str(), type.c_str(), covar.c_str(), only.c_str());
+			// add it (this printed each setting to the console; removed)
 			pNetData->addSettingName(id, type, covar, permType);
 		}
 
-		// check first two setting types
+		// The first setting must be the universal one and the second the
+		// primary one: StatisticCalculator::calcDifferences and the settings
+		// of NetworkVariable rely on these positions (createSettings() in R
+		// makes them so).
 		if (pNetData->rSettingNames().size() == 1) {
-			Rf_error("if setting are present use universal and primary");
+			Rf_error("Settings of network %s: with settings, the first must "
+				"have type 'universal' and the second type 'primary' (see "
+				"RSiena:::createSettings()); there is only one.", cname);
 		} else if (pNetData->rSettingNames().size() >= 2) {
 			if (pNetData->rSettingNames().at(0).getSettingType() != "universal")
-				Rf_error("first setting should be type=universal");
+				Rf_error("Settings of network %s: the first setting must have "
+					"type 'universal', not '%s' (see RSiena:::createSettings()).", cname,
+					pNetData->rSettingNames().at(0).getSettingType().c_str());
 			if (pNetData->rSettingNames().at(1).getSettingType() != "primary")
-				Rf_error("second setting should be type=primary");
+				Rf_error("Settings of network %s: the second setting must have "
+					"type 'primary', not '%s' (see RSiena:::createSettings()).", cname,
+					pNetData->rSettingNames().at(1).getSettingType().c_str());
 		}
 
 		pNetData->symmetric(*(LOGICAL(symmetric)));
@@ -1005,7 +1013,7 @@ void setupConstantCovariateGroup(SEXP COCOVARGROUP, Data *pData)
 		int numberNetworks = Rf_length(simMeans);
 		for (int net = 0; net < numberNetworks; net++)
 		{
-			pConstantCovariate->similarityMeans(REAL(simMean)[net],
+			pConstantCovariate->similarityMeans(REAL(simMeans)[net],
 					CHAR(STRING_ELT(simNames, net)));
 		}
 		SEXP range;
@@ -1161,7 +1169,7 @@ void setupChangingCovariateGroup(SEXP VARCOVARGROUP, Data *pData)
 		int numberNetworks = Rf_length(simMeans);
 		for (int net = 0; net < numberNetworks; net++)
 		{
-			pChangingCovariate->similarityMeans(REAL(simMean)[net],
+			pChangingCovariate->similarityMeans(REAL(simMeans)[net],
 					CHAR(STRING_ELT(simNames, net)));
 		}
 		SEXP range;
@@ -1396,11 +1404,12 @@ void setupExogenousEventSet(SEXP EXOGEVENTSET, Data *pData)
 
 	int nActors = pActorSet->n();
 	int *active = LOGICAL(ACTIVES);
-	for (int period = 0; period < pData->observationCount(); period++)
+	for (int observation = 0; observation < pData->observationCount();
+		observation++)
 	{
-		for (int actor = 0; actor < nActors; actor++)
+		for (int a = 0; a < nActors; a++)
 		{
-			pData->active(pActorSet, actor, period, *active);
+			pData->active(pActorSet, a, observation, *active);
 			active++;
 		}
 

@@ -36,6 +36,7 @@ public:
 	InStarsTimesDegreesFunction(std::string firstNetworkName,
 			std::string secondNetworkName, double parameter);
 
+	using MixedNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

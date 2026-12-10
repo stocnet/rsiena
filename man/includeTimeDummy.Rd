@@ -9,7 +9,8 @@
 
 \usage{
 includeTimeDummy(myeff, ..., timeDummy="all", depvar=myeff$name[1], 
-       type="eval", covar1="", covar2="", include=TRUE, character=FALSE)
+       type="eval", covar1="", covar2="", include=TRUE, character=FALSE,
+       verbose=TRUE)
 }
 \arguments{
   \item{myeff}{A Siena effects object as created by 
@@ -32,6 +33,7 @@ includeTimeDummy(myeff, ..., timeDummy="all", depvar=myeff$name[1],
    Name of variable where needed to completely identify the
    effects e.g. covariate name or behavior variable name.}
   \item{character}{Boolean: are the effect names character strings or not}
+  \item{verbose}{Boolean: should the altered effects be shown.}
 }
 \details{
   The arguments (\ldots, \code{name, covar1, covar2})
@@ -54,6 +56,12 @@ includeTimeDummy(myeff, ..., timeDummy="all", depvar=myeff$name[1],
   For the outdegree effect this is just the ego effect of the time dummies.
   If \dots does not include the outdegree effect, then still this
   ego effect will be created, but its parameter will be fixed to 0.
+  Behavior variables work in the same way, with the effect of the time
+  dummy on the behavior (\code{effFrom}) instead of the ego effect, and the
+  linear shape effect (\code{linear}) instead of the outdegree effect;
+  for example \code{includeTimeDummy(myeff, avAlt, depvar="drinking",
+  covar1="friends", timeDummy="2")} gives the interaction of
+  \code{avAlt} with the dummy for period 2.
 
   An alternative to the use of \code{\link{includeTimeDummy}}
   is to define time-dependent actor covariates (dummy variables or other
@@ -71,7 +79,9 @@ includeTimeDummy(myeff, ..., timeDummy="all", depvar=myeff$name[1],
 \value{
     An updated version of \code{myeff}, with the \code{timeDummy}
     column for one or more rows updated.
-    Details of the rows altered will be printed.
+    Details of the rows altered are shown as a message, as for
+    \code{\link{includeEffects}}, unless \code{verbose=FALSE};
+    \code{suppressMessages()} also silences them.
 }
 
 \references{See \url{https://www.stats.ox.ac.uk/~snijders/siena/}

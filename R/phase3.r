@@ -210,7 +210,9 @@ phase3.2 <- function(z, x, ...)
 			}
 			gamma <- z$dfra[,-which(z$gmmEffects==TRUE)]
 			B0 <- t(gamma) %*% W
-			B <- solve(diag(sqrt(rowSums(B0*B0)))) %*% B0 # Row-normalized matrix B
+			# Row-normalized matrix B (as in phase 1: diag() of one number is an
+			# identity matrix of that size)
+			B <- B0 / sqrt(rowSums(B0*B0))
 			D0 <- B%*%gamma # Matrix D = B * gammaT 
 # I (TS) think the following is superfluous, because z$dinvv is never used in Phase 3.
 			if (inherits(try(D0inv <- solve(D0), silent=TRUE),
@@ -469,12 +471,12 @@ phase3.2 <- function(z, x, ...)
 	{
 		z$nGroup <- 1
 		
-		if (ifelse(is.null(x$thermo), FALSE, x$thermo))
+		if (isTRUE(x$thermo))
 		{
 			z <- thermo(z,x,subphase=4, ...) 
 		}
 		
-		if (ifelse(is.null(x$bridge1), FALSE, x$bridge1))
+		if (isTRUE(x$bridge1))
 		{
 			z <- bridge1(z,x,subphase=4, ...)
 		}
@@ -507,11 +509,11 @@ CalculateDerivative3<- function(z,x)
 			z$dfras, z$sscs, z$sf2s, z$sf2.byIteration, z$Phase3nits)
 		if (any(diag(dfra) < 0))
 		{
-			sub <- which(diag(dfra) < 0)
-			dfra[sub,] <- 0
-			dfra[,sub] <- 0
-			diag(dfra)[sub] <- 1
-			Report(c("Warning: diagonal element(s)", sub,
+			negative_diag <- which(diag(dfra) < 0)
+			dfra[negative_diag,] <- 0
+			dfra[,negative_diag] <- 0
+			diag(dfra)[negative_diag] <- 1
+			Report(c("Warning: diagonal element(s)", negative_diag,
 					" of derivative matrix < 0\n"), cf)
 		}
 			if (z$sf2.byIteration)
@@ -522,19 +524,17 @@ CalculateDerivative3<- function(z,x)
 			{
 				scores <- z$scores
 			}
-			for (i in 1:z$pp)
+			suppressWarnings(for (i in 1:z$pp)
 			{
-				oldwarn <- getOption("warn")
-				options(warn = -1)
-				if ((var(scores[,i]) > 0)&&(var(z$sf[,i]) > 0))
+				# (isTRUE: with one iteration the variances are NA)
+				if (isTRUE(var(scores[,i]) > 0) && isTRUE(var(z$sf[,i]) > 0))
 				{
 					z$regrCoef[i] <- cov(z$sf[,i], scores[,i])/var(scores[,i])
 					z$regrCor[i] <- cor(z$sf[,i], scores[,i])
 				}
 				if (is.na(z$regrCor[i])){z$regrCor[i] <- 0}
 				if (is.na(z$regrCoef[i])){z$regrCoef[i] <- 0}
-				options(warn = oldwarn)
-			}
+			})
 		if (x$dolby)
 		{
 			estMeans <- estMeans - (z$regrCoef * colMeans(scores))
@@ -549,7 +549,7 @@ CalculateDerivative3<- function(z,x)
 		z$diver[abs(diag(dfra)) < 1e-6] <- TRUE
 	}
 	z$msf <- cov(z$sf)
-	z$dfra1 <- z$dfra
+	z$dfra1 <- z[["dfra"]]
 	z$dfra <- dfra
 	if (x$simOnly)
 	{
@@ -620,8 +620,12 @@ PotentialNR <-function(z,x,MakeStep=FALSE)
 	PrtOutMat(z$dfrac, cf)
 	Report('inverse of dfra :\n', cf)
 	PrtOutMat(z$dinv, cf)
-	try(if (x$errorMessage.cov > '') {Report(z$errorMessage.cov, cf)}, silent=TRUE)
-	# "Try" for downward compatilibity
+	# (z$: x$errorMessage.cov does not exist, so the message was never
+	# written)
+	if (isTRUE(z$errorMessage.cov > ''))
+	{
+		Report(c(z$errorMessage.cov, '\n'), cf)
+	}
 	Report(c('A full Quasi-Newton-Raphson step after phase 3\n',
 			'would add the following numbers to the parameters, yielding ',
 			'the following results:\n'), sep='', cf)
@@ -739,11 +743,13 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 		{
 			if (is.null(writefreq))
 			{
-				if (nit == nits[2])
+				# (length: with n3 = 1, nits[2] is NA, and this stopped
+				# with "missing value where TRUE/FALSE needed")
+				if (length(nits) > 1 && nit == nits[2])
 				{
 					z$time1 <- proc.time()[[3]]
 				}
-				else if (nit == nits11)
+				else if (nit == nits11 && !is.null(z$time1))
 				{
 					time1 <- proc.time()[[3]] - z$time1
 					if (time1 > 1e-5)
@@ -999,11 +1005,8 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 					{
 						z$sscs <- z$sscs + zz$sc
 						z$scores[z$nit,] <- colSums(zz$sc)
-						# z$dfras + rowSums(sapply(1:nWaves, function(j){outer(zz$sc[j,], zz$fra[j, ])}))
-						for (j in 1:nWaves)
-						{
-							z$dfras <- z$dfras + outer(zz$sc[j,], zz$fra[j, ])
-						}
+						# the sum over waves of outer(sc[j, ], fra[j, ])
+						z$dfras <- z$dfras + crossprod(zz$sc, zz$fra)
 					}
 				}
 			}
@@ -1021,10 +1024,7 @@ doPhase1or3Iterations <- function(phase, z, x, zsmall, xsmall, nits, nits6=0,
 						{
 							z$sscs <- z$sscs + zz[[i]]$sc
 							z$scores[z$nit + (i - 1), ] <- colSums(zz[[i]]$sc)
-							for (j in 1:nWaves)
-							{
-								z$dfras <- z$dfras + outer(zz[[i]]$sc[j,], zz[[i]]$fra[j, ])
-							}
+							z$dfras <- z$dfras + crossprod(zz[[i]]$sc, zz[[i]]$fra)
 						}
 					}
 				}

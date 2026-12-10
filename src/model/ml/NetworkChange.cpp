@@ -66,7 +66,7 @@ void NetworkChange::makeChange(DependentVariable * pVariable)
 	if (!this->diagonal())
 	{
 		NetworkVariable * pNetworkVariable =
-			dynamic_cast<NetworkVariable *>(pVariable);
+			static_cast<NetworkVariable *>(pVariable);
 		int oldValue = pNetworkVariable->pNetwork()->tieValue(this->ego(),
 			this->lalter);
 		if (pVariable->pUndoLog())
@@ -89,7 +89,7 @@ void NetworkChange::undoChange(DependentVariable * pVariable)
 	if (!this->diagonal())
 	{
 		Network * pNetwork =
-			dynamic_cast<NetworkVariable *>(pVariable)->pNetwork();
+			static_cast<NetworkVariable *>(pVariable)->pNetwork();
 		pNetwork->setTieValue(this->ego(), this->lalter,
 			1 - pNetwork->tieValue(this->ego(), this->lalter));
 	}

@@ -30,6 +30,7 @@ class PrimaryCompressionEffect : public NetworkWithPrimaryEffect
 public:
 	PrimaryCompressionEffect(const EffectInfo * pEffectInfo,
 		bool inside, bool useSize);
+	using NetworkWithPrimaryEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 

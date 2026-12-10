@@ -47,6 +47,7 @@ public:
 	IndegreePopularityEffect(const EffectInfo * pEffectInfo,		
 								bool root, bool centered);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 	virtual double calculateContribution(int alter) const;

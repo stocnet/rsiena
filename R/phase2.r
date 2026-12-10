@@ -23,7 +23,7 @@ storeinFRANstore <- function(...)
 ##@phase2.1 siena07 Start phase 2
 phase2.1<- function(z, x, ...)
 {
-		if (ifelse(is.null(x$phase2imp),FALSE,x$phase2imp))
+		if (isTRUE(x$phase2imp))
 		{
 			z$addChainToStore <- TRUE
 			z$nbrNodes <- 1
@@ -120,7 +120,6 @@ proc2subphase <- function(z, x, subphase, ...)
 		## cat(z$thav, z$theta, '\n')
 		z$prod0 <- rep(0, z$pp)
 		z$prod1 <- rep(0, z$pp)
-		functionAv <- 0
 		## ###############################################
 		## do the iterations for this repeat of this subphase
 		## ##############################################
@@ -284,7 +283,7 @@ doIterations<- function(z, x, subphase,...)
 
 		if (z$int == 1) ## then no parallel runs at this level
 		{
-			if (ifelse(is.null(x$phase2imp),FALSE,x$phase2imp))
+			if (isTRUE(x$phase2imp))
 			{
 				zz <- x$FRAN(zsmall, xsmall,  returnLoglik=TRUE, returnChains=TRUE)
 				z$myloglik2 <- c(z$myloglik2, sum(zz$loglik))
@@ -416,7 +415,10 @@ doIterations<- function(z, x, subphase,...)
 			  {
 			    maxRatio <-
 			      max(sqrt((t(fra[!z$fixed & !z$gmmEffects]) %*% z$sf.invcov %*% fra[!z$fixed & !z$gmmEffects]) /
-			                 (z$pp-sum(!z$fixed & !z$gmmEffects)))) 
+			                 (z$pp-sum(!z$fixed & !z$gmmEffects))))
+			    # (Not the number of estimated parameters, as without GMoM;
+			    # dividing by that made convergence worse in
+			    # tests/newparallel.R. See dev/MAINTAINERS_robert.md.)
 			   }
 				# the max() is just to turn the (1,1) matrix into a number.
 			}
@@ -461,7 +463,7 @@ doIterations<- function(z, x, subphase,...)
 				  {
 				    change <- (as.vector(z$dinvv %*% fra))*pmin(z$standardization, 1)
 				    changestep <- rep(0,z$pp)
-				    changestep[!z$gmmEffect] <- change
+				    changestep[!z$gmmEffects] <- change
 				  }
 				}
 				else
@@ -472,10 +474,10 @@ doIterations<- function(z, x, subphase,...)
 				  }
 				  else
 				  {
-				    changestep <- (as.vector(z$dinvv %*% fra))*z$standardization
+				    # (change was not computed here: "object 'change' not found")
+				    change <- (as.vector(z$dinvv %*% fra))*z$standardization
 				    changestep <- rep(0,z$pp)
-				    changestep[!z$gmmEffect] <- change
-		
+				    changestep[!z$gmmEffects] <- change
 				  }
 				}
 			}
@@ -490,7 +492,7 @@ doIterations<- function(z, x, subphase,...)
 		  	{
 			    change <- (as.vector(z$dinvv %*% fra))
 			    changestep <- rep(0,z$pp)
-			    changestep[!z$gmmEffect] <- change 
+			    changestep[!z$gmmEffects] <- change 
 			}
 			else
 			{
@@ -534,18 +536,18 @@ doIterations<- function(z, x, subphase,...)
 		{
 			if (max(abs(z$theta[!z$fixed])) > z$thetaBound)
 			{
-				cat("The update steps have led to a parameter with maximum absolute value", 
+				sienaMessage("The update steps have led to a parameter with maximum absolute value", 
 						max(abs(z$theta[!z$fixed])), 
 						",\nwhich is larger than thetaBound =", z$thetaBound, ".\n")
 				larger <- rep("", length(z$theta))
 				# abs(theta) > bound; was abs(theta > bound), which marked only
 				# large positive parameters
 				larger[((!z$fixed)&(abs(z$theta) > z$thetaBound))] <- " *****"
-				print(cbind(z$requestedEffects$effectName, round(z$theta, 4), larger), quote=FALSE)
+				sienaPrint(cbind(z$requestedEffects$effectName, round(z$theta, 4), larger), quote=FALSE)
 				if (interactive())
 				{
-					cat("If you wish to continue estimation in this session,")
-					cat("\ngive a higher value for thetaBound.\n")
+					sienaMessage("If you wish to continue estimation in this session,")
+					sienaMessage("\ngive a higher value for thetaBound.\n")
 					thetaBound0 <- z$thetaBound
 					z$thetaBound <- as.numeric(readline(prompt="Give a number: "))
 					if (is.na(z$thetaBound)) 
@@ -554,7 +556,7 @@ doIterations<- function(z, x, subphase,...)
 					}
 					if (z$thetaBound > thetaBound0)
 					{
-						cat("OK, estimation continues.\n")
+						sienaMessage("OK, estimation continues.\n")
 						flush.console()
 					}
 					else
@@ -577,7 +579,7 @@ doIterations<- function(z, x, subphase,...)
 			zsmall$theta <- z$theta
 		}
 	
-		if (ifelse(is.null(x$phase2imp),FALSE,x$phase2imp))
+		if (isTRUE(x$phase2imp))
 		{
 			z$thetaList[[z$nCount]] <- z$theta
 			z$nCount <- z$nCount + 1
@@ -601,9 +603,9 @@ doIterations<- function(z, x, subphase,...)
 			}
 		}
 	}
-	if (ifelse(is.null(x$phase2imp),FALSE,x$phase2imp))
+	if (isTRUE(x$phase2imp))
 	{
-		cat(z$nit)
+		sienaMessage(z$nit)
 		z$nAll <- c(z$nAll, z$nit)
 		if (subphase==x$nsub)
 		{

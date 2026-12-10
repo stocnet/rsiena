@@ -43,9 +43,9 @@ simulate.sienaBayesFit <- function(object, nsim = 1, seed = NULL, data,
 	i <- 0
     flush.console()
 	for (g in groups){	
-		cat('.')
+		sienaMessage('.')
 		if ((i %% 10)==0){
-			cat(g,'\n')
+			sienaMessage(g,'\n')
 		}
 		i <- i+1
 		xd1 <- data[[g]]
@@ -54,15 +54,11 @@ simulate.sienaBayesFit <- function(object, nsim = 1, seed = NULL, data,
 		reff[reff$groupName == reff$groupName[1], 'groupName'] <- effs1$groupName[1]
 		effs1 <- update_specification(effs1, reff, object$effects)
 # Construct matrix of parameter values for simulations
-		thetaValues0.g <- object$ThinParameters[nstart + (1:nsim)*thin,g,]
-		# (Step 28) only the periods this group has
+		# (Step 28) only the periods this group has;
+		# matrix(): with nsim = 1 the row was dropped to a vector
 		keep <- !is.na(bayesGroupSlots(object, g))
-		if (!all(keep))
-		{
-			thetaValues0.g <- matrix(object$ThinParameters[nstart + (1:nsim)*thin,
+		thetaValues.g <- matrix(object$ThinParameters[nstart + (1:nsim)*thin,
 				g, keep], nsim, sum(keep))
-		}
-		thetaValues.g <- thetaValues0.g
 		sim_algo <- set_algorithm_saom(cond=FALSE, simOnly=TRUE, seed=seed, 
 								nsub=0, n3=nsim, thetaValues=thetaValues.g)
 		ans <- siena(data=xd1, effects=effs1, control_algo=sim_algo,
@@ -70,7 +66,7 @@ simulate.sienaBayesFit <- function(object, nsim = 1, seed = NULL, data,
 		ans$nact <- length(xd1$nodeSets[[1]])
 		anslist[[i]] <- ans
 	}
-	cat('\n')
+	sienaMessage('\n')
     anslist
 }
 

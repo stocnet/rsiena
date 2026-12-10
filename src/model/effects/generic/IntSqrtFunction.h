@@ -27,6 +27,7 @@ public:
 	IntSqrtFunction(AlterFunction * pFunction);
 	virtual ~IntSqrtFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

@@ -13,7 +13,7 @@ PrintReport <- function(z, x)
 {
 	types <- attr(z$f, "types")
 	Report('\n\n', outf)
-	if ((x$nsub == 0)&(x$simOnly))
+	if (x$nsub == 0 && x$simOnly)
 	{
 		Heading(2, outf, "Simulation Results.")
 	}
@@ -23,7 +23,7 @@ PrintReport <- function(z, x)
 	}
 	if (!z$OK)
 	{
-	Report("Error end of estimation algorithm", outf)
+	Report("Error end of estimation algorithm\n", outf)
 	}
 	else
 	{
@@ -71,7 +71,7 @@ PrintReport <- function(z, x)
 			{
 				nn <- length(z$rate)
 				nnstr <- format(as.character(1:nn),width=2,justify='left')
-				if (z$f$nDepvars == 1 || is.null(z$f$nDepvars))
+				if (is.null(z$f$nDepvars) || z$f$nDepvars == 1)
 				{
 					tmp <- paste(' 0.', nnstr, ' Rate parameter period ',
 									1:nn, '  ',
@@ -92,119 +92,69 @@ PrintReport <- function(z, x)
 			Report('\nOther parameters:\n', outf)
 			Report('\nOther parameters:\n', bof)
 		}
-		nBehavs <- sum(types == "behavior")
+		# Effects shown: without the GMoM statistics. One vector for all
+		# columns; before, the "fixed" labels with GMoM were indexed over
+		# all effects into the shorter vector of shown ones, and with
+		# simOnly the estimates were not shortened.
+		shown <- if (gmm(x)) !z$gmmEffects else rep(TRUE, z$pp)
+		netTypes <- z$requestedEffects$netType
+		isBehav <- netTypes %in% c("behavior", "continuous")
+		nBehavs <- sum(types %in% c("behavior", "continuous"))
 		nNetworks <- length(types) - nBehavs
 		if (nBehavs > 0 && nNetworks > 0)
 		{
 			Report("Network Dynamics\n", outf)
 		}
-		if (!x$simOnly & !gmm(x))
+		if (!x$simOnly)
 		{
-			ses <- ifelse(diag(z$covtheta) >= 0.0 | z$fixed,
-					paste('  (', sprintf("%9.4f",sqrt(diag(z$covtheta))),
+			fixedShown <- z$fixed[shown]
+			okVar <- diag(z$covtheta) >= 0.0 | fixedShown
+			ses <- ifelse(okVar,
+					paste('  (', sprintf("%9.4f", sqrt(diag(z$covtheta))),
 										 ')', sep=''), '  ---')
-			if (!all(z$fixed))
+			if (!all(fixedShown))
 			{
-				ses[z$fixed] <- '  (  fixed  )'
+				ses[fixedShown] <- '  (  fixed  )'
 			}
-			theta <- ifelse(diag(z$covtheta) >= 0.0 | z$fixed,
-					sprintf("%9.4f",z$theta),
-					' ---')
-		}
-		else if (!x$simOnly & gmm(x))
-		{ 
-		  ses <- ifelse(diag(z$covtheta) >= 0.0 | z$fixed[-which(z$gmmEffects==TRUE)],
-		                paste('  (', sprintf("%9.4f",sqrt(diag(z$covtheta))),
-		                      ')', sep=''), '  ---')
-		  if (!all(z$fixed))
-		  { 
-		    ses[which(z$fixed & !z$gmmEffects)] <- '  (  fixed  )'
-		  }
-		  theta <- ifelse(diag(z$covtheta) >= 0.0 | z$fixed[-which(z$gmmEffects==TRUE)],
-		                  sprintf("%9.4f",z$theta[-which(z$gmmEffects==TRUE)]),
-		                  ' ---')
+			theta <- ifelse(okVar, sprintf("%9.4f", z$theta[shown]), ' ---')
 		}
 		else
 		{
-			theta <- sprintf("%9.4f",z$theta)
+			theta <- sprintf("%9.4f", z$theta[shown])
+			ses <- rep('  ', sum(shown))
 		}
-		if (nBehavs > 0)
+		behIndex <- which(netTypes == "behavior")
+		behNames <- unique(z$requestedEffects$name[behIndex])
+		if (length(behNames) > 1)
 		{
-			behEffects <-
-			z$requestedEffects[z$requestedEffects$netType == 'behavior',]
-			behNames <- unique(behEffects$name)
-			if (nBehavs > 1)
-			{
-				behEffects$effectName <- paste('<',
-										 (1:nBehavs)[match(behEffects$name,
-																behNames)],
-											  '> ', behEffects$effectName,
-											  sep='')
-				z$requestedEffects$effectName[z$requestedEffects$netType==
-											 'behavior'] <-
-												 behEffects$effectName
-			}
+			z$requestedEffects$effectName[behIndex] <- paste('<',
+				match(z$requestedEffects$name[behIndex], behNames), '> ',
+				z$requestedEffects$effectName[behIndex], sep='')
 		}
 		typesp <- ifelse (z$requestedEffects$type %in% c("eval", "rate"),
 						 ":  ", ": ")
 		typetxt <- ifelse (z$requestedEffects$type == "creation", "creat",
 						  z$requestedEffects$type )
-		tmp <- paste(typetxt, typesp, z$requestedEffects$effectName, sep = '')
-		if (gmm(x))
-		{
-		  typesp <- typesp[-which(z$gmmEffects==TRUE)]
-		  typetxt <- typetxt[-which(z$gmmEffects==TRUE)]
-		  tmp <- paste(typetxt, typesp, z$requestedEffects$effectName[-which(z$gmmEffects==TRUE)], sep = '')
-		}
-		if (x$simOnly)
-		{
-			ses <- rep('  ', z$pp)
-		}
-		if(!gmm(x))
-		{
-		  tmp <- paste(sprintf("%2d", 1:length(z$requestedEffects$effectName)),
-		               '. ', format(substr(tmp, 1, 60), width=60),
-		               theta, ses, '\n', sep='', collapse = '')
-		}
-		else
-		{
-		  ngmmEffects <- sum(z$requestedEffects$type=="gmm")
-		  tmp <- paste(sprintf("%2d", 1:(length(z$requestedEffects$effectName)-ngmmEffects)),
-		               '. ', format(substr(tmp, 1, 60), width=60),
-		               theta, ses, '\n', sep='', collapse = '')
-		}
+		tmp <- paste(typetxt, typesp, z$requestedEffects$effectName,
+			sep = '')[shown]
+		lines <- paste(sprintf("%2d", seq_len(sum(shown))), '. ',
+			format(substr(tmp, 1, 60), width=60), theta, ses, '\n', sep='')
 		if (nBehavs > 0 && nNetworks > 0)
 		{
-		  if(!gmm(x))
-		  {
-		      nNetworkEff <- nrow(z$requestedEffects) - nrow(behEffects)
-		      tmpstr <- paste(nNetworkEff + 1, '. ', sep='')
-		      tmpsub <- regexpr(tmpstr, tmp, fixed=TRUE)
-		      tmp1 <- substring(tmp, 1, tmpsub - 2)
-		      tmp2 <- substring(tmp, tmpsub - 1, nchar(tmp))
-		      Report(tmp1, outf)
-		      Report(tmp1, bof)
-		      Report('\nBehavior Dynamics\n', outf)
-		      Report(tmp2, outf)
-		      Report(tmp2, bof)
-		  }
-		  else
-		  {
-		    nBehgmmEffects <- sum(z$requestedEffects$type!="gmm" & z$requestedEffects$netType == 'behavior')
-		    nNetgmmEffects <- nrow(z$requestedEffects) - ngmmEffects - nBehgmmEffects 
-		    tmpstr <- paste(nNetgmmEffects + 1, '. ', sep='')
-		    tmpsub <- regexpr(tmpstr, tmp, fixed=TRUE)
-		    tmp1 <- substring(tmp, 1, tmpsub - 2)
-		    tmp2 <- substring(tmp, tmpsub - 1, nchar(tmp))
-		    Report(tmp1, outf)
-		    Report(tmp1, bof)
-		    Report('\nBehavior Dynamics\n', outf)
-		    Report(tmp2, outf)
-		    Report(tmp2, bof) 
-		  }
+			# (this split the text where "<number of network effects + 1>. "
+			# first occurred)
+			behShown <- isBehav[shown]
+			tmp1 <- paste(lines[!behShown], collapse='')
+			tmp2 <- paste(lines[behShown], collapse='')
+			Report(tmp1, outf)
+			Report(tmp1, bof)
+			Report('\nBehavior Dynamics\n', outf)
+			Report(tmp2, outf)
+			Report(tmp2, bof)
 		}
 		else
 		{
+			tmp <- paste(lines, collapse='')
 			Report(tmp, outf)
 			Report(tmp, bof)
 		}
@@ -214,7 +164,7 @@ PrintReport <- function(z, x)
 		{
 			Report(c('For conditional estimation, ',
 						'the standard errors of rate parameters\n',
-						'not used for conditioning are unreliable.'), outf)
+						'not used for conditioning are unreliable.\n'), outf)
 		}
 		if (x$simOnly)
 		{
@@ -232,7 +182,7 @@ PrintReport <- function(z, x)
 			mean.stats <- colMeans(z$sf) + z$targets
 #			cov.dev <- z$msf
 			sem <- sqrt(dmsf/dim(z$sf)[1])
-			if ((x$dolby) & (!z$thetaFromFile))
+			if (x$dolby && !z$thetaFromFile)
 			{
 				scores <- apply(z$ssc, c(1,3), sum)  # z$nit by z$pp matrix
 				mean.scores <- colMeans(scores)
@@ -246,7 +196,7 @@ PrintReport <- function(z, x)
 				format(round(sem, 4) ,width=8, nsmall=4), sep='')
 			PrtOutMat(as.matrix(mymess1), outf)
 			PrtOutMat(as.matrix(mymess1), bof)
-			if ((x$dolby) & (!z$thetaFromFile))
+			if (x$dolby && !z$thetaFromFile)
 			{
 				Report('Standard errors of the mean are less than s.d./sqrt(n) \n', outf)
 				Report('because of regression on scores (Dolby option). \n', outf)

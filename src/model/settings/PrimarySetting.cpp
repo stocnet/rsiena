@@ -63,7 +63,7 @@ PrimarySetting::~PrimarySetting() {
 // }
 
 // static void check(const Network * pLayer, const Network * pCounts, const Network * pNetwork, int ego) {
-// 	// all r neigbors
+// 	// all r neighbors
 // 	std::vector<int> rmore = str(net_to_sexp(pNetwork), net_to_sexp(pCounts), ego);
 // 	int rs = rmore.size();
 // 	std::vector<int> rmiss;
@@ -76,7 +76,7 @@ PrimarySetting::~PrimarySetting() {
 // 			// if found, delete
 // 			rmore.erase(p);
 // 		} else {
-// 			// if not in r, remeber it
+// 			// if not in r, remember it
 // 			rmiss.push_back(n->actor());
 // 		}
 // 		n->next();
@@ -144,7 +144,7 @@ void PrimarySetting::terminateSetting() {
 ITieIterator* PrimarySetting::getSteps() {
 	// if (lpiter == 0) throw "setting has not been initialized";
 	// for (int i = 0; i < lpNetwork->n(); i++) {
-	// 	// LOGS(Priority::ERROR) << "get Setps check " << i;
+	// 	// LOGS(Priority::ERROR) << "get Steps check " << i;
 	// 	check(lPLayer.pLayer(), lPLayer.pCounts(), lpNetwork, i);
 	// }
 	return this->pPrimaryNetwork()->outTies(ego()).clone();

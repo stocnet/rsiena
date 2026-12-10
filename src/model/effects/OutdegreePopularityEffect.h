@@ -51,6 +51,7 @@ public:
 	OutdegreePopularityEffect(const EffectInfo * pEffectInfo,
 		bool root, bool centered, bool threshold, bool trunc);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 	virtual double calculateContribution(int alter) const;

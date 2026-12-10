@@ -19,76 +19,100 @@
 
 
 notNetwork <- function(depv){
-	ifelse(length(dim(depv))<= 2, TRUE, 			
-		(!(attr(depv, 'type') %in% c("oneMode", "bipartite"))))
+	!(attr(depv, 'type') %in% c("oneMode", "bipartite"))
+}
+
+## Number of observations and observation k of a dependent variable; a
+## sparse network is a list of sparse matrices (the comparisons below keep
+## them sparse).
+nObservations <- function(dv)
+{
+	if (isTRUE(attr(dv, "sparse"))) length(dv) else dim(dv)[3]
+}
+observation <- function(dv, k)
+{
+	if (isTRUE(attr(dv, "sparse"))) dv[[k]] else dv[, , k]
 }
 
 ##@checkImpossibleChanges checks for likelihood calculations
 checkImpossibleChanges <- function(x)
 {
-	if (!(inherits(x, "sienadata") | inherits(x, "siena")))
+	if (!(inherits(x, "sienadata") || inherits(x, "siena")))
 	{
 		stop('checkImpossibleChanges can only be applied to siena data objects')
 	}
+	isOne <- function(m) (m == 1) | (m == 11)
+	isZero <- function(m) (m == 0) | (m == 10)
+	## any tie with the value `from` at observation k - lag, NA in between
+	## (lag 2), and a value that is not possible after it at observation k
+	impossible <- function(dv, from, to, lag)
+	{
+		if (notNetwork(dv) || nObservations(dv) <= lag)
+		{
+			return(0)
+		}
+		1 * any(vapply((lag + 1):nObservations(dv), function(k)
+		{
+			r <- (observation(dv, k - lag) == from) & to(observation(dv, k))
+			if (lag == 2)
+			{
+				r <- r & is.na(observation(dv, k - 1))
+			}
+			any(r, na.rm = TRUE)
+		}, logical(1)))
+	}
 	xd <- x$depvars
-	impossibleChangeOne <- function(dv)
-	{
-		ifelse(notNetwork(dv), 0, 
-			1*any(sapply((2:dim(dv)[3]),
-					FUN=function(i){any((dv[,,i-1] == 10) &
-					                    (dv[,,i] %in% c(1,11)), na.rm=TRUE)})))
-	}
-	impossibleChangeZero <- function(dv)
-	{
-		ifelse(notNetwork(dv), 0, 
-			1*any(sapply((2:dim(dv)[3]),
-					FUN=function(i){any((dv[,,i-1] == 11) &
-					                  (dv[,,i] %in% c(0,10)), na.rm=TRUE)})))
-	}
-	impossibleChangeNAOne <- function(dv)
-	{
-		ifelse(notNetwork(dv), 0, 
-			ifelse((dim(dv)[3] >= 3),
-			1*any(sapply((3:dim(dv)[3]),
-					FUN=function(i){
-		any((dv[,,i-2] == 10) & (is.na(dv[,,i-1])) & (dv[,,i] %in% c(1,11)),
-								na.rm=TRUE)})), 0))
-					
-	}
-	impossibleChangeNAZero <- function(dv)
-	{
-		ifelse(notNetwork(dv), 0, 
-			ifelse((dim(dv)[3] >= 3),
-			1*any(sapply((3:dim(dv)[3]),
-					FUN=function(i){
-		any(((dv[,,i-2] == 11) & (is.na(dv[,,i-1])) &
-					(dv[,,i] %in% c(0,10))), na.rm=TRUE)})), 0))					
-	}
 # This is not complete; see the manual;
 # it does not check for patterns 10, NA, ..., NA, 1
 # where ... are all NA; neither for patterns 11, NA, ..., NA, 0
-	max(sapply(xd,impossibleChangeOne)) + 2*max(sapply(xd,impossibleChangeZero)) +
-			10*max(sapply(xd,impossibleChangeNAOne)) + 
-			20*max(sapply(xd,impossibleChangeNAZero))
+	max(sapply(xd, impossible, 10, isOne, 1)) +
+		2 * max(sapply(xd, impossible, 11, isZero, 1)) +
+		10 * max(sapply(xd, impossible, 10, isOne, 2)) +
+		20 * max(sapply(xd, impossible, 11, isZero, 2))
 }
 
 
 ##@checkZeroChanges checks for likelihood calculations
 checkZeroChanges <- function(x)
 {
-	if (!(inherits(x, "sienadata") | inherits(x, "siena")))
+	if (!(inherits(x, "sienadata") || inherits(x, "siena")))
 	{
 		stop('checkZeroChanges can only be applied to siena data objects')
 	}
-	zeroChange <- function(dv){
-		if (attr(dv, 'type') %in% c("oneMode", "bipartite"))
+	## structural values as the values they stand for
+	unstructural <- function(m)
+	{
+		if (is(m, "sparseMatrix"))
 		{
-			dv[dv==10] <- 0
-			dv[dv==11] <- 1
+			v <- m@x
+			v[which(v == 10)] <- 0
+			v[which(v == 11)] <- 1
+			m@x <- v
 		}
-		ifelse((length(dim(dv))==3),
-			1*any(sapply((2:dim(dv)[3]),
-					FUN=function(i){all(dv[,,i-1] == dv[,,i], na.rm = TRUE)})), 0)
+		else
+		{
+			m[which(m == 10)] <- 0
+			m[which(m == 11)] <- 1
+		}
+		m
 	}
-	sum(sapply(x$depvars,zeroChange))
+	zeroChange <- function(dv){
+		if (nObservations(dv) < 2)
+		{
+			return(0)
+		}
+		network <- !notNetwork(dv)
+		1 * any(vapply(2:nObservations(dv), function(k)
+		{
+			a <- observation(dv, k - 1)
+			b <- observation(dv, k)
+			if (network)
+			{
+				a <- unstructural(a)
+				b <- unstructural(b)
+			}
+			!any(a != b, na.rm = TRUE)
+		}, logical(1)))
+	}
+	sum(sapply(x$depvars, zeroChange))
 }

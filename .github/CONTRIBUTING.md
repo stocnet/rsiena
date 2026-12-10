@@ -149,6 +149,29 @@ Put a test for one topic in one file, named after that topic (for example `tests
 Make the test fail on the old code and pass on the new code.
 Use the data sets in the package (for example `s501`, `s502`, `s503`, `s50a`) when this is possible.
 
+### Messages and colors
+
+Report problems with `warning()` or `stop()`, not with `cat()`:
+a condition can be caught by code and suppressed by the user.
+Put the details and a hint of what to do in the message itself.
+
+Write progress and notes with `message()`, or with `sienaMessage()`
+(in `R/globals.r`), which takes the arguments of `cat()` and gives the same
+text as a message; `suppressMessages()` then silences them.
+Use `cat()` only in print and summary methods, whose output is the result
+(`capture.output()` and `sink()` must get it), and with `file =`.
+Name local variables after what they hold, not after a base function
+(`max_progress`, not `max`).
+
+Color in the console is optional and never the only cue.
+Use `colorLines()` and `consoleColor()` (in `R/globals.r`):
+they give no colors where the console does not show them, in `R CMD check`
+and in knitr, and they respect `options(RSiena.color = FALSE)` and `NO_COLOR`.
+Use blue for what worked and bold orange for what did not:
+these colors of Okabe and Ito can be told apart with color vision deficiency.
+Do not use red against green.
+Give each colored part a heading, so that it can be read without color.
+
 ### Speed: ideas that were tried and did not help
 
 Before you work on the speed of the simulation, read these results in

@@ -16,16 +16,31 @@
 
 
 
+##@bayesOneGroup Methods whether a sienaBayesFit object is for one group
+## (then there are no global mean parameters and no between-group
+## variances: the results are those of the group)
+bayesOneGroup <- function(x)
+{
+	isTRUE(x$oneGroup) || (length(x$f$groupNames) <= 1)
+}
+
 ##@maketemp Methods
 makeTemp <- function(x, groupOnly=0, nfirst, ...)
 {
+		oneGroup <- bayesOneGroup(x)
+		if (oneGroup)
+		{
+			groupOnly <- 1
+		}
 # This reproduces a part of sienaFit but with Bayesian headings;
 # for use in print.sienaBayesFit and summary.sienaBayesFit
 		name1 <- x$requestedEffects$groupName[1]
-		x$requestedEffects <-
-			x$requestedEffects[x$requestedEffects$groupName==name1,]
+		inGroup1 <- x$requestedEffects$groupName==name1
+		x$requestedEffects <- x$requestedEffects[inGroup1,]
 		x$pp <- length(x$theta)
-		x$fixed <- x$fixed[x$requestedEffects$groupName==name1]
+		# (inGroup1: after the subset above, the condition was all TRUE and
+		# was recycled, so that x$fixed was not subset)
+		x$fixed <- x$fixed[inGroup1]
 		if (is.null(nfirst))
 		{
 			nfirst <- x$nwarm + 1
@@ -44,6 +59,10 @@ makeTemp <- function(x, groupOnly=0, nfirst, ...)
 		mymat[x$set2, 'random']      <- "   -   "
 		mymat[x$basicRate, 'random'] <- "       "
 		mymat[x$fix, 'random']       <- "       "
+		if (oneGroup)
+		{
+			mymat[, 'random'] <- ""
+		}
 		mymat[, 'cFrom'] <- format(round(mydf$cFrom, digits=4))
 #		mymat[x$basicRate, 'cFrom'] <- "       "
 		mymat[x$fix, 'cFrom']       <- "       "
@@ -87,8 +106,10 @@ makeTemp <- function(x, groupOnly=0, nfirst, ...)
 		else
 		{
 			mymat <- rbind(c(rep("", 4), "Post.   ", "", "Post. ", "",
-							" cred.  ", " cred. ", " p", "varying "),
-					   c(rep("", 4), "mean    ", "", "s.d.m.", "",
+							" cred.  ", " cred. ", " p",
+							if (oneGroup) "" else "varying "),
+					   c(rep("", 4), "mean    ", "",
+							if (oneGroup) "s.d.  " else "s.d.m.", "",
 							" from   ", " to    ", "", ""),
 						mymat)
 		}
@@ -137,29 +158,23 @@ print.sienaBayesFit <- function(x, nfirst=NULL, ...)
 			cat("\n")
 		}
 
+		# (before the branches: with one group, first and ntot were not
+		# defined for the rate parameters below)
+		ntot <- sum(!is.na(x$ThinPosteriorMu[,1]))
+		first <- if (is.null(nfirst)) x$nwarm + 1 else nfirst
 		cat("Posterior means and standard deviations ")
 		# Make temporary changes to make x look like a sienaFit object
 		# so that sienaFitThetaTable can be applied.
 		# This is done in function makeTemp.
-		if (length(x$f$groupNames) <= 1)
+		if (bayesOneGroup(x))
 		{
-			cat("\n\n")
-# For this case, makeTemp still must be adapted.
-#			x$theta <- colMeans(x$ThinParameters[,1,])
-#			x$covtheta <- cov(x$ThinParameters[,1,])
+			cat("(one group)\n\n")
 		}
 		else
 		{
 			cat("for global mean parameters\n\n")
-			ntot <- sum(!is.na(x$ThinPosteriorMu[,1]))
-			if (is.null(nfirst))
-			{
-				first <- x$nwarm + 1
-			}
-			else
-			{
-				first <- nfirst
-			}
+		}
+		{
 			if (first > ntot)
 			{
 				stop("Not enough data: nfirst too large.")
@@ -188,11 +203,11 @@ print.sienaBayesFit <- function(x, nfirst=NULL, ...)
 		tmp <- tmps[[1]]
 		tmp1 <- tmps[[2]]
 		addtorow <- tmp$addtorow
-		for (i in 1:length(tmp1))
+		for (i in seq_along(tmp1))
 		{
 			if (length(addtorow$command) > 0)
 			{
-				for (j in 1:length(addtorow$command))
+				for (j in seq_along(addtorow$command))
 				{
 					ii <- match(i-1, addtorow$pos[[j]])
 					if (!is.na(ii))
@@ -217,6 +232,8 @@ print.sienaBayesFit <- function(x, nfirst=NULL, ...)
 			cat("elements of global covariance matrix\n")
 			printmat(sd.Sigma)
 		}
+		if (!bayesOneGroup(x))
+		{
 		cat("\nFor the rate parameters across all groups:\n")
 		rateNames <- x$effectName[x$varyingParametersInGroup][x$ratesInVarying]
 		thetaRateMean <- colMeans(x$ThinPosteriorMu[first:ntot,x$ratesInVarying, drop=FALSE],
@@ -227,6 +244,7 @@ print.sienaBayesFit <- function(x, nfirst=NULL, ...)
 		mydf <- data.frame(Post.mean=thetaRateMean, Post.sd=thetaRateSD)
 		rownames(mydf) <- rateNames
 		print(round(mydf,5))
+		}
 #		cat("\nTotal of", ntot-nfirst+1, "samples.\n\n")
 		cat("\n")
 	}
@@ -240,13 +258,19 @@ summary.sienaBayesFit <- function(object, nfirst=NULL, allGroups=FALSE, ...)
 	{
         stop("not a legitimate Siena Bayes model fit")
 	}
+	## Like summary() of other fits: the object is returned (visibly) and
+	## printed by print.summary.sienaBayesFit; nfirst and allGroups are kept
+	## for the print. (It printed here and returned the object invisibly, so
+	## that s <- summary(fit) printed as well.)
     class(object) <- c("summary.sienaBayesFit", class(object))
-	print.summary.sienaBayesFit(object, nfirst, allGroups)
-    invisible(object)
+	object$summaryNfirst <- nfirst
+	object$summaryAllGroups <- allGroups
+	object
 }
 
 ##@print.summary.sienaBayesFit Methods
-print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
+print.summary.sienaBayesFit <- function(x, nfirst=x$summaryNfirst,
+	allGroups=isTRUE(x$summaryAllGroups), ...)
 {
 	if (!inherits(x, "summary.sienaBayesFit"))
 	{
@@ -267,25 +291,36 @@ print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
 	}
 	ncr <- max(sapply(x$effectName, nchar)) + 1
 	codestring <- paste("%-", ncr, "s", sep="") # the minus signs leads to right padding
-	cat("Bayesian estimation.\n")
-	cat("Prior distribution:\n")
+	oneGroup <- bayesOneGroup(x)
+	if (oneGroup)
+	{
+		cat("Bayesian estimation for one group.\n")
+		cat("Prior distribution of the parameters: normal, mean Mu,",
+			"covariance matrix Sigma\n")
+		cat("(for the basic rates: centered at the initial estimates).\n")
+	}
+	else
+	{
+		cat("Bayesian estimation.\n")
+		cat("Prior distribution:\n")
+	}
 	cat("\nMu      ")
-	for (i in seq(along=x$priorMu))
+	for (i in seq_along(x$priorMu))
 	{
 		cat(sprintf(codestring, x$effectName[x$varyingParametersInGroup][i]),
 			sprintf("%8.4f", x$priorMu[i,1]),"\n        ")
 	}
 	cat("\nSigma   ")
-	for (i in seq(along=x$priorMu))
+	for (i in seq_along(x$priorMu))
 	{
 		cat(sprintf("%8.4f", x$priorSigma[i,]),"\n        ")
 	}
-	cat("\nPrior Df ",sprintf("%1d", x$priorDf),"\n")
-	if (length(x$f$groupNames) >= 2)
+	if (!oneGroup)
 	{
+		cat("\nPrior Df ",sprintf("%1d", x$priorDf),"\n")
 		cat("\nKappa  ",sprintf("%8.4f", x$priorKappa),"\n")
 	}
-	if (!is.null(x$anyPriorEta))
+	if (!is.null(x$anyPriorEta) && !oneGroup)
 	{
 		cat("\nEta   ")
 		if (x$anyPriorEta)
@@ -303,7 +338,7 @@ print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
 			{
 				m.eta <- x$priorMeanEta
 			}
-				for (i in seq(along=x$set2prior))
+				for (i in seq_along(x$set2prior))
 			{
 				cat(sprintf(codestring, x$effectName[x$estimatedNonvaryingParametersInGroup][i]))
 				if (x$set2prior[i])
@@ -345,28 +380,37 @@ print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
 	}
 	if (!is.null(nfirst))
 	{
-		cat("For these results, nwarm is superseded by nfirst = ", nfirst, ".")
+		cat("For these results, nwarm is superseded by nfirst = ", nfirst, ".\n",
+			sep="")
 	}
 	if (ntot < x$nwarm + x$nmain)
 	{
 		cat("This object resulted from an intermediate save, after",
-			ntot, " MCMC runs.")
+			ntot, "MCMC runs.\n")
 	}
 	cat("Posterior means and standard deviations are averages over")
 	cat(" the last", ntot - first + 1, "runs.\n\n")
 	if (ntot > first+2)
 	{
 		cat("Proportion of acceptances in MCMC proposals after warming up:\n")
+		# (one group: only the parameters of the group; the other two are
+		# for eta and the shift, which do not exist then)
+		accCols <- if (oneGroup) 1 else seq_len(ncol(x$ThinBayesAcceptances))
 		cat(sprintf("%4.2f",
-			colMeans(x$ThinBayesAcceptances[first:ntot,])/x$nrunMHBatches),
+			colMeans(x$ThinBayesAcceptances[first:ntot, accCols,
+				drop=FALSE])/x$nrunMHBatches),
 			fill=TRUE,"\n")
 		cat("This should ideally be between 0.15 and 0.50.\n")
 	}
 	print.sienaBayesFit(x, nfirst)
-	if ((ntot > first+2) & allGroups)
+	if (allGroups && oneGroup)
+	{
+		cat("(allGroups: there is only one group, given above.)\n")
+	}
+	if ((ntot > first+2) && allGroups && !oneGroup)
 	{
 		cat("Posterior means and standard deviations of varying parameters per group\n")
-		for (h in 1:length(x$f$groupNames))
+		for (h in seq_along(x$f$groupNames))
 		{
 			cat("\n", x$f$groupNames[h], "\n")
 			tmps <- makeTemp(x, groupOnly=h, nfirst=nfirst)
@@ -385,7 +429,7 @@ print.summary.sienaBayesFit <- function(x, nfirst=NULL, allGroups=FALSE, ...)
 			{
 				if (length(addtorow$command) > 0)
 				{
-					for (j in 1:length(addtorow$command))
+					for (j in seq_along(addtorow$command))
 					{
 						ii <- match(i-1, addtorow$pos[[j]])
 						if (!is.na(ii))
@@ -414,7 +458,6 @@ multi_siena_table <- function(x, nfirst=NULL, d=3,
 	ncols <- ifelse(align, 13, 7)
 	sepsign <- ifelse(align, "&", ".")
 	numdig <- ifelse(align, 2, 1)
-	num2dig <- ifelse(align, 4, 2)
 	empty <- ""
 	for (i in 1:d){empty <- paste(empty,"")}
 	NAstring <- paste(empty, sepsign, empty, sep="")
@@ -527,6 +570,6 @@ multi_siena_table <- function(x, nfirst=NULL, d=3,
 	cat("\\end{tabular}\n\n", file=filename, append=TRUE)
 	if (filename > "")
 	{
-		cat('Results written (appended) to file', filename,'.\n')
+		sienaMessage('Results written (appended) to file', filename,'.\n')
 	}
 }

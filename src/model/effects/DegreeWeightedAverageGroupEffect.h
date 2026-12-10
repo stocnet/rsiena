@@ -26,6 +26,7 @@ public:
 	DegreeWeightedAverageGroupEffect(const EffectInfo * pEffectInfo, bool divide,
 	bool outdegree, bool nc, bool ego);
 
+	using NetworkDependentBehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

@@ -36,6 +36,7 @@ class DoubleInPopEffect : public MixedNetworkEffect
 public:
 	DoubleInPopEffect(const EffectInfo * pEffectInfo);
 
+	using MixedNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

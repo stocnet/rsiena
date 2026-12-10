@@ -924,6 +924,10 @@ Effect * EffectFactory::createEffect(const EffectInfo * pEffectInfo) const
 	{
 		pEffect = new CovariateTransitiveTripletsEffect(pEffectInfo);
 	}
+	else if (effectName == "transMedTripX")
+	{
+		pEffect = new CovariateTransitiveMediatedTripletsEffect(pEffectInfo);
+	}
 	else if (effectName == "homXTransTrip")
 	{
 		pEffect = new HomCovariateTransitiveTripletsEffect(pEffectInfo, false);
@@ -2232,6 +2236,76 @@ Effect * EffectFactory::createEffect(const EffectInfo * pEffectInfo) const
 	else if (effectName == "isolate")
 	{
 		pEffect = new IsolateEffect(pEffectInfo, true);
+	}
+	else if (effectName == "constraint")
+	{
+		if (this->lpData->pNetworkData(variableName))
+		{
+			// network effect of ego's constraint
+			pEffect = new ConstraintEffect(pEffectInfo, ConstraintEffect::EGO);
+		}
+		else
+		{
+			// behavior effect of ego's constraint in network interaction1
+			pEffect = new ConstraintBehaviorEffect(pEffectInfo);
+		}
+	}
+	else if (effectName == "egoDivX")
+	{
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::EGO, true);
+	}
+	else if (effectName == "egoVarX")
+	{
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::EGO, false);
+	}
+	else if (effectName == "altDivX")
+	{
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::ALTER, true);
+	}
+	else if (effectName == "altVarX")
+	{
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::ALTER, false);
+	}
+	else if (effectName == "sameXVar")
+	{
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::SAME, true);
+	}
+	else if (effectName == "varXDiff")
+	{
+		// parameter 1: number of distinct values; otherwise the variance
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::DIFF,
+			pEffectInfo->internalEffectParameter() == 1);
+	}
+	else if (effectName == "varXAbsDiff")
+	{
+		pEffect = new DiversityEffect(pEffectInfo, DiversityEffect::ABSDIFF,
+			pEffectInfo->internalEffectParameter() == 1);
+	}
+	else if (effectName == "divXAlt")
+	{
+		pEffect = new DiversityBehaviorEffect(pEffectInfo, true);
+	}
+	else if (effectName == "varXAlt")
+	{
+		pEffect = new DiversityBehaviorEffect(pEffectInfo, false);
+	}
+	else if (effectName == "constraint_alter")
+	{
+		pEffect = new ConstraintEffect(pEffectInfo, ConstraintEffect::ALTER);
+	}
+	else if (effectName == "constraintDens")
+	{
+		pEffect = new ConstraintEffect(pEffectInfo, ConstraintEffect::DENSITY);
+	}
+	else if (effectName == "constraintHier")
+	{
+		pEffect = new ConstraintEffect(pEffectInfo,
+			ConstraintEffect::HIERARCHY);
+	}
+	else if (effectName == "constraint_alter0")
+	{
+		pEffect = new ConstraintEffect(pEffectInfo,
+			ConstraintEffect::ALTER_WITHOUT);
 	}
 	else if (effectName == "outIsolate")
 	{

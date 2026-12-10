@@ -71,7 +71,7 @@ public:
 	int distance(LongitudinalData * pData, int period) const;
 	double distance(ContinuousLongitudinalData * pData, int period) const;
 	double totalDistance(int period) const;
-	int settingDistance(LongitudinalData * pData, std::string setting,
+	double settingDistance(LongitudinalData * pData, std::string setting,
 		int period) const;
 
 private:
@@ -126,8 +126,11 @@ private:
 	// Array of simulated distances per continuous variable
 	std::map<ContinuousLongitudinalData *, double *> lcontinuousDistances;
 	
-	// Array of simulated distances per setting per network variable
-	std::map<LongitudinalData *, std::map<std::string, int *> > lsettingDistances;
+	// Array of simulated distances per setting per network variable; double:
+	// with normSetRates a tie change counts 1/k for each of the k settings
+	// that can explain it
+	std::map<LongitudinalData *, std::map<std::string, double *> >
+		lsettingDistances;
 
 	State * lpPredictorState;
 

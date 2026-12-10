@@ -26,6 +26,7 @@ public:
 	CovariateIndirectTiesEffect(const EffectInfo * pEffectInfo);
 
 	virtual double calculateContribution(int alter) const;
+	using CovariateDependentNetworkEffect::endowmentStatistic;
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 
 protected:

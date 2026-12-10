@@ -74,7 +74,7 @@ void AbsDiffFunction::preprocessEgo(int ego)
  * Returns the value of this function for the given alter. It is assumed
  * that the function has been initialized before and pre-processed with
  * respect to a certain ego.
- * The detour through diff is included to avoid errors of ambuguous calls to std::abs.
+ * The detour through diff is included to avoid errors of ambiguous calls to std::abs.
  */
 double AbsDiffFunction::value(int alter) const
 {

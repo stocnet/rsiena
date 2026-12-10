@@ -132,7 +132,7 @@ void DistanceTwoLayer::initializeOneMode(const Network& rNetwork) {
  */
 void DistanceTwoLayer::initializeTwoMode(const Network& rNetwork) {
 	// this is a two mode network so we do not need to check for loops
-	// nor do we have to store the reciever two paths.
+	// nor do we have to store the receiver two paths.
 	for (int i = 0; i < rNetwork.m(); ++i) {
 		// construct all pairs
 		for (IncidentTieIterator outerIter = rNetwork.inTies(i);
@@ -254,11 +254,9 @@ int DistanceTwoLayer::size(int actor) {
 }
 
 void siena::DistanceTwoLayer::clear(int numOfActors) {
-	// TODO: probably not needed
-	for (int i = 0; i < numOfActors; i++) {
-		lpAdjacencies[i].clear();
-	}
-	// delete array
+	// delete[] destroys each map; clearing them first (a loop over
+	// numOfActors) was not needed.
+	(void) numOfActors;
 	delete[] lpAdjacencies;
 	lpAdjacencies = 0;
 }

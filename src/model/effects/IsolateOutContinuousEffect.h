@@ -18,7 +18,7 @@ namespace siena
 {
 
 /**
- * Isolate oudegree effect defined as 1 in case an actor has no outgoing ties 
+ * Isolate outdegree effect defined as 1 in case an actor has no outgoing ties 
  * and 0 otherwise (with respect to a certain network).
  */
 class IsolateOutContinuousEffect : public NetworkDependentContinuousEffect

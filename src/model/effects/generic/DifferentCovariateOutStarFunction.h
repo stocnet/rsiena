@@ -24,6 +24,7 @@ public:
 	DifferentCovariateOutStarFunction(std::string networkName,
 		std::string covariateName, bool excludeMissing, bool bothDifferent);
 
+	using CovariateNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

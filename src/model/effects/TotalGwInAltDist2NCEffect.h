@@ -26,6 +26,7 @@ class TotalGwInAltDist2NCEffect : public NetworkDependentBehaviorEffect
 public:
 	explicit TotalGwInAltDist2NCEffect(const EffectInfo * pEffectInfo, bool forward);
 
+	using NetworkDependentBehaviorEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState, int period,
 		Cache * pCache) override;
 	virtual double calculateChangeContribution(int actor,

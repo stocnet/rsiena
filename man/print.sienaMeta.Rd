@@ -12,7 +12,7 @@
 
 \method{print}{summary.sienaMeta}(x, file=FALSE, extra=TRUE, ...)
 
-\method{plot}{sienaMeta}(x, ..., which = 1:length(x$theta),
+\method{plot}{sienaMeta}(x, ..., which = seq_along(x$theta),
                          useBound=TRUE, layout = c(2,2))
 meta.table(x, d=3, option=2,
     filename=paste(deparse(substitute(x)),'_global.tex',sep=""), align=TRUE)
@@ -32,7 +32,7 @@ meta.table(x, d=3, option=2,
   \item{extra}{Boolean: if TRUE, prints more information.}
   \item{which}{Set of effects contained in the plot
     (given by sequence numbers).}
-  \item{useBound}{Boolean: whether to restict plotted symbols to the bound
+  \item{useBound}{Boolean: whether to restrict plotted symbols to the bound
     used in the call of \code{sienaMeta}.}
   \item{layout}{Vector giving number of rows and columns
     in the arrangement of the several panels in a

@@ -16,7 +16,11 @@ stdError <- function(z, x, subphase,...)
 	z
 }
 
-entropy <- function(x)
+## The normalized entropy of importance weights (1 for equal weights).
+## (This was called entropy, as the function of sienaRI.r, which replaced it
+## in the package: bridge1() and thermo() got 1 - the entropy of the
+## unnormalized weights.)
+weightsEntropy <- function(x)
 {
 	y<- x/sum(x)
 	l <- length(y)
@@ -27,11 +31,11 @@ entropy <- function(x)
 E <- function(t, z, x)
 {
 	theta <- t*x$thetaEnd + (1-t)*z$theta
-	cat(paste("\n",theta,"\n"))
+	sienaMessage(paste("\n",theta,"\n"))
 	z$muLik1 <- getLikelihoods(theta, z, getScores=TRUE,
 	iterSequence= z$iterSeq)
 	z$w1 <- exp(z$muLik1$lik - z$myloglik)
-	z$bridgeEntropy <- entropy(z$w1)
+	z$bridgeEntropy <- weightsEntropy(z$w1)
 	
 	z
 }
@@ -75,8 +79,8 @@ if (converge)
 			{
 				z$t1 <- (z$min1 + z$max1)/2
 				z <- E(z$t1,z,x)
-				cat("t1: ");cat(z$t1);cat("\n")
-				cat("entropy: ");cat(z$bridgeEntropy);cat("\n")
+				sienaMessage("t1: ");sienaMessage(z$t1);sienaMessage("\n")
+				sienaMessage("entropy: ");sienaMessage(z$bridgeEntropy);sienaMessage("\n")
 				if (is.na(z$bridgeEntropy)) {break}
 		
 				if (z$bridgeEntropy < c)
@@ -117,10 +121,10 @@ eThermo <- function(h,H, z, x)
 {
 	if (!is.null(z$likelihoodsList[[h+1]]))
 	{
-		cat("\nAlready have likelihoods\n")
+		sienaMessage("\nAlready have likelihoods\n")
 		z$muLik1 <- z$likelihoodsList[[h+1]]
 	} else {
-		cat("\nNeed to calculate likelihoods\n")
+		sienaMessage("\nNeed to calculate likelihoods\n")
 		theta <- (h/H)*x$thetaEnd + (1-(h/H))*z$theta
 		z$muLik1 <- getLikelihoods(theta, z, getScores=TRUE,
 		iterSequence= z$iterSeq)
@@ -128,7 +132,7 @@ eThermo <- function(h,H, z, x)
 	}
 
 	z$w1 <- exp(z$muLik1$lik - z$myloglik)
-	z$bridgeEntropy <- entropy(z$w1)
+	z$bridgeEntropy <- weightsEntropy(z$w1)
 	
 	z
 }
@@ -139,9 +143,9 @@ zThermo <- function(z, x)
 	
 	for (h in z$hmin:z$hmax)
 	{
-		cat("h: ");cat(h);cat("\n")
+		sienaMessage("h: ");sienaMessage(h);sienaMessage("\n")
 		z$r <- z$r + rThermo(z,x,h)
-		cat("z$r: ");cat(z$r);cat("\n")
+		sienaMessage("z$r: ");sienaMessage(z$r);sienaMessage("\n")
 	}
 	
 	sum((x$thetaStart - x$thetaEnd)*z$r)/(z$H + 1)
@@ -149,16 +153,10 @@ zThermo <- function(z, x)
 
 rThermo <- function(z,x,h)
 {
-	r <- rep(0, z$pp)
 	z <- E(h/z$H,z,x)
 	scores <- t(z$muLik1$sc)
-
-	for (i in 1:z$pp)
-	{
-		r[i] <- mean(z$w1*scores[,i])/mean(z$w1)
-	}
-	
-	r
+	# the weighted mean score of each parameter
+	colSums(z$w1 * scores[, seq_len(z$pp), drop=FALSE]) / sum(z$w1)
 }
 
 thermo <- function(z, x, subphase,...)
@@ -194,8 +192,8 @@ thermo <- function(z, x, subphase,...)
 			{
 				z$t1 <- floor((z$hmaxMin + z$hmaxMax)/2)
 				z <- eThermo(z$t1,z$H,z,x)
-				cat("t1: ");cat(z$t1);cat("\n")
-				cat("entropy: ");cat(z$bridgeEntropy);cat("\n")
+				sienaMessage("t1: ");sienaMessage(z$t1);sienaMessage("\n")
+				sienaMessage("entropy: ");sienaMessage(z$bridgeEntropy);sienaMessage("\n")
 				if (is.na(z$bridgeEntropy)) {break}
 			
 				if (z$bridgeEntropy < c)
@@ -204,16 +202,16 @@ thermo <- function(z, x, subphase,...)
 				} else {
 					z$hmaxMin <- floor(0.5*(z$hmaxMax + z$hmaxMin))
 				}
-				cat("hmaxMin:");cat(z$hmaxMin);cat("\n")
-				cat("hmaxMax:");cat(z$hmaxMax);cat("\n")
+				sienaMessage("hmaxMin:");sienaMessage(z$hmaxMin);sienaMessage("\n")
+				sienaMessage("hmaxMax:");sienaMessage(z$hmaxMax);sienaMessage("\n")
 			}
 		}
 		
 		z$hmax <- z$t1
 	}
 	
-	cat("hmin:");cat(z$hmin);cat("\n")
-	cat("hmax:");cat(z$hmax);cat("\n")
+	sienaMessage("hmin:");sienaMessage(z$hmin);sienaMessage("\n")
+	sienaMessage("hmax:");sienaMessage(z$hmax);sienaMessage("\n")
 	
 	z$zThermo <- zThermo(z,x)
 	

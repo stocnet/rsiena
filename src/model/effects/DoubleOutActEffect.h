@@ -36,6 +36,7 @@ class DoubleOutActEffect : public MixedNetworkEffect
 public:
 	DoubleOutActEffect(const EffectInfo * pEffectInfo);
 
+	using MixedNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

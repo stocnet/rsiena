@@ -26,6 +26,7 @@ public:
 			int parameter, bool excludeMissing);
 
 	virtual ~SameCovariateInTiesFunction();
+	using CovariateNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

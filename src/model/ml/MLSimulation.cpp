@@ -589,9 +589,9 @@ void MLSimulation::resetVariables()
 					this->pChain()->pInitialState()->pNetwork(
 						pVariable->name());
 				NetworkVariable * pNetworkVariable =
-					dynamic_cast<NetworkVariable *>(pVariable);
+					static_cast<NetworkVariable *>(pVariable);
 				NetworkLongitudinalData * pNetworkData =
-					dynamic_cast<NetworkLongitudinalData *>(
+					static_cast<NetworkLongitudinalData *>(
 						pNetworkVariable->pData());
 				const Network * pMissings =
 					pNetworkData->pMissingTieNetwork(this->period());
@@ -612,9 +612,9 @@ void MLSimulation::resetVariables()
 					this->pChain()->pInitialState()->behaviorValues(
 						pVariable->name());
 				BehaviorVariable * pBehaviorVariable =
-					dynamic_cast<BehaviorVariable *>(pVariable);
+					static_cast<BehaviorVariable *>(pVariable);
 				BehaviorLongitudinalData * pBehaviorData =
-					dynamic_cast<BehaviorLongitudinalData *>(
+					static_cast<BehaviorLongitudinalData *>(
 						pBehaviorVariable->pData());
 
 				for (int actor = 0; actor < pBehaviorData->n(); actor++)
@@ -645,9 +645,9 @@ bool MLSimulation::insertDiagonalMiniStep()
 	DependentVariable * pVariable = this->chooseVariable();
 	int i = this->chooseActor(pVariable);
 	BehaviorVariable * pBehaviorVariable =
-		dynamic_cast<BehaviorVariable *>(pVariable);
+		(pVariable->behaviorVariable() ? static_cast<BehaviorVariable *>(pVariable) : 0);
 	NetworkVariable * pNetworkVariable =
-		dynamic_cast<NetworkVariable *>(pVariable);
+		(pVariable->networkVariable() ? static_cast<NetworkVariable *>(pVariable) : 0);
 	if (!pVariable->pActorSet()->active(i) ||
 		(pBehaviorVariable && pBehaviorVariable->structural(i)))
 	{
@@ -660,7 +660,7 @@ bool MLSimulation::insertDiagonalMiniStep()
 	{
 		pNewMiniStep =
 			new BehaviorChange(
-				dynamic_cast<BehaviorLongitudinalData *>(pVariable->pData()),
+				static_cast<BehaviorLongitudinalData *>(pVariable->pData()),
 				i,
 				0);
 	}
@@ -670,7 +670,7 @@ bool MLSimulation::insertDiagonalMiniStep()
 		{
 			pNewMiniStep =
 				new NetworkChange(
-					dynamic_cast<NetworkLongitudinalData *>(pVariable->pData()),
+					static_cast<NetworkLongitudinalData *>(pVariable->pData()),
 					i,
 					i, true);
 		}
@@ -678,7 +678,7 @@ bool MLSimulation::insertDiagonalMiniStep()
 		{
 			pNewMiniStep =
 				new NetworkChange(
-					dynamic_cast<NetworkLongitudinalData *>(pVariable->pData()),
+					static_cast<NetworkLongitudinalData *>(pVariable->pData()),
 					i,
 					pVariable->m(), true);
 
@@ -762,7 +762,10 @@ bool MLSimulation::cancelDiagonalMiniStep()
 		double sigma2 = this->pChain()->sigma2();
 		double mu = this->pChain()->mu();
 
-		kappaFactor = sqrt(sigma2 / (sigma2 + rr * rr)) *
+		// removing the step changes mu to mu - rr and sigma2 to
+		// sigma2 - rr^2 (the reverse of insertDiagonalMiniStep); the square
+		// root had sigma2 + rr^2, the factor of an insertion
+		kappaFactor = sqrt(sigma2 / (sigma2 - rr * rr)) *
 			fastExp((1 - mu) * (1 - mu) / (2 * sigma2) -
 				(1 - mu + rr) * (1 - mu + rr) / (2 * (sigma2 - rr * rr)));
 	}
@@ -889,21 +892,21 @@ bool MLSimulation::move()
 	// CREATING VARIABLES, EGOS AND ALTERS FOR MiniSteps A AND C
 	DependentVariable * pVariableA = this->lvariables[pMiniStepA->variableId()];
 	NetworkVariable * pNetworkVariableA =
-		dynamic_cast<NetworkVariable *>(pVariableA);
+		(pVariableA->networkVariable() ? static_cast<NetworkVariable *>(pVariableA) : 0);
 	DependentVariable * pVariableC = this->lvariables[pMiniStepC->variableId()];
 	NetworkVariable * pNetworkVariableC =
-		dynamic_cast<NetworkVariable *>(pVariableC);
+		(pVariableC->networkVariable() ? static_cast<NetworkVariable *>(pVariableC) : 0);
 	int egoA = pMiniStepA->ego();
 	int alterA = 0;
 	if (pMiniStepA->networkMiniStep())
 	{
-		alterA = dynamic_cast<NetworkChange *>(pMiniStepA)->alter();
+		alterA = static_cast<NetworkChange *>(pMiniStepA)->alter();
 	}
 	int egoC = pMiniStepC->ego();
 	int alterC = 0;
 	if (pMiniStepC->networkMiniStep())
 	{
-		alterC = dynamic_cast<NetworkChange *>(pMiniStepC)->alter();
+		alterC = static_cast<NetworkChange *>(pMiniStepC)->alter();
 	}
 
 	this->setStateBefore(pFirst);
@@ -1035,10 +1038,10 @@ bool MLSimulation::move()
 		{
 			pVariableC = this->lvariables[pMiniStepC->variableId()];
 			pNetworkVariableC =
-				dynamic_cast<NetworkVariable *>(pVariableC);
+				(pVariableC->networkVariable() ? static_cast<NetworkVariable *>(pVariableC) : 0);
 			egoC = pMiniStepC->ego();
 			alterC = 0;
-			if (pMiniStepC->networkMiniStep()) {alterC = dynamic_cast<NetworkChange *>(pMiniStepC)->alter();}
+			if (pMiniStepC->networkMiniStep()) {alterC = static_cast<NetworkChange *>(pMiniStepC)->alter();}
 		}
 	}
 
@@ -1416,17 +1419,17 @@ bool MLSimulation::insertPermute(int c0)
     double pr2 = 1;
 
     pVariable = this->chooseVariable();
-    int i = this->chooseActor(pVariable);
+    int actor = this->chooseActor(pVariable);
 
     DependentVariable * pVariableInsert = pVariable;
 
     if (pVariable == this->lvariables[pMiniStepA->variableId()]
-		&& i == pMiniStepA->ego())
+		&& actor == pMiniStepA->ego())
     {
 		return false;
     }
 
-    if (!pVariable->pActorSet()->active(i))
+    if (!pVariable->pActorSet()->active(actor))
     {
 		return false;
     }
@@ -1437,13 +1440,13 @@ bool MLSimulation::insertPermute(int c0)
 		return false;
     }
 
-    MiniStep * pLeftMiniStep = pVariable->randomMiniStep(i);
+    MiniStep * pLeftMiniStep = pVariable->randomMiniStep(actor);
 
     // 	if (pLeftMiniStep->pOption() == pMiniStepA->pOption())
     // 	{
     // // surely need to delete pLeftMiniStep here too? in fact have quit already if even var and actor
     // are the same as ministep a.
-    // 		Rprintf("should have memory leack\n");
+    // 		Rprintf("should have memory leak\n");
     // 		return false;
     // 	}
     if (pLeftMiniStep->diagonal() ||
@@ -1454,7 +1457,7 @@ bool MLSimulation::insertPermute(int c0)
     }
 
     double rr0 = 1 / this->grandTotalRate();
-    double lospr0 = fastLog(pVariable->rate(i) * rr0);
+    double lospr0 = fastLog(pVariable->rate(actor) * rr0);
     double lcpr0 = pLeftMiniStep->logChoiceProbability();
 
     pLeftMiniStep->reciprocalRate(rr0);
@@ -1542,12 +1545,12 @@ bool MLSimulation::insertPermute(int c0)
     if (this->pModel()->localML())
     {
         pNetworkVariableInsert =
-			dynamic_cast<NetworkVariable *>(pVariableInsert);
+			(pVariableInsert->networkVariable() ? static_cast<NetworkVariable *>(pVariableInsert) : 0);
         N2vector = new bool[interval.size()];
         egoInsert = pLeftMiniStep->ego();
         if (pLeftMiniStep->networkMiniStep())
         {
-            alterInsert = dynamic_cast<NetworkChange *>(pLeftMiniStep)->alter();
+            alterInsert = static_cast<NetworkChange *>(pLeftMiniStep)->alter();
         }
     }
 
@@ -2028,12 +2031,12 @@ bool MLSimulation::deletePermute(int c0)
         egoDelete = pMiniStepA->ego();
         if(pMiniStepA->networkMiniStep())
         {
-            alterDelete = dynamic_cast<NetworkChange *>(pMiniStepA)->alter();
+            alterDelete = static_cast<NetworkChange *>(pMiniStepA)->alter();
         }
         N2vector = new bool[interval.size()];
         pVariableDelete = this->lvariables[pMiniStepA->variableId()];
         pNetworkVariableDelete =
-			dynamic_cast<NetworkVariable *>(pVariableDelete);
+			(pVariableDelete->networkVariable() ? static_cast<NetworkVariable *>(pVariableDelete) : 0);
     }
 
     // We execute the new chain, do the necessary calculations, and
@@ -2122,22 +2125,22 @@ bool MLSimulation::deletePermute(int c0)
 				}
 
 				this->calculateRates();
-				double rr = 1 / this->grandTotalRate();
+				double rrNew = 1 / this->grandTotalRate();
 				double lospr =
-					fastLog(pVariable->rate(pMiniStep->ego()) * rr);
+					fastLog(pVariable->rate(pMiniStep->ego()) * rrNew);
 				double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 				sumlprob_new += lospr + lcpr;
 
 				if (!this->simpleRates())
 				{
-					mu_new += rr;
-					sigma2_new += rr * rr;
+					mu_new += rrNew;
+					sigma2_new += rrNew * rrNew;
 				}
 
 				pMiniStep->makeChange(pVariable);
 
-				newReciprocalRate[i] = rr;
+				newReciprocalRate[i] = rrNew;
 				newOptionSetProbability[i] = lospr;
 				newChoiceProbability[i] = lcpr;
 
@@ -2358,11 +2361,12 @@ bool MLSimulation::insertMissing()
 	DependentVariable * pVariable =
 		this->lvariables[pOption->variableIndex()];
 	BehaviorLongitudinalData * pBehaviorData =
-		dynamic_cast<BehaviorLongitudinalData *>(pVariable->pData());
+		(pVariable->behaviorVariable() ?
+			static_cast<BehaviorLongitudinalData *>(pVariable->pData()) : 0);
 	NetworkVariable * pNetworkVariable =
-		dynamic_cast<NetworkVariable *>(pVariable);
+		(pVariable->networkVariable() ? static_cast<NetworkVariable *>(pVariable) : 0);
 	BehaviorVariable * pBehaviorVariable =
-		dynamic_cast<BehaviorVariable *>(pVariable);
+		(pVariable->behaviorVariable() ? static_cast<BehaviorVariable *>(pVariable) : 0);
 
 	double pr1 = 1;
 	double d0 = 0;
@@ -2616,7 +2620,7 @@ bool MLSimulation::insertMissing()
 		// 	Rf_PrintValue(getMiniStepDF(*pNewMiniStep));
 		this->pChain()->changeInitialState(pDummyMiniStep);
 
-		int i = 0;
+		i = 0;
 
 		for (MiniStep * pMiniStep = this->pChain()->pFirst()->pNext();
 			pMiniStep != pMiniStepA;
@@ -2682,7 +2686,7 @@ bool MLSimulation::deleteMissing()
 	if (pMiniStepA->behaviorMiniStep())
 	{
 		BehaviorChange * pBehaviorChange =
-			dynamic_cast<BehaviorChange *>(pMiniStepA);
+			static_cast<BehaviorChange *>(pMiniStepA);
 		d0 = pBehaviorChange->difference();
 	}
 
@@ -2703,7 +2707,8 @@ bool MLSimulation::deleteMissing()
 	DependentVariable * pVariable =
 		this->lvariables[pOption->variableIndex()];
 	BehaviorLongitudinalData * pBehaviorData =
-		dynamic_cast<BehaviorLongitudinalData *>(pVariable->pData());
+		(pVariable->behaviorVariable() ?
+			static_cast<BehaviorLongitudinalData *>(pVariable->pData()) : 0);
 
 	double pr1 = 0.5;
 
@@ -2765,9 +2770,9 @@ bool MLSimulation::deleteMissing()
 	// 8.
 
 	NetworkVariable * pNetworkVariable =
-		dynamic_cast<NetworkVariable *>(pVariable);
+		(pVariable->networkVariable() ? static_cast<NetworkVariable *>(pVariable) : 0);
 	BehaviorVariable * pBehaviorVariable =
-		dynamic_cast<BehaviorVariable *>(pVariable);
+		(pVariable->behaviorVariable() ? static_cast<BehaviorVariable *>(pVariable) : 0);
 
 	this->resetVariables();
 	int initialValue;
@@ -2909,7 +2914,7 @@ bool MLSimulation::deleteMissing()
 		//	Rf_PrintValue(getMiniStepDF(*pMiniStepA));
 		this->pChain()->changeInitialState(pMiniStepA);
 
-		int i = 0;
+		i = 0;
 
 		for (MiniStep * pMiniStep = this->pChain()->pFirst()->pNext();
 			pMiniStep != pMiniStepA;
@@ -3096,7 +3101,7 @@ MiniStep * MLSimulation::createMiniStep(const Option * pOption,
 	{
 		pMiniStep =
 			new NetworkChange(
-				dynamic_cast<NetworkLongitudinalData *>(pVariable->pData()),
+				static_cast<NetworkLongitudinalData *>(pVariable->pData()),
 				pOption->ego(),
 				pOption->alter(), diagonal);
 	}
@@ -3104,7 +3109,7 @@ MiniStep * MLSimulation::createMiniStep(const Option * pOption,
 	{
 		pMiniStep =
 			new BehaviorChange(
-				dynamic_cast<BehaviorLongitudinalData *>(pVariable->pData()),
+				static_cast<BehaviorLongitudinalData *>(pVariable->pData()),
 				pOption->ego(),
 				difference);
 	}
@@ -3400,11 +3405,19 @@ bool MLSimulation::smallNeighbourhoodChange(MiniStep * pMiniStep1,
 												NetworkVariable * pNetworkVariable,
 												int ego1, int alter1)
 {
-	//// Won't work for behaviour and multiplex networks.
+	//// Won't work for multiplex networks.
+	// For behavior ministeps there is no rule for the neighbourhood: true,
+	// so that the probability is recomputed (always correct, only slower).
+	// Before, the cast below gave a null pointer and R crashed (ML with only
+	// a behavior variable and prML = 2).
+	if (!pMiniStep1->networkMiniStep() || !pMiniStep2->networkMiniStep())
+	{
+		return true;
+	}
 	bool addToInterval = false;
-		int ego = pMiniStep2->ego();
-	int alter = dynamic_cast<NetworkChange *>(pMiniStep2)->alter();
-		if ((ego==ego1) || (ego==alter1) || (alter==ego1) || (alter==alter1))
+	int ego = pMiniStep2->ego();
+	int alter = static_cast<NetworkChange *>(pMiniStep2)->alter();
+	if ((ego==ego1) || (ego==alter1) || (alter==ego1) || (alter==alter1))
 	{
 		addToInterval = true;
 	}
@@ -3442,8 +3455,9 @@ bool MLSimulation::neighbourhoodChange(MiniStep * pMiniStep1,
 					if (this->lvariables[k]->pActorSet()==
 						pVariable->pActorSet())
 					{
-						pNetworkVariable2 = dynamic_cast<NetworkVariable *>(
-							this->lvariables[k]);
+						pNetworkVariable2 =
+							this->lvariables[k]->networkVariable() ?
+							static_cast<NetworkVariable *>(this->lvariables[k]) : 0;
 
 						if (pNetworkVariable2)
 						{
@@ -3539,13 +3553,13 @@ bool MLSimulation::alterLocalChoiceProbability(MiniStep * pMiniStep,
 		return false;
 	}
 	NetworkVariable * pVariable =
-		dynamic_cast<NetworkVariable *>(pToggleVariable);
+		(pToggleVariable->networkVariable() ? static_cast<NetworkVariable *>(pToggleVariable) : 0);
 	if (!pVariable)
 	{
 		return false;
 	}
 	int ego = pMiniStep->ego();
-	int chosen = dynamic_cast<NetworkChange *>(pMiniStep)->alter();
+	int chosen = static_cast<NetworkChange *>(pMiniStep)->alter();
 	int alters[3];
 	int count = 0;
 	alters[count++] = chosen;

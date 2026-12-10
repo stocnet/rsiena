@@ -4,7 +4,7 @@
 \alias{setEffect}
 \title{
   Function to change the specification of a Siena model
-  by setting various columns in an effects object.
+  by setting various columns in an effects object
 }
 \description{
   This function provides an interface to change the 
@@ -13,7 +13,7 @@
   The function \code{set_effect} combines the functionality
   of \code{setEffect} and \code{\link{includeEffects}}.
   \code{set_effect} now is preferred.
-  The oher two are kept for backward compatibility.\cr
+  The other two are kept for backward compatibility.\cr
 }
 \usage{
 \method{set_effect}{sienaEffects}(x, shortNames, type="eval",
@@ -110,7 +110,7 @@ setEffect(x, shortName, parameter = NULL,
   Only relevant for \code{\link{sienaGroup}} data sets.
   }
 \item{character}{Boolean: whether the short name is a character string.}
-\item{verbose}{Boolean: should the print of altered effects be produced.}
+\item{verbose}{Boolean: should the altered effects be shown (as a message).}
 \item{...}{Additional arguments, not used now.}
 }
 \details{Recall from the help page for \code{\link{make_specification}}
@@ -154,7 +154,14 @@ setEffect(x, shortName, parameter = NULL,
   An object of class \code{\link{sienaEffects}} or
   \code{\link{sienaGroupEffects}}. This will be an updated version of the
   input effects object, with one row updated.
-  Details of the rows altered will be printed, unless \code{verbose=FALSE}.
+  Details of the rows altered are shown as a message, unless
+  \code{verbose=FALSE}; \code{suppressMessages()} also silences them.
+
+  If no effect matches, \code{setEffect} (and \code{set_effect} with one
+  short name) stops with an error that says what may have been meant.
+  \code{set_effect} with several short names works as
+  \code{\link{includeEffects}}: short names that match no effect give a
+  warning, and are shown in color if \code{verbose=TRUE}.
 }
 \references{See \url{https://www.stats.ox.ac.uk/~snijders/siena/}}
 \author{Ruth Ripley, Tom Snijders}

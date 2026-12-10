@@ -123,11 +123,11 @@ effectsDocumentation <- function(effects= NULL, type="html",
 							sort(myorder))
 	if (!isTRUE(equality))
 	{
-		cat(equality, "\n")
-		stop("effectsDocumentation does not contain the effectGroups in allEffects.csv")
+		stop("effectsDocumentation does not contain the effectGroups in ",
+			"allEffects.csv: ", paste(equality, collapse = "; "))
 	}
 	mytab <- table(RSiena::allEffects[,1])
-	addtorowPos <- cumsum(c(0, mytab[myorder]))[1:length(myorder)]
+	addtorowPos <- cumsum(c(0, mytab[myorder]))[seq_along(myorder)]
 	addtorowText <- names(mytab[myorder])
 	x[is.na(x)] <- "FALSE" ## endow? field
 
@@ -156,7 +156,7 @@ effectsDocumentation <- function(effects= NULL, type="html",
 	{
 		y <- rbind(x[x$type!='gmm',], x[x$type=='gmm',])
 	}
-	row.names(y) <- 1:nrow(y)
+	row.names(y) <- seq_len(nrow(y))
 
 	if (type =="latex")
 	{
@@ -181,7 +181,7 @@ effectsDocumentation <- function(effects= NULL, type="html",
 			"\\include{", includepart, "}\n",
 			"\\end{document}\n", sep=""
 			)		
-		cat("Effects documentation written to file", filename2, ".\n")
+		sienaMessage("Effects documentation written to file", filename2, ".\n")
 	}
 	else
 	{
@@ -193,9 +193,10 @@ effectsDocumentation <- function(effects= NULL, type="html",
 			floating=FALSE, include.rownames=FALSE,
 			html.table.attributes="border=1 cellpadding=3 cellspacing=0")
 		if (display) {
-			browseURL(paste("file://", getwd(), "/", filename, collapse = "",
-				sep = ""))
-			}
-		cat("Effects documentation written to file", filename, ".\n")
+			# (was "file://" + getwd() + "/" + filename: wrong on Windows
+			# and for an absolute filename)
+			browseURL(normalizePath(filename))
+		}
+		sienaMessage("Effects documentation written to file", filename, ".\n")
 	}
 }

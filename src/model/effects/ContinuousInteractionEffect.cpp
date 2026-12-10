@@ -88,7 +88,7 @@ void ContinuousInteractionEffect::preprocessEgo(int ego)
 
 
 /**
- * Calculates the change in the statistic corresponding to this effecf if
+ * Calculates the change in the statistic corresponding to this effect if
  * the given actor were to change his behavior by the given amount.
  */
 double ContinuousInteractionEffect::calculateChangeContribution(int actor)

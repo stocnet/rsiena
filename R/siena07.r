@@ -35,7 +35,9 @@ siena <- function(data = NULL, effects = NULL,
 
 	checking <- any(grepl("_R_CHECK", names(Sys.getenv())))
 
-	dataName <- deparse(substitute(data))
+	# (deparse1: deparse() gives several strings for a long expression, and
+	# the check for a pipe below then stopped)
+	dataName <- deparse1(substitute(data))
 	if (dataName=="") # impossible?
 	{
 		dataName <- "Siena"
@@ -83,7 +85,7 @@ siena <- function(data = NULL, effects = NULL,
 			control_out$outputName <- paste(dataName, "_out", sep="")
 			if (!silent)
 			{
-				cat('siena will create/use an output file',
+				sienaMessage('siena will create/use an output file',
 					paste(control_out$outputName,'.txt',sep=''),'.\n')
 			}
 		}
@@ -93,51 +95,40 @@ siena <- function(data = NULL, effects = NULL,
 	{
 		if (!is.null(control_model$MaxDegree))
 		{
-			if (control_model$MaxDegree > 0)
+			if (any(control_model$MaxDegree > 0))
 			{
 				stop("maxlike and MaxDegree are incompatible")
 			}
 		}
 		if (control_algo$FinDiff.method)
 		{
-			stop("Finite differences estimation of derivatives",
+			stop("Finite differences estimation of derivatives ",
 				"is not possible with maximum likelihood estimation")
 		}
 	}
 
-	# If the user is passing clusters through -cl- then change the
-	# useCluster to TRUE, and assign the -nbrNodes- to number of nodes
-	useCluster <- ((nbrNodes >= 2) | (!is.null(cl)))
-	if (!useCluster & length(cl))
+	# If the user is passing clusters through -cl- then use them, with
+	# nbrNodes the number of nodes (nbrNodes kept its default 1 with cl,
+	# so that the simulations per iteration and the gain did not follow the
+	# cluster)
+	useCluster <- (nbrNodes >= 2) || length(cl)
+	if (length(cl))
 	{
-		useCluster <- TRUE
-		nbrNodes   <- length(cl)
+		nbrNodes <- length(cl)
 	}
 
 	time0 <-  proc.time()['elapsed']
 	z <- list() ## z is the object for all control information which may change.
 	z$newNames <- TRUE
 	z$thetaBound <- thetaBound
-
-	if (control_algo$maxlike)
-	{
-		if (!is.null(control_model$MaxDegree))
-		{
-			stop("maxlike and MaxDegree are incompatible")
-		}
-		if (control_algo$FinDiff.method)
-		{
-			stop("Finite differences estimation of derivatives",
-				"is not possible with maximum likelihood estimation")
-		}
-	}
+	# (the checks for maxlike were here a second time, where any MaxDegree,
+	# also 0, stopped)
 	x <- c(control_model, control_algo, control_out)
 # Note that, if this call of siena comes from sienaBayes,
 # there will be components control_algo$fromBayes
 # and control_algo$ddfra
 	z$returnThetas <- control_out$returnThetas
 
-	parallelTesting <- FALSE
 	clusterIter <- !control_algo$maxlike
 			# clusterIter = clustering for parallelization goes by iteration
 	if (useCluster)
@@ -168,6 +159,7 @@ siena <- function(data = NULL, effects = NULL,
 		z$int <- 1
 		z$int2 <- 1
 	}
+	newseed <- NULL
 	if (!is.null(control_algo$randomSeed))
 	{
 		set.seed(control_algo$randomSeed, kind="default")
@@ -175,9 +167,15 @@ siena <- function(data = NULL, effects = NULL,
 	}
 	else
 	{
-		newseed <- NULL
+		## Draw a seed from the current random number stream, so that
+		## set.seed() before siena() still gives the same results, and keep
+		## it, so that the estimation can be repeated with
+		## set_algorithm_saom(seed = z$seed).
+		newseed <- as.integer(trunc(stats::runif(1) * 1000000))
+		set.seed(newseed, kind="default")
 		seed <- NULL
 	}
+	z$seed <- if (is.null(seed)) newseed else seed
 
 	x$targets <- control_algo$targets
 	z$x <- x
@@ -297,8 +295,10 @@ estimate_onestep <- function(x, fixed=x$fixed, r=1, shortenNames=FALSE)
 		bfixed <- fixed
 		fixed <- which(bfixed)
 	}
-	dfrac <- x$dfra[!bfixed, !bfixed]
-	meandev <- colMeans(x$sf[ , !bfixed])
+	# (drop=FALSE: with one free parameter these were a number and a vector,
+	# and colMeans stopped)
+	dfrac <- x$dfra[!bfixed, !bfixed, drop=FALSE]
+	meandev <- colMeans(x$sf[ , !bfixed, drop=FALSE])
 	onestep <- x$theta
 	dinv <- matrix(NA, x$pp, x$pp)
 # This will keep the bfixed parameter values
@@ -346,7 +346,8 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 
 	# If the user is passing clusters through -cl- then change the
 	# useCluster to TRUE, and assign the -nbrNodes- to number of nodes
-	if (!useCluster & length(cl))
+	# (also with useCluster = TRUE, where nbrNodes kept its default 2)
+	if (length(cl))
 	{
 		useCluster <- TRUE
 		nbrNodes   <- length(cl)
@@ -431,12 +432,12 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		{
 			if (!nzchar(Sys.getenv("RSIENA_TESTING")))
 			{
-				if (exists(".Random.seed"))
-				{
-					rm(.Random.seed, pos=1)
-				}
+				# A seed from the user's random number stream, so that
+				# set.seed() before the call makes the results reproducible
+				# (the user's .Random.seed was removed here, which made R
+				# start from the time and process id)
 				newseed <- trunc(runif(1) * 1000000)
-				set.seed(newseed)  ## get R to create a random number seed for me.
+				set.seed(newseed)
 				seed <- NULL
 			}
 			else
@@ -447,6 +448,7 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 		}
 	}
 	z$randomseed2 <- randomseed2
+	z$seed <- if (is.null(seed)) newseed else seed
 
 	x$targets <- targets
 
@@ -506,10 +508,9 @@ siena07 <- function(alg, batch = FALSE, verbose = FALSE, silent = FALSE,
 	{
 		if (!x$simOnly)
 		{
-			cat('The thetaValues parameter was given\n')
-			cat('but simOnly was not specified in the algorithm object.\n')
-			cat('This is inconsistent.\n')
-			stop('Inconsistent combination simOnly - thetaValues')
+			stop("Inconsistent combination simOnly - thetaValues: ",
+				"thetaValues was given, but simOnly was not specified in ",
+				"the algorithm object.", call. = FALSE)
 		}
 		if (!is.matrix(thetaValues))
 		{
@@ -681,8 +682,8 @@ AnnouncePhase <- function(z, x, subphase=NULL)
 			z$pb <- setProgressBar(z$pb,propo)
 		else
 		{
-			max <- x$n3
-			z$pb <-createProgressBar(z$pb,max)
+			max_progress <- x$n3
+			z$pb <-createProgressBar(z$pb,max_progress)
 		}
 	}
 	z
@@ -782,17 +783,17 @@ EffectLabels <- function(z)
 		out
 	}
 	labels <- describe(eff)
-	all <- if (is.null(z$effects)) eff else z$effects
+	all_effects <- if (is.null(z$effects)) eff else z$effects
 	inter <- which(eff$shortName %in% c("unspInt", "behUnspInt", "contUnspInt"))
 	for (i in inter)
 	{
 		parts <- character(0)
 		for (v in c("effect1", "effect2", "effect3"))
 		{
-			k <- match(eff[[v]][i], all$effectNumber)
+			k <- match(eff[[v]][i], all_effects$effectNumber)
 			if (!is.na(k) && eff[[v]][i] != 0)
 			{
-				parts <- c(parts, describe(all[k, ]))
+				parts <- c(parts, describe(all_effects[k, ]))
 			}
 		}
 		if (length(parts) > 1)

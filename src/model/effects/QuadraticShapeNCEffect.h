@@ -27,6 +27,7 @@ public:
 
 	virtual double calculateChangeContribution(int actor,
 		int difference);
+	using BehaviorEffect::endowmentStatistic;
 	virtual double endowmentStatistic(const int * difference,
 		double * currentValues);
 	virtual double egoStatistic(int ego, double * currentValues);

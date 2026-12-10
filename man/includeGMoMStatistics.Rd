@@ -30,13 +30,13 @@
     Name of siena object where needed to completely identify the
     effects e.g. covariate name or behavior variable name.}
   \item{character}{Boolean: are the statistic names character strings or not.}
-  \item{verbose}{Boolean: should the print of altered statistic be produced.}
+  \item{verbose}{Boolean: should the altered statistics be shown (as a message).}
 }
 \details{The names \code{covar1} and \code{covar2} refer to
    the dependence of the GMoM statistics on other variables in the data set.
   The arguments should identify the GMoM statistic completely.
   The type does not have to be specified, as it is \code{gmm} for all
-  GMoM statistiscs in the effects object. \cr
+  GMoM statistics in the effects object. \cr
   The short names must not be set between quotes,
   unless you use \code{character=TRUE}.
 
@@ -47,7 +47,10 @@
 \value{
   An updated version of the input effects object, with the \code{include}
   column for one or more rows updated.
-  Details of the rows altered will be printed.
+  Details of the rows altered are shown as a message, unless
+  \code{verbose=FALSE}; \code{suppressMessages()} also silences them.
+  Short names that match no GMoM statistic give a warning, and are
+  printed in color as for \code{\link{includeEffects}}.
 }
 \references{See \url{https://www.stats.ox.ac.uk/~snijders/siena/}}
 \author{Viviana Amati.

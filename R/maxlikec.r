@@ -59,7 +59,7 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 # earlier (before 1.6.14):
 #            anss <- apply(cbind(callGrid, 1:nrow(callGrid)),
 #						  1, doMLModel, z$Deriv, z$thetaMat,
-            anss <- lapply(1:nrow(callGrid),
+            anss <- lapply(seq_len(nrow(callGrid)),
 						  doMLModel, callGrid, z$Deriv,
                           z$nrunMH, z$addChainToStore,
                           z$returnDataFrame, z$returnDeps,
@@ -71,7 +71,7 @@ maxlikec <- function(z, x, data=NULL, effects=NULL,
 # earlier (before 1.6.14):s
 #            anss <- parRapply(z$cl[use], cbind(callGrid, 1:nrow(callGrid)),
 #							  doMLModel, z$Deriv, z$thetaMat,
-            anss <- clusterApply(z$cl[use], 1:nrow(callGrid), doMLModel, 
+            anss <- clusterApply(z$cl[use], seq_len(nrow(callGrid)), doMLModel, 
 							  callGrid,
 							  z$Deriv,
                               z$nrunMH, z$addChainToStore,
@@ -204,7 +204,7 @@ maxlikecThreaded <- function(z, nsims, nchains, init,
 		isTRUE(init), returnDeps, returnLoglik, returnChains,
 		isTRUE(z$returnDataFrame), isTRUE(as.logical(z$addChainToStore)),
 		chainsPerRow, isTRUE(averageScores))
-	single <- nrow(callGrid) == 1
+	single_call <- nrow(callGrid) == 1
 	lapply(seq_len(nsims), function(b)
 	{
 		if (deriv)
@@ -218,7 +218,7 @@ maxlikecThreaded <- function(z, nsims, nchains, init,
 			dff <- NULL
 			dff2 <- NULL
 		}
-		if (single)
+		if (single_call)
 		{
 			accepts <- res[[3]][[b]][[1]]
 			rejects <- res[[4]][[b]][[1]]
@@ -284,12 +284,12 @@ reformatDerivs <- function(z, f, derivList)
     {
         dffraw <- derivList[[period]]
         ## start indexes row/col for first effect for the variable
-        start <- 1
+        first_index <- 1
         ## rawsub is subscript in the vector
         rawsub <- 1
         ## f$myeffects is a list of data frames per dependent variable
         ## of selected effects.
-        for (i in 1:length(f$myeffects))
+        for (i in seq_along(f$myeffects))
         {
             dffPeriod <- matrix(0, nrow=z$pp, ncol=z$pp)
             ## rows is the number of effects for this variable
@@ -301,20 +301,20 @@ reformatDerivs <- function(z, f, derivList)
             ## part of the derivative matrix dff.
             nonRates <- rows - nRates
             ## first put the basic rate for this variable in the right place
-            dffPeriod[cbind(start:(start + nRates -1),
-                            start:(start + nRates - 1))] <-
+            dffPeriod[cbind(first_index:(first_index + nRates -1),
+                            first_index:(first_index + nRates - 1))] <-
                                 dffraw[rawsub:(rawsub + nRates - 1)]
             ##
             ## now the matrix of objective function effects
             ##
-            start <- start + nRates
+            first_index <- first_index + nRates
             ##
             rawsub <- rawsub + nRates
             ##
-            dffPeriod[start : (start + nonRates - 1 ),
-                      start : (start + nonRates - 1)] <-
+            dffPeriod[first_index : (first_index + nonRates - 1 ),
+                      first_index : (first_index + nonRates - 1)] <-
                           dffraw[rawsub:(rawsub + nonRates * nonRates - 1)]
-            start <- start + nonRates
+            first_index <- first_index + nonRates
             rawsub <- rawsub + nonRates * nonRates
             dffPeriod <- dffPeriod + t(dffPeriod)
             diag(dffPeriod) <- diag(dffPeriod) / 2
@@ -385,15 +385,15 @@ chainProbabilitiesByGroup <- function(z, anss, getScores)
 #	ans[[1]] <- sum(sapply(anss, "[[", 1))
 	if (nrow(callGrid) != length(anss))
 	{
-		cat("Error: nrow(callGrid) = ", nrow(callGrid), "; length(anss) = ",
-			length(anss),"\n")
-		stop("Error in getProbabilitiesFromC")
+		stop("Error in getProbabilitiesFromC: nrow(callGrid) = ",
+			nrow(callGrid), ", but length(anss) = ", length(anss))
 	}
-	# Sum the log probabilities for the periods corresponding to each group
-# TODO: change the following sapply into vapply;
-# what is the type of result???
-	logprob <- sapply(anss, "[[", 1)
-	ans[[1]] <- sapply(1:z$nGroup, function(i){sum(logprob[callGrid[,1]==i])})
+	# Sum the log probabilities for the periods corresponding to each group.
+	# Each answer has the log probability (one number), the scores and the
+	# derivatives (vectors, so sapply makes a matrix of them).
+	logprob <- vapply(anss, function(a) a[[1]], numeric(1))
+	ans[[1]] <- vapply(seq_len(z$nGroup),
+		function(i) sum(logprob[callGrid[, 1] == i]), numeric(1))
 	if (getScores)
 	{
 		ans[[2]] <- sapply(anss, "[[", 2) # it was rowSums of this
@@ -418,7 +418,7 @@ doGetProbabilitiesFromC <- function(x, thetaMat, index, getScores)
 }
 
 
-##@getLikelihoods algorithms Get likelihoods from C for stored chainss
+##@getLikelihoods algorithms Get likelihoods from C for stored chains
 getLikelihoods <- function(theta, z, getScores=FALSE, iterSequence)
 {
 	z$thetaMat <- matrix(theta, nrow=1)
@@ -430,8 +430,7 @@ getLikelihoods <- function(theta, z, getScores=FALSE, iterSequence)
 		}
 		if (any(iterSequence < 0))
 		{
-			cat("length(z$lik0) = ", length(z$lik0), " in getLikelihoods\n")
-			stop("Error in getLikelihoods")
+			stop("Error in getLikelihoods: length(z$lik0) = ", length(z$lik0))
 		}
 		## With nbrNodes >= 2 run as threads: all stored chains in one call,
 		## in threads; the results are the same.
@@ -465,9 +464,9 @@ getLikelihoods <- function(theta, z, getScores=FALSE, iterSequence)
 #		anss <- parLapply(z$cl, iterSequence, forwardGetProbabilitiesFromC,
 #						z, getScores=getScores)
 	}
-# TODO: change the following sapply into vapply;
-# what is the type of result???
-	lik <- sapply(anss, "[[", 1)
+	# The likelihood is one number per answer; scores and derivatives are
+	# vectors, so sapply makes a matrix of them.
+	lik <- vapply(anss, function(a) a[[1]], numeric(1))
 	sc <- sapply(anss, "[[", 2)
 	deriv <- sapply(anss, "[[", 3)
 	list(lik=lik, sc=sc, deriv=deriv)

@@ -23,6 +23,7 @@ public:
 	ReciprocalFunction(AlterFunction * pFunction);
 	virtual ~ReciprocalFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

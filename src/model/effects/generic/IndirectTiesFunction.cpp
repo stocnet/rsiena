@@ -70,6 +70,9 @@ void IndirectTiesFunction::initialize(const Data * pData,
 	// now n will be OK for any choice of firstIn and secondIn.
 
 	// A helper array of marks
+	// initialize runs for every period: delete the array(s) of the last one
+	// (they leaked)
+	delete[] this->lmark;
 	this->lmark = new bool[n];
 	for (int i = 0; i < n; i++)
 	{

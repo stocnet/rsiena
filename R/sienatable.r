@@ -22,8 +22,20 @@ shortBayesResults <- function(x, nfirst=NULL){
 	{
 		nfirst <- x$nwarm+1
 	}
+	if (bayesOneGroup(x))
+	{
+		# one group: the results of the group; no between-group variances
+		df1 <- sienaFitThetaTable(x, fromBayes=TRUE, groupOnly=1,
+			nfirst=nfirst)[[1]][, c("text", "value", "se", "cFrom", "cTo")]
+		df1$postSd <- NA
+		df1$cSdFrom <- NA
+		df1$cSdTo <- NA
+	}
+	else
+	{
 	df1 <- sienaFitThetaTable(x, fromBayes=TRUE, nfirst=nfirst)[[1]][,
 		c("text", "value", "se", "cFrom", "cTo", "postSd", "cSdFrom", "cSdTo" )]
+	}
 	df1$postSd[is.na(df1$cSdFrom)] <- NA
 	df1$postSd <- as.numeric(df1$postSd)
 	df1$cSdFrom <- as.numeric(df1$cSdFrom)
@@ -51,7 +63,7 @@ write_result.sienaFit <- function(x, type='tex',
 {	
 	if (is.null(fileName))
 	{
-		fileName <- deparse(substitute(x))
+		fileName <- deparse1(substitute(x))
 # Check if it looks like a pipe chain 
 		if (any((grepl("%>%|\\|>", fileName))))
 		{
@@ -59,8 +71,12 @@ write_result.sienaFit <- function(x, type='tex',
 		}
 	}
 	fileName <- paste(fileName, '.', type, sep="")
-	siena_table(x, type=type, fileName=fileName,
-		vertLine=vertLine, tstatPrint=tstatPrint, sig=sig, d=d, ...)
+	## siena_table with the expression given for x, so that the table and the
+	## message name the object (they said "x")
+	cl <- as.call(c(list(siena_table, substitute(x)),
+		list(type=type, fileName=fileName, vertLine=vertLine,
+			tstatPrint=tstatPrint, sig=sig, d=d), list(...)))
+	eval(cl, parent.frame())
 }
 
 
@@ -151,7 +167,7 @@ siena_table <- function(x, type='tex',
 		b
 	}
 
-	objectName <- deparse(substitute(x))
+	objectName <- deparse1(substitute(x))
 	if (is.null(fileName))
 	{	
 		if (grepl("%>%|\\|>", objectName)) 
@@ -170,7 +186,9 @@ siena_table <- function(x, type='tex',
 			fromBayes <- TRUE
 			x$gmm <- FALSE # for compatibility
 			sig <- FALSE
-			tstat <- TRUE # for sienaBayesFit, the place for t-stats is used for between-groups sd.
+			# for sienaBayesFit, the place for t-stats is used for the
+			# between-groups sd (none for one group)
+			tstat <- !bayesOneGroup(x)
 			if (is.null(nfirst))
 			{
 				nfirst <- x$nwarm + 1
@@ -221,7 +239,6 @@ siena_table <- function(x, type='tex',
 		ses <- xx$postSdGlobal
 		sd.between <- xx$postSdBetween
 		se.string <- '(psd)'
-		sdb.string <- 'psd-between'
 	}
 	else
 	{
@@ -281,6 +298,10 @@ siena_table <- function(x, type='tex',
 
 	max.width <- function(theta)
 	{
+		if (all(is.na(theta)))
+		{
+			return(0)
+		}
 		max(nchar(as.character(round(abs(theta[!is.na(theta)]))))) +
 			2*(min(theta[!is.na(theta)])<0)
 	}
@@ -689,19 +710,23 @@ siena_table <- function(x, type='tex',
 			basicRates <- nn+m+1 #so none are removed
 		}
 
-		remove <- unique(c(basicRates,fixed.2))
+		omit_rows <- unique(c(basicRates,fixed.2))
 
 		if (tstat)
 		{
 			if (fromBayes)
 			{
-				remove <- is.na(sd.between)
-				mainTable$tstat1[-mid][-remove] <-
-					sapply(sd.between[rows],mystr,max.tstat.width)[1,][-remove]
-				mainTable$tstat2[-mid][-remove] <-
-					sapply(sd.between[rows],mystr)[2,][-remove]
+				# The between-groups standard deviations go where the
+				# estimate is not NA. This was is.na(sd.between) used as
+				# [-omit_rows]: minus a logical gives -1 and 0, so the column
+				# stayed empty, or with NAs it lost only its first row.
+				has_sd <- !is.na(sd.between[rows])
+				mainTable$tstat1[-mid][has_sd] <-
+					sapply(sd.between[rows],mystr,max.tstat.width)[1,][has_sd]
+				mainTable$tstat2[-mid][has_sd] <-
+					sapply(sd.between[rows],mystr)[2,][has_sd]
 
-				if (any(remove))
+				if (!all(has_sd))
 				{
 					if (type=='tex')
 					{
@@ -713,17 +738,17 @@ siena_table <- function(x, type='tex',
 			}
 			else
 		{
-			mainTable$tstat1[-mid][-remove] <-
-				sapply(theta[rows]/ses[rows],mystr,max.tstat.width)[1,][-remove]
-			mainTable$tstat2[-mid][-remove] <-
-				sapply(theta[rows]/ses[rows],mystr)[2,][-remove]
+			mainTable$tstat1[-mid][-omit_rows] <-
+				sapply(theta[rows]/ses[rows],mystr,max.tstat.width)[1,][-omit_rows]
+			mainTable$tstat2[-mid][-omit_rows] <-
+				sapply(theta[rows]/ses[rows],mystr)[2,][-omit_rows]
 
-			if (min(remove)<nn+m+1)
+			if (min(omit_rows)<nn+m+1)
 			{
 				if (type=='tex')
 				{
-					mainTable$tstat1[-mid][remove] <- "\\omit"
-					mainTable$tstat2[-mid][remove] <- "-"
+					mainTable$tstat1[-mid][omit_rows] <- "\\omit"
+					mainTable$tstat2[-mid][omit_rows] <- "-"
 				}
 			}
 		}
@@ -732,8 +757,8 @@ siena_table <- function(x, type='tex',
 
 		if (sig)
 		{
-			mainTable$signif[-mid][-remove] <- vapply(theta[rows]/ses[rows],signiftext, 
-												FUN.VALUE=" ", type=type)[-remove]
+			mainTable$signif[-mid][-omit_rows] <- vapply(theta[rows]/ses[rows],signiftext, 
+												FUN.VALUE=" ", type=type)[-omit_rows]
 		}
 
 		if (condvarno == sections)
@@ -767,14 +792,14 @@ siena_table <- function(x, type='tex',
 	## Builds the table
 
 	sections <- 0
-	table <- startTable
+	latex_table <- startTable
 
 	nBehavs <- sum(x$f$types == "behavior")
 	nNetworks <- length(x$f$types) - nBehavs
 
 	if (nBehavs > 0 && nNetworks > 0)
 	{
-		table <- rbind(table,subtitleLatex("Network Dynamics"))
+		latex_table <- rbind(latex_table,subtitleLatex("Network Dynamics"))
 	}
 
 	if (nNetworks > 0)
@@ -786,13 +811,13 @@ siena_table <- function(x, type='tex',
 		{
 			sections <- sections+1
 			thisNetTable <- mainLatex((1:p)[effects$name == netNames[i]],sections)
-			table <- rbind(table,thisNetTable)
+			latex_table <- rbind(latex_table,thisNetTable)
 		}
 	}
 
 	if (nBehavs > 0 && nNetworks > 0)
 	{
-		table <- rbind(table,subtitleLatex("Behaviour Dynamics"))
+		latex_table <- rbind(latex_table,subtitleLatex("Behaviour Dynamics"))
 	}
 
 	if (nBehavs > 0)
@@ -804,13 +829,13 @@ siena_table <- function(x, type='tex',
 		{
 			sections <- sections+1
 			thisBehTable <- mainLatex((1:p)[effects$name == behNames[i]],sections)
-			table <- rbind(table,thisBehTable)
+			latex_table <- rbind(latex_table,thisBehTable)
 		}
 	}
 
-	table <- rbind(table,endTable)
+	latex_table <- rbind(latex_table,endTable)
 
 	##Saves the table to a file
-	write.table(table,file=fileName,row.names=F,col.names=F,sep="", quote=FALSE)
-	cat('Results for', objectName, 'written to', fileName,'.\n')
+	write.table(latex_table,file=fileName,row.names=F,col.names=F,sep="", quote=FALSE)
+	sienaMessage('Results for', objectName, 'written to', fileName,'.\n')
 }

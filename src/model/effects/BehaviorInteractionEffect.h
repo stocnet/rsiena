@@ -29,6 +29,7 @@ public:
 		BehaviorEffect * pEffect3);
 	virtual ~BehaviorInteractionEffect();
 
+	using BehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

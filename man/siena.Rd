@@ -199,7 +199,7 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
  If \code{simOnly=TRUE} in \code{control_algo},
  which is meant to go together with  \code{nsub=0},
  the calculation of the standard errors and covariance
- matrix at the end of Pase 3 is skipped. No estimation is performed.
+ matrix at the end of Phase 3 is skipped. No estimation is performed.
  If \code{thetaValues} in \code{control_algo} is not \code{NULL},
  the parameter values in  the rows of this matrix will be used
  in the consecutive runs of Phase 3.
@@ -227,7 +227,9 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
  having the function to create a cluster, the user may provide its own by
  specifying the option \code{cl}, similar to what the boot function does in
  the \CRANpkg{boot} package. By using the option \code{cl} the user may be
- able to create more complex clusters (see examples below).
+ able to create more complex clusters (see examples below). A cluster given
+ by \code{cl} is not stopped: it can be used again, and should be stopped
+ by the user with \code{stopCluster(cl)}.
 
  If \code{thetaValues} is not \code{NULL} and \code{nbrNodes >= 2}, parameters
  in Phase 3 will be constant for each set of \code{nbrNodes} consecutive
@@ -251,6 +253,9 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
 \value{
   \code{siena} returns an object of class \code{\link{sienaFit}}, some parts of which are:
   \item{OK}{Boolean indicating successful termination}
+  \item{seed}{The random number seed that was used: the \code{seed} of
+    \code{control_algo}, or the seed drawn when that was \code{NULL}.
+    \code{set_algorithm_saom(seed = ans$seed)} repeats the estimation.}
   \item{termination }{Character string, values: "OK", "Error", or
     "UserInterrupt". "UserInterrupt" indicates that the user asked for early
   termination before phase 3. }
@@ -328,14 +333,14 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
   indicated in \code{alg}.
 
   \code{estimate_onestep} returns the one-step estimate in which
-  the parameters indiated in \code{fixed}  are fixed. This is a vector
+  the parameters indicated in \code{fixed}  are fixed. This is a vector
   of class \code{coef_siena}.
 }
 \references{
     Amati, V., Schoenenberger, F., and Snijders, T.A.B. (2015),
     Estimation of stochastic actor-oriented models for the evolution of
     networks by generalized method of moments.
-    \emph{Journal de la Societe Francaise de St atistique} \bold{156}, 140--165.
+    \emph{Journal de la Societe Francaise de Statistique} \bold{156}, 140--165.
 
     Amati, V., Schoenenberger, F., and Snijders, T.A.B. (2019),
     Contemporaneous statistics for estimation in stochastic actor-oriented
@@ -429,8 +434,8 @@ cl <- makeCluster(n.clus)
 
 ans3 <- siena07(myalgorithm, data=mydata, effects=myeff, batch=TRUE, cl = cl)
 # I did not succeed in constructing an alternative with siena for this.
-# Notice that now -siena- perhaps won't stop the cluster for you.
-# stopCluster(cl)
+# A cluster given by cl is not stopped by siena07; stop it yourself:
+stopCluster(cl)
 
 # You can create even more complex clusters using several computers. In this
 # example we are creating a cluster with 3*8 = 24 processors on three

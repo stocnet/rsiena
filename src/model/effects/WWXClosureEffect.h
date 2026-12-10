@@ -27,6 +27,7 @@ public:
 	WWXClosureEffect(const EffectInfo * pEffectInfo, bool out1, bool out2);
 	virtual ~WWXClosureEffect();
 
+	using DyadicCovariateDependentNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

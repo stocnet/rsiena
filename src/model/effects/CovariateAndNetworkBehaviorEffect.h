@@ -40,6 +40,7 @@ public:
 	CovariateAndNetworkBehaviorEffect(const EffectInfo * pEffectInfo);
 	virtual ~CovariateAndNetworkBehaviorEffect();
 
+	using CovariateDependentBehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

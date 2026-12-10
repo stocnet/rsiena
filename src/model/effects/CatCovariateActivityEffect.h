@@ -31,6 +31,7 @@ class CatCovariateActivityEffect : public CatCovariateDependentNetworkEffect
 public:
 	CatCovariateActivityEffect(const EffectInfo * pEffectInfo);
 	virtual ~CatCovariateActivityEffect();
+	using CatCovariateDependentNetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

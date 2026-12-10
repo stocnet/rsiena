@@ -24,6 +24,7 @@ public:
 	SameCovariateInStarFunction(std::string networkName,
 		std::string covariateName, bool excludeMissing);
 		
+	using CovariateNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState, int period, Cache * pCache);
 

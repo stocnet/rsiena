@@ -40,6 +40,7 @@ class SettingsNetworkEffect : public NetworkEffect
 public:
 	SettingsNetworkEffect(const EffectInfo * pEffectInfo);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

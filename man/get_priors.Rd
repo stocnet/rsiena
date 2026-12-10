@@ -33,6 +33,10 @@ get_priors(effects, incidentalBasicRates = FALSE)
       that are the same in all groups: the included non-rate effects with
       \code{random=FALSE}.
     \item Effects with \code{fix=TRUE} are not estimated and have no prior.
+    \item For the effects object of one group (Bayesian estimation for one
+      group, see \code{multi_siena}), all estimated effects are in
+      \code{priorMu} and \code{priorSigma}, whatever \code{random} is, and
+      \code{priorMeanEta} and \code{priorSigEta} are empty.
   }
   Names: dependent variable, short name, the covariates or variables
   (\code{interaction1}, \code{interaction2}) if any, the effect parameter

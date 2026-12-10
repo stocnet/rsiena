@@ -44,6 +44,7 @@ public:
 
 protected:
 	virtual double tieStatistic(int alter);
+	using NetworkEffect::endowmentStatistic;
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 
 private:

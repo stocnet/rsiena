@@ -71,6 +71,9 @@ void SameCovariateInTiesFunction::initialize(const Data * pData,
 		{
 			throw logic_error("sameXInPop: covariate has a maximum which is too large");		
 		}
+		// initialize runs for every period: delete the array of the last
+		// one (it leaked)
+		delete[] this->lpCovariateNumbers;
 		this->lpCovariateNumbers = new int[covMax] {};
 		
 		for (int i = 0; i < covMax; i++)

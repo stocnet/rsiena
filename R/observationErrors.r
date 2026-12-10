@@ -79,33 +79,39 @@ unisroot <- function(f, interval, ..., left=TRUE)
     ## then in interval extended to left or to right
     ## Return value is a list which includes root = location of the root,
     ## and f.root = function value at this location.
-    if (f(interval[1]) * f(interval[2]) < 0)
+    ## (the values at the end points are kept: every evaluation of f is an
+    ## optimize() in siena08, and they were computed two or three times)
+    x1 <- interval[1]
+    x2 <- interval[2]
+    f1 <- f(x1)
+    f2 <- f(x2)
+    if (f1 * f2 < 0)
     {
-        uniroot(f, interval, ...)
+        uniroot(f, interval, ..., f.lower=f1, f.upper=f2)
     }
     else
     {
-        x1 <- interval[1]
-        x2 <- interval[2]
         ra <- x2 - x1
         for (it in (1:1000))
         {
             if (left)
             {
                 x1 <- x1 - ra
+                f1 <- f(x1)
             }
             else
             {
                 x2 <- x2 + ra
+                f2 <- f(x2)
             }
-            if (f(x1) * f(x2) < 0)
+            if (f1 * f2 < 0)
             {
                 break
             }
         }
-        if (f(x1) * f(x2) < 0)
+        if (f1 * f2 < 0)
         {
-            uniroot(f, c(x1, x2), ...)
+            uniroot(f, c(x1, x2), ..., f.lower=f1, f.upper=f2)
         }
         else
         {
@@ -164,7 +170,7 @@ confint.sig <- function(x, se, alpha=0.05)
     ## x ~ normal(expected = mu, variance = sigma^2 + se^2)
     ## with length(x) = length(se)
     ## returns list consisting of bounds confidence interval and
-    ## confidence level (1 - alpha).     ma <- max(x)
+    ## confidence level (1 - alpha).
     ra <- max(x) - min(x)          # easy upper bound for sigma
     maxli  <- maxlik(x, se)        # ML estimators
     mindev <- maxli$deviance       # minimized deviance

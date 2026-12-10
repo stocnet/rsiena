@@ -32,6 +32,7 @@ class TwoStepFunction:
 public:
 	TwoStepFunction(std::string networkName, Direction direction1, Direction direction2);
 
+	using OneModeNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

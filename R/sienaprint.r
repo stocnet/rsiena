@@ -55,7 +55,7 @@ print.sienadata <- function(x, ...)
     # of object x$depvars
     # This attribute must be a logical matrix
     # with named columns, and rows indicating periods.
-        textattr <- deparse(substitute(attrib),  backtick=FALSE)
+        textattr <- attrib # (deparse gave the name with quotes)
         uponlys <- as.matrix(sapply(x$depvars, function(y){attr(y,attrib)}))
         if (x$observations == 2)
         # only one period
@@ -95,10 +95,10 @@ print.sienadata <- function(x, ...)
     {
         cat('With composition change.\n')
     }
-    if (!is.null(x$nodeSet))
+    if (!is.null(x$nodeSets))
     {
-        tmp <- sapply(x$nodeSet, length)
-        if (length(x$nodeSet) <= 1)
+        tmp <- sapply(x$nodeSets, length)
+        if (length(x$nodeSets) <= 1)
         {
             tmp <- c('Nodeset        ' = 'Number of nodes', tmp)
         }
@@ -111,7 +111,7 @@ print.sienadata <- function(x, ...)
     }
 
     has.set <- hasSettings(x)
-    for (j in (1:length(x$depvars)))
+    for (j in (seq_along(x$depvars)))
     {
         xj <- x$depvars[[j]]
         mymat <- matrix("", 7, 2)
@@ -224,7 +224,7 @@ print.sienadata <- function(x, ...)
         report <- sapply(atLeastOneSplit, function(x)
            {
                paste(c("A link in at least one of networks ",
-                        x[1], " and", x[2],
+                        x[1], " and ", x[2],
                        " always exists.\n"), sep="")
           })
         message("\n", report)
@@ -311,12 +311,12 @@ checkOneNodeSet <- function(ns)
 			}
 			else
 			{
-				cat(ns,"is not a sienaNodeSet object\n")
+				sienaMessage(ns,"is not a sienaNodeSet object\n")
 			}
 		}
 		else
 		{
-			cat(ns,"does not yet exist\n")
+			sienaMessage(ns,"does not yet exist\n")
 		}
 	}
     d
@@ -332,7 +332,7 @@ checkBothNodeSets <- function(x)
     {
         if (d1 != attr(x,"vardims")[1])
         {
-            cat("Note: dimensions of dyadic covariate and nodesets do not match for", ns1 , "\n")
+            sienaMessage("Note: dimensions of dyadic covariate and nodesets do not match for", ns1 , "\n")
         }
     }
 	if (attr(x,"type") == "bipartite")
@@ -342,7 +342,7 @@ checkBothNodeSets <- function(x)
 		{
 			if (d2 != attr(x,"vardims")[2])
 			{
-				cat("Note: dimensions of dyadic covariate and nodesets do not match for", ns2 , "\n")
+				sienaMessage("Note: dimensions of dyadic covariate and nodesets do not match for", ns2 , "\n")
 			}
 		}	
 	}
@@ -378,11 +378,12 @@ print.varDyadCovar <- function(x, ...)
 ##@print.sienaFit Methods
 print.sienaFit <- function(x, tstat=TRUE, ...)
 {
-    objectName <- deparse(substitute(x))
-# Check if it looks like a pipe chain 
-    if (grepl("%>%|\\|>", objectName)) 
+    ## the name of the object, for the note where the simulations are; an
+    ## expression (e.g. a pipe chain) is not a name (this stopped printing)
+    objectName <- deparse1(substitute(x))
+    if (!grepl("^[.]?[[:alpha:]][[:alnum:]._]*$", objectName))
     {
-        stop("Cannot auto-generate filename from piped data. Please apply this print to an object with a name.") 
+        objectName <- "x"
     }
     if (!inherits(x, "sienaFit"))
     {
@@ -462,11 +463,11 @@ print.sienaFit <- function(x, tstat=TRUE, ...)
         mymat <- apply(mymat, 2, format)
         tmp1 <- apply(mymat, 1, function(x) paste(x, collapse=" "))
         addtorow <- tmp$addtorow
-        for (i in 1:length(tmp1))
+        for (i in seq_along(tmp1))
         {
             if (length(addtorow$command) > 0)
             {
-                for (j in 1:length(addtorow$command))
+                for (j in seq_along(addtorow$command))
                 {
                     ii <- match(i-1, addtorow$pos[[j]])
                     if (!is.na(ii))
@@ -514,7 +515,7 @@ print.sienaFit <- function(x, tstat=TRUE, ...)
             }
             else
             {
-                selection <- 1:nrow(x$requestedEffects)
+                selection <- seq_len(nrow(x$requestedEffects))
             }
             mymess1 <- paste(format(1:x$qq,width=3), '. ',
                     format(x$requestedEffects$functionName[selection], width = 56),
@@ -558,14 +559,14 @@ print.sienaFit <- function(x, tstat=TRUE, ...)
 
         if (any(x$x$MaxDegree > 0)) {
             cat('\nDegrees constrained to maximum values:\n')
-            for (i in 1:length(x$x$MaxDegree)){
+            for (i in seq_along(x$x$MaxDegree)){
                     cat(names(x$x$MaxDegree)[i],':',x$x$MaxDegree[i],'\n')}
             cat('\n')
         }
         if (any(x$x$UniversalOffset > 0))
         {
     cat(' Offsets for symmetric networks, and for settings model (if any): \n')
-            for (i in 1:length(x$x$UniversalOffset))
+            for (i in seq_along(x$x$UniversalOffset))
             {
                 cat(names(x$x$UniversalOffset)[i],':',x$x$UniversalOffset[i],'\n')
             }
@@ -573,7 +574,7 @@ print.sienaFit <- function(x, tstat=TRUE, ...)
         if (any(x$x$modelType != 1))
             {
             cat('\n Model Type:\n')
-                for (i in 1:length(x$x$modelType))
+                for (i in seq_along(x$x$modelType))
                 {
                     cat(names(x$x$modelType)[i],':',
                             ModelTypeStrings(x$x$modelType[i]),'\n')
@@ -583,7 +584,7 @@ print.sienaFit <- function(x, tstat=TRUE, ...)
         if (any(x$x$behModelType != 1))
             {
             cat('\n Behavioral Model Type:\n')
-                for (i in 1:length(x$x$behModelType))
+                for (i in seq_along(x$x$behModelType))
                 {
                     cat(names(x$x$behModelType)[i],':',
                         BehaviorModelTypeStrings(x$x$behModelType[i]),'\n')
@@ -692,7 +693,7 @@ print.summary.sienaFit <- function(x, matrices=TRUE, ...)
         }
         else
         {
-            Report('  NA  ',outf)
+            cat('  NA\n') # (was Report() to an outf that does not exist here)
         }
         if (testn==1)
         {
@@ -723,7 +724,7 @@ print.summary.sienaFit <- function(x, matrices=TRUE, ...)
                 }
                 else
                 {
-                    Report('  NA  ',outf)
+                    cat('  NA\n')
                 }
                 cat(c(' - one-sided (normal variate): ',
                         sprintf("%8.4f", x$testresulto[k])), sep = '')
@@ -785,7 +786,6 @@ print.sienaAlgorithm <- function(x, ...)
     cat(' Project name:', x$projname, '\n')
     cat(' Use standard initial values:', x$useStdInits, '\n')
     cat(' Random seed:', objectOrNull(x$randomSeed),'\n')
-    cat(' Number of subphases in phase 2:', x$nsub, '\n')
     if (x$simOnly)
     {
         cat(' Simulation only', '\n')
@@ -854,9 +854,9 @@ print.sienaAlgorithm <- function(x, ...)
         cat(" Model Type:\n")
         if (is.null(names(x$modelType)))
         {
-            names(x$modelType) <- 1:length(x$modelType)
+            names(x$modelType) <- seq_along(x$modelType)
         }
-        for (i in 1:length(x$modelType))
+        for (i in seq_along(x$modelType))
         {
             cat(sprintf(" %s: %d %s \n", names(x$modelType)[i], (x$modelType)[i],
                     ModelTypeStrings(x$modelType[i])))
@@ -867,9 +867,9 @@ print.sienaAlgorithm <- function(x, ...)
         cat(" Behavioral Model Type:\n")
         if (is.null(names(x$behModelType)))
         {
-            names(x$behModelType) <- 1:length(x$behModelType)
+            names(x$behModelType) <- seq_along(x$behModelType)
         }
-        for (i in 1:length(x$behModelType))
+        for (i in seq_along(x$behModelType))
         {
             cat(sprintf(" %s: %s\n",
                     names(x$behModelType)[i], BehaviorModelTypeStrings(x$behModelType[i])))
@@ -1219,6 +1219,7 @@ sienaFitThetaTable <- function(x, fromBayes=FALSE, tstat=FALSE, groupOnly=0, nfi
         addtorow$pos[[addsub]] <- nrates + 2
         addsub <- addsub + 1
     }
+    ses <- NULL
     if (!is.null(x$covtheta))
     {
       if (!gmm(x))
@@ -1309,7 +1310,7 @@ sienaFitThetaTable <- function(x, fromBayes=FALSE, tstat=FALSE, groupOnly=0, nfi
     }
     else
     {
-        if (exists("ses"))
+        if (!is.null(ses)) # (exists() also found a variable ses elsewhere)
         {
             mydf[nrates + (1:xp), 'se' ] <- ses
         }
@@ -1379,7 +1380,7 @@ xtable.sienaFit <- function(x, caption = NULL, label = NULL, align = NULL,
         {
             use <- addtorow$command != 'Network Dynamics'
     ## the \rule{0pt}{2.5ex}\relax gives a little bit extra vertical space
-            addtorow$command <- paste('\\multicolumn{4}{l}{\rule{0pt}{2.5ex}\relax ', addtorow$command,
+            addtorow$command <- paste('\\multicolumn{4}{l}{\\rule{0pt}{2.5ex}\\relax ', addtorow$command,
                                       '} \\\\ \n')
             use[1] <- FALSE
             addtorow$command[use] <- paste('\\\\ ', addtorow$command[use])

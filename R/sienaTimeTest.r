@@ -16,7 +16,14 @@ test_time <- function(x, ...) UseMethod("test_time")
 test_time.sienaFit <- function(x, effects=NULL, excludedEffects=NULL,
 			condition=FALSE, ...)
 {
-	sienaTimeTest(x, effects, excludedEffects, condition)
+	res <- sienaTimeTest(x, effects, excludedEffects, condition)
+	## the name of the fit (sienaTimeTest saw "x")
+	sienaFitName <- deparse1(substitute(x))
+	if (!grepl("%>%|\\|>", sienaFitName))
+	{
+		res$sienaFitName <- sienaFitName
+	}
+	res
 }
 
 ##@sienaTimeTest siena07 Does test for time homogeneity of effects
@@ -78,11 +85,11 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 		{
 			stop("non numeric effect number requested")
 		}
-		if (any(!effects %in% 1:nrow(fitEffects)))
+		if (any(!effects %in% seq_len(nrow(fitEffects))))
 		{
 			stop("Some effect number requested not found")
 		}
-		use <- 1:nrow(fitEffects) %in% effects
+		use <- seq_len(nrow(fitEffects)) %in% effects
 		if (any(fitEffects$basicRate[use]))
 		{
 			stop("siena time tests are inappropriate for basic rates")
@@ -270,13 +277,15 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 	}
 
 	## In case some effects are excluded from testing, this is done now:
-	if ((!is.null(excludedEffects)) & (length(excludedEffects) > 0))
+	if (length(excludedEffects) > 0)
 	{
-		useRows <- rep(TRUE, dim(toTest)[1])
-		for (i in seq_along(excludedEffects))
-		{
-			useRows[toTest$baseRowInD==excludedEffects[i]] <- FALSE
-		}
+		## excludedEffects are numbers of fitEffects (as in the print of x);
+		## the rows of D count only the estimated effects. (They were used as
+		## rows of D, which is wrong when there are basic rate effects in
+		## fitEffects, as for unconditional estimation.)
+		excludedRows <- match(excludedEffects, which(estimatedInFit))
+		excludedRows <- excludedRows[!is.na(excludedRows)]
+		useRows <- !(toTest$baseRowInD %in% excludedRows)
 		useRows[1:nBaseEffects] <- TRUE
 		toTest <- toTest[useRows,]
 		D <- D[useRows, useRows]
@@ -284,7 +293,7 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 		nDummies <- sum(toTest$toTest)
 		G <- G[,,useRows]
 		nRowsToTest <- dim(toTest)[1]
-		exclusions <- 1:nBaseEffects %in% excludedEffects
+		exclusions <- which(baseInFit) %in% excludedEffects
 	}
 	else
 	{
@@ -311,13 +320,13 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 		subset0[1:nBaseEffects] <- TRUE
 		for (i in 1:nBaseEffects)
 		{
-			if (!(i %in% excludedEffects))
+			if (!exclusions[i])
 				## Check if the dummies for this effect
 				## are dependent on the base effects.
 			{
-				subset <- subset0 | (toTest$baseRowInD==i)
-				if (qr(sigma[subset,subset])$rank
-					< dim(sigma[subset,subset])[1])
+				selected <- subset0 | (toTest$baseRowInD==i)
+				if (qr(sigma[selected,selected])$rank
+					< dim(sigma[selected,selected])[1])
 				{
 					extraExclusions[i] <- TRUE
 				}
@@ -343,30 +352,30 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 			excludedNumber <- sum(extraExclusions)
 			es <- ifelse((excludedNumber == 1), '', 's')
 			efNames <- fitEffects[baseInFit,"effectName"]
-	cat("Automatic discovery of dependencies yielded the exclusion of effect", 
+	sienaMessage("Automatic discovery of dependencies yielded the exclusion of effect", 
 							es, sep="")
 			if (excludedNumber <= 1)
 			{			
-				cat(" ", efNames[extraExclusions],".\n ")
+				sienaMessage(" ", efNames[extraExclusions],".\n ")
 			}
 			else
 			{
-				cat(" ", paste(efNames[extraExclusions], collapse=", "),".\n ")
+				sienaMessage(" ", paste(efNames[extraExclusions], collapse=", "),".\n ")
 			}
 			rankSigma <- qr(sigma)$rank
 			if (rankSigma < dim(sigma)[1])
 			{
-				cat("After these exclusions, there still are linear dependencies.\n")
-				cat("Advice: use test_time with a smaller set of effects.\n")
-				cat("Look in the help page for the use of the <effects> parameter.\n\n")
+				sienaMessage("After these exclusions, there still are linear dependencies.\n")
+				sienaMessage("Advice: use test_time with a smaller set of effects.\n")
+				sienaMessage("Look in the help page for the use of the <effects> parameter.\n\n")
 				stop("Please rerun test_time with appropriate excluded effects.")
 			}
 		}
 		else
 		{
-			cat("Automatic discovery of dependencies had no effect.\n")
-			cat("Advice: use test_time with a smaller set of effects.\n")
-			cat("Look in the help page for the use of the <effects> parameter.\n\n")
+			sienaMessage("Automatic discovery of dependencies had no effect.\n")
+			sienaMessage("Advice: use test_time with a smaller set of effects.\n")
+			sienaMessage("Look in the help page for the use of the <effects> parameter.\n\n")
 			stop("Please rerun test_time with appropriate excluded effects.")
 		}
 	}
@@ -533,9 +542,9 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 	{
 		groupTest[1] <- NA
 		groupTestP <- NA
-		cat('No first dummy tested ...\n')
+		sienaMessage('No first dummy tested ...\n')
 	}
-	sienaFitName <- deparse(substitute(x))
+	sienaFitName <- deparse1(substitute(x))
 # Check if it looks like a pipe chain 
 	if (grepl("%>%|\\|>", sienaFitName)) 
 	{
@@ -707,7 +716,7 @@ print.summary.sienaTimeTest <- function(x, ...)
 		print(x$GroupTest)
 	}
 
-	tmp <- paste(" (", 1:length(x$BaseRowInD), ") ",
+	tmp <- paste(" (", seq_along(x$BaseRowInD), ") ",
 		rownames(x$IndividualTest)[x$BaseRowInD], "\n", sep="")
 	cat("\nUse the following indices for plotting:\n",
 		tmp[!is.na(x$EffectTestStatistics)])
@@ -743,18 +752,16 @@ plot.sienaTimeTest <- function(x, pairwise=FALSE, effects,
 	scale=0.2, plevels=c(0.1, 0.05, 0.025), ...)
 {
 	## require(lattice)
-	tmp <- paste(" (", 1:length(x$BaseRowInD), ") ",
+	tmp <- paste(" (", seq_along(x$BaseRowInD), ") ",
 		rownames(x$IndividualTest)[x$BaseRowInD], "\n", sep="")
 	if (missing(effects))
 	{
-		effects<- (1:length(tmp))[!is.na(x$EffectTestStatistics)]
+		effects<- (seq_along(tmp))[!is.na(x$EffectTestStatistics)]
 	}
-	if (any(!effects %in% 1:length(tmp)))
+	if (any(!effects %in% seq_along(tmp)))
 	{
-		cat("Detected an error with the effects included. For a
-			parameter-plot, use the following indices:")
-			stop("\nUse the following indices for plotting the pairwise
-				moment correlations:\n", tmp)
+		stop("effects must be among the following indices:\n", tmp,
+			call. = FALSE)
 	}
 	if (pairwise)
 	{
@@ -825,7 +832,7 @@ plot.sienaTimeTest <- function(x, pairwise=FALSE, effects,
 				},
 				panel=function(x, y, subscripts, ...)
 				{
-					sapply(1:length(x), function(i, subscripts)
+					sapply(seq_along(x), function(i, subscripts)
 						{ ## pch 45 is a hyphen, pch 20 a filled circle
 							tmp <- if(toTest$toTest[subscripts][i]) "red" else "gray"
 							panel.xyplot(c(x[i], x[i]),
@@ -885,7 +892,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 		tmprows$fix <- fix
 		tmprows$include <- include
 		tmprows$effectNumber <- max(newEffects$effectNumber) +
-			(1:nrow(tmprows))
+			(seq_len(nrow(tmprows)))
 		tmprows$timeDummy <- timeDummy
 		rownames(tmprows) <- paste(newname, effects$type[i], sep=".")
 		newEffects <- rbind(newEffects, tmprows)
@@ -896,10 +903,10 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 	addVarCovar <- function(data, base, nodeSet, newname, dataSub)
 	{
 		base <- varCovar(base, nodeSet=nodeSet, warn=FALSE)
-		base <- addAttributes.varCovar(base, name=dname)
+		base <- addAttributes.varCovar(base, name=newname)
 		data[[dataSub]]$vCovars <- c(data[[dataSub]]$vCovars, list(base))
 		n <- length(data[[dataSub]]$vCovars)
-		names(data[[dataSub]]$vCovars)[n] <- dname
+		names(data[[dataSub]]$vCovars)[n] <- newname
 		data
 	}
 	if (getDocumentation)
@@ -910,7 +917,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 	# note that period is a character and must be changed to numeric
 	groupPeriods <- as.numeric(tapply(as.numeric(effects$period), effects$group,
 			max, na.rm=TRUE)) + 1
-	intervals <- rep(1:length(groupPeriods), groupPeriods)
+	intervals <- rep(seq_along(groupPeriods), groupPeriods)
 	localPeriodNos <- unlist(sapply(groupPeriods, function(x)1:x))
 	nGroups <- length(groupPeriods)
 	v1 <- do.call(c, lapply(groupPeriods, function(x)1:x))
@@ -936,16 +943,8 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 			" for structural rate effects.")
 		effects$timeDummy[structuralRate] <- ","
 	}
-	# JAL: Implementing these 20-FEB-2011 in RSienaTest
-	# TODO: Behavioral interactions need to be implemented for these to work.
-	# Once they are, we can comment lines 575-577 and 717-720 out.
-	##	behaviorNonRateX <- effects$netType =="behavior" & effects$type != "rate"
-	##   if (any(effects$timeDummy[behaviorNonRateX] != ","))
-	##  {
-	## 		warning("Time dummy effects are not implemented",
-	##                " for behavior effects of type eval or endow.")
-	##        effects$timeDummy[behaviorNonRateX] <- ","
-	##    }
+	# Behavior effects get time dummies through effFrom of the dummy (and
+	# linear instead of density), see below; implemented by JAL in 2011.
 
 	if (all(effects$timeDummy == ",") )
 	{
@@ -968,14 +967,13 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 
 		timesd <- strsplit(effects$timeDummy, ",| ")
 
-		opar <- options(warn=-1)
-		vals <- sapply(timesd, function(x) any(x=="" | !is.na(as.numeric(x))))
+		vals <- suppressWarnings(sapply(timesd,
+				function(x) any(x=="" | !is.na(as.numeric(x)))))
 		if (any(!vals))
 		{
 			stop("Invalid input in timeDummy column", ": ",
 				paste(effects$timeDummy[!vals], collapse=" and "))
 		}
-		options(opar)
 
 		timesd <- lapply(timesd, function(x)as.numeric(x[x %in% periodNos]))
 		dummiedEffects <- sapply(timesd, function(x)length(x) > 0)
@@ -1043,7 +1041,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 
 					## also add to other data objects as all must have same set
 
-					for (ii in 1:length(data))
+					for (ii in seq_along(data))
 					{
 						if (ii != dataSub)
 						{
@@ -1083,10 +1081,6 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 		types <- unique(effects$type[use ])
 		for (depvar in names(timeslist))
 		{
-			##if (!is.null(data) && atts$types[[depvar]] == "behavior")
-			##{
-			##    stop ("Function is not specified for behavior effects")
-			##}
 			for (p in timeslist[[depvar]])
 			{
 				## create the dummy covariate
@@ -1107,7 +1101,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 
 					## also add to other data objects as all must be the same
 
-					for (i in 1:length(data))
+					for (i in seq_along(data))
 					{
 						if ( i != dataSub)
 						{
@@ -1139,7 +1133,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 
 					## establish whether we want the effFroms
 					## included, fixed or not
-					fix <- sapply(timesd[i], function(x)!p %in% x)
+					is_fixed <- sapply(timesd[i], function(x)!p %in% x)
 					typesNames <- paste(depvar, effects$type[i], sep=".")
 					includeTypes <- !sapply(timesTypelist[typesNames], is.null)
 
@@ -1149,7 +1143,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 						paste('isDummy', p,
 							effects$effectNumber[i],
 							sep=','),
-						fix=fix, include=includeTypes,
+						fix=is_fixed, include=includeTypes,
 						yName=dname)
 				}
 				else
@@ -1167,7 +1161,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 
 					## establish whether we want the egoXs included,
 					## fixed or not
-					fix <- sapply(timesd[i], function(x)!p %in% x)
+					is_fixed <- sapply(timesd[i], function(x)!p %in% x)
 					typesNames <- paste(depvar, effects$type[i], sep=".")
 					includeTypes <- !sapply(timesTypelist[typesNames], is.null)
 
@@ -1177,7 +1171,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 							"covarNonSymmetricObjective", "egoX",
 							paste('isDummy', p,
 								effects$effectNumber[i], sep=','),
-							fix=fix, include=includeTypes)
+							fix=is_fixed, include=includeTypes)
 				}
 			}
 
@@ -1254,7 +1248,7 @@ sienaTimeFix <- function(effects, data=NULL, getDocumentation=FALSE)
 ##@includeTimeDummy DataCreate
 includeTimeDummy <- function(myeff, ..., timeDummy="all", depvar=myeff$name[1],
 	type="eval", covar1="", covar2="", include=TRUE,
-	character=FALSE)
+	character=FALSE, verbose=TRUE)
 {
 	if (character)
 	{
@@ -1296,7 +1290,11 @@ includeTimeDummy <- function(myeff, ..., timeDummy="all", depvar=myeff$name[1],
 	{
 		myeff[use, "timeDummy"] <- timeDummy
 		myeff[use, "include"] <- include
-		print.data.frame(myeff[use,])
+		# a message, as for includeEffects (all columns were printed)
+		if (verbose)
+		{
+			messageEffectsTable(myeff[use,])
+		}
 	}
 	else
 	{

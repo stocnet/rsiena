@@ -26,6 +26,7 @@ public:
 	EqualsZeroFunction(AlterFunction * pFunction, bool minus);
 	virtual ~EqualsZeroFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

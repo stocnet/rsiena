@@ -107,10 +107,9 @@ double TotalGwdspAlterEffect::calculateChangeContribution(int actor,
 			int twoc = 0;
 			if (j != actor)
 			{
-				if (this->lforward)
-					twoc = this->lpInitialisedTable->get(j);
-				else 
-					twoc = this->lpInitialisedTable->get(j);
+				// (lpInitialisedTable is already the table for the
+				// direction; there were two identical branches on lforward.)
+				twoc = this->lpInitialisedTable->get(j);
 				alterValue = this->resolvedValue(j, this->lnc) *
 						this->lcumulativeWeight[twoc];
 				sumAlterValue += alterValue;

@@ -30,6 +30,7 @@ public:
 		int requiredTwoPathCount);
 
 	virtual double calculateContribution(int alter) const;
+	using NetworkEffect::endowmentStatistic;
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 
 protected:

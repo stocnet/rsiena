@@ -38,6 +38,7 @@ class AverageDegreeEffect : public NetworkEffect
 public:
 	AverageDegreeEffect(const EffectInfo * pEffectInfo);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 	virtual double calculateContribution(int alter) const;

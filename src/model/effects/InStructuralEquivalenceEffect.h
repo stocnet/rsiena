@@ -26,6 +26,7 @@ class InStructuralEquivalenceEffect : public NetworkEffect
 public:
 	InStructuralEquivalenceEffect(const EffectInfo * pEffectInfo);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

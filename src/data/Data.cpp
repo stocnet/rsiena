@@ -60,9 +60,9 @@ Data::~Data()
 		const ActorSet * pActorSet = this->lactorSets[i];
 		bool ** active = this->lactive[pActorSet];
 
-		for (int i = 0; i < pActorSet->n(); i++)
+		for (int actor = 0; actor < pActorSet->n(); actor++)
 		{
-			delete[] active[i];
+			delete[] active[actor];
 		}
 
 		delete[] active;
@@ -73,6 +73,9 @@ Data::~Data()
 	// Various vectors
 
 	deallocateVector(this->ldependentVariableData);
+	// the primary-setting networks (createOneModeSimNetworkData); they were
+	// not deleted
+	deallocateVector(this->lsimVariableData);
 	deallocateVector(this->lconstantCovariates);
 	deallocateVector(this->lchangingCovariates);
 	deallocateVector(this->lconstantDyadicCovariates);
@@ -162,7 +165,7 @@ OneModeNetworkLongitudinalData * Data::createOneModeSimNetworkData(
 BehaviorLongitudinalData * Data::createBehaviorData(std::string name,
 	const ActorSet * pActorSet)
 {
-	// The index of the longidutinal data object
+	// The index of the longitudinal data object
 	BehaviorLongitudinalData * pBehaviorData =
 		new BehaviorLongitudinalData(this->ldependentVariableData.size(),
 			name,

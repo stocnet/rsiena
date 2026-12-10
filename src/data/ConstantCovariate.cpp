@@ -29,7 +29,7 @@ ConstantCovariate::ConstantCovariate(std::string name,
 	this->lvalues = new double[pActorSet->n()];
 	this->lmissing = new bool[pActorSet->n()];
 	this->lmin = numeric_limits<double>::max();
-	this->lmax = numeric_limits<double>::min();
+	this->lmax = numeric_limits<double>::lowest(); // min() is the smallest positive double
 }
 
 

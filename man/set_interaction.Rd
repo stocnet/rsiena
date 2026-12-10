@@ -59,7 +59,7 @@ includeInteraction(x, ..., include = TRUE, name = x$name[1],
   \item{test}{
     Boolean. Are the effects to be tested or not (requires \code{fix}).}
   \item{character}{Boolean: are the effect names character strings or not.}
-  \item{verbose}{Boolean: should the print of altered effects be produced.}
+  \item{verbose}{Boolean: should the altered effects be shown (as a message).}
   \item{\dots}{for \code{includeInteraction}: 2 or 3 shortNames to identify the effects
     which should be interacted. Not used for \code{set_interaction}.
   }
@@ -169,7 +169,8 @@ includeInteraction(x, ..., include = TRUE, name = x$name[1],
   "behUnspInt" for discrete behavior effects, and "contUnspInt" for
   continuous behavior effects. \cr
   If \code{verbose=TRUE}, the interacting effects and the interaction effect
-  will be printed, with their row numbers in the effects object.
+  are shown as a message, with their row numbers in the effects object;
+  \code{suppressMessages()} also silences it.
 }
 \references{See \url{https://www.stats.ox.ac.uk/~snijders/siena/}}
 \author{Ruth Ripley, Tom Snijders}

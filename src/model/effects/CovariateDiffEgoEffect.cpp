@@ -48,9 +48,8 @@ double CovariateDiffEgoEffect::tieStatistic(int alter)
 	
 	if (!(this->missing(alter) || this->missing(this->ego())))
 	{
-		double statistic = this->value(this->ego());
-		statistic = (this->value(alter) - statistic) * statistic;
-		return statistic;
+		double egoValue = this->value(this->ego());
+		return (this->value(alter) - egoValue) * egoValue;
 	}
 	
 	return statistic;

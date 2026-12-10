@@ -75,7 +75,7 @@ phase1.1 <- function(z, x, ...)
 		if (any(npos[!z$fixed] < 5))
 		{
 			j<- (1 : z$pp)[!z$fixed & npos < 5]
-			for (i in 1 : length(j))
+			for (i in seq_along(j))
 			{
 				Report(c("After ", z$n, " iterations, only ", npos[j[i]],
 						" differences in coordinate ", j[i], ".\n"), sep="",
@@ -147,9 +147,9 @@ phase1.2 <- function(z, x, ...)
 	# for dolby option: regress deviations fra on scores ssc
 	z$regrCoef <- rep(0, z$pp)
 	z$regrCor <- rep(0, z$pp)
-	if (x$dolby && ((!is.null(z$ssc)) || (!is.null(z$scores))))
+	if (x$dolby && ((!is.null(z[["ssc"]])) || (!is.null(z$scores))))
 	{
-		if ((!is.null(z$ssc)) & (z$sf2.byIteration))
+		if ((!is.null(z[["ssc"]])) & (z$sf2.byIteration))
 		{
 			scores <- apply(z$ssc, c(1,3), sum)
 		}
@@ -157,9 +157,9 @@ phase1.2 <- function(z, x, ...)
 		{
 			scores <- z$scores
 		}
-		oldwarn <- getOption("warn")
-		options(warn = -1)
-		for (i in 1:z$pp)
+		## suppressWarnings() and not options(warn = -1): an error in the
+		## loop then does not leave warnings off for the rest of the session
+		suppressWarnings(for (i in 1:z$pp)
 		{
 			if (is.na(var(scores[,i])))
 			{
@@ -183,8 +183,7 @@ phase1.2 <- function(z, x, ...)
 			if (is.na(z$regrCoef[i])){z$regrCoef[i] <- 0}
 			if (!is.finite(z$regrCor[i])){z$regrCor[i] <- 0}
 			if (!is.finite(z$regrCoef[i])){z$regrCoef[i] <- 0}
-		}
-		options(warn = oldwarn)
+		})
 		Report('Correlations between scores and statistics:\n', cf)
 		PrtOutMat(format(as.matrix(t(z$regrCor)), digits = 2, nsmall = 2), cf)
 		Report('Regression coefficients:\n', cf)
@@ -262,7 +261,9 @@ phase1.2 <- function(z, x, ...)
 	  W <- solve(sigmagmm) # Matrix of GMoM weights
 	  gamma <- z$dfra[,-which(z$gmmEffects==TRUE)] # gammaT qxp matrix of first order derivatives
 	  B0 <- t(gamma) %*% W
-	  B <- solve(diag(sqrt(rowSums(B0*B0)))) %*% B0 # Row-normalized matrix B
+	  # Row-normalized matrix B (solve(diag(...)) %*% B0 was the same, but
+	  # diag() of one number gives an identity matrix of that size)
+	  B <- B0 / sqrt(rowSums(B0*B0))
 	  D0 <- B %*% gamma # Matrix D = B * gammaT
 	  if (inherits(try(dinvGmm <- solve(D0), silent=TRUE), "try-error"))
 	  {
@@ -406,7 +407,8 @@ CalculateDerivative <- function(z, x)
 		{
 			for (i in 1 : z$pp)
 			{
-				if ((dfra[i, i] < 0)  && (!z$fixed[i]))
+				# (<= as in the condition above: a zero was not reported)
+				if ((dfra[i, i] <= 0)  && (!z$fixed[i]))
 				{
 					##browser()
 					z$jacobianwarn1[i] <- TRUE
@@ -455,19 +457,25 @@ CalculateDerivative <- function(z, x)
 		if (fromBayes)
 		{
 			# Use the values for diag(dfra) from startupGlobal computed in sienaBayes
-			neg <- which((diag(dfra) <= 0 & !z$fixed)[!z$effects$basicRate])
+			# neg and negrate are positions among the non-rate and rate
+			# effects; rows and columns are those of all effects (before,
+			# the positions were used as rows and columns, which set those
+			# of other parameters to 0)
+			nonRate <- which(!z$effects$basicRate)
+			neg <- which((diag(dfra) <= 0 & !z$fixed)[nonRate])
 			if (length(neg) > 0)
 			{
-				dfra[neg,] <- 0
-				dfra[,neg] <- 0
-			diag(dfra)[which(!z$effects$basicRate)[neg]] <- x$ddfra[neg]
+				dfra[nonRate[neg],] <- 0
+				dfra[,nonRate[neg]] <- 0
+				diag(dfra)[nonRate[neg]] <- x$ddfra[neg]
 			}
-			negrate <- which((diag(dfra) <= 0 & !z$fixed)[z$effects$basicRate])
+			rate <- which(z$effects$basicRate)
+			negrate <- which((diag(dfra) <= 0 & !z$fixed)[rate])
 			if (length(negrate) > 0)
 			{
-				dfra[negrate,] <- 0
-				dfra[,negrate] <- 0
-				diag(dfra)[negrate] <- 1 # arbitrary
+				dfra[rate[negrate],] <- 0
+				dfra[,rate[negrate]] <- 0
+				diag(dfra)[rate[negrate]] <- 1 # arbitrary
 			}
 			Report('Modified diagonal values of derivative matrix :\n', cf)
 			Report(format(diag(dfra), digits = 4, nsmall = 4, width = 8), cf, fill=80)	
@@ -584,21 +592,19 @@ derivativeFromScoresAndDeviations <- function(scores, deviations, sumdfra,
 {
 	if (byIterations)
 	{
-		## replaced nested applies by memory saving for loops after problems
 		nIterations <- dim(scores)[1]
 		nWaves <- dim(scores)[2]
 		nParameters <- dim(scores)[3]
-		dfra <- matrix(0, nrow=nParameters, ncol=nParameters)
-		for (i in 1:nIterations)
-		{
-			for (j in 1:nWaves)
-			{
-				dfra <- dfra + outer(scores[i, j, ], deviations[i, j, ])
-			}
-		}
+		# the sum over iterations and waves of outer(scores, deviations), as
+		# one matrix product (iterations and waves as rows) instead of a
+		# loop with nIterations * nWaves outer products
+		dfra <- crossprod(matrix(scores, ncol=nParameters),
+			matrix(deviations, ncol=nParameters))
+		# (colMeans once, not twice for every wave)
+		meanDeviations <- colMeans(deviations)
+		meanScores <- colMeans(scores)
 		tmp <- matrix(vapply(1 : nWaves, function(i){
-				outer(colMeans(deviations)[i,],
-					colMeans(scores)[i,])}, 
+				outer(meanDeviations[i,], meanScores[i,])},
 					FUN.VALUE=matrix(0,nParameters,nParameters)), ncol=nWaves)
 		dfra <- t(dfra) / nIterations
 	}
@@ -619,12 +625,9 @@ derivativeFromScoresAndDeviations <- function(scores, deviations, sumdfra,
 ##@updateDerivativeSde siena07 replace dfra estimates for sde parameters by analytic approx.
 updateDerivativeSde <- function(z, dfra)
 {
-  wienerId <- which(vapply(z$effects$effectName, 
-			function(x){grepl("wiener", x, fixed = TRUE)}, FUN.VALUE=TRUE))
-  feedbackId <- which(vapply(z$effects$effectName, 
-			function(x){grepl("feedback from", x, fixed = TRUE)}, FUN.VALUE=TRUE))
-  interceptId <- which(vapply(z$effects$effectName, 
-			function(x){grepl("intercept", x, fixed = TRUE)}, FUN.VALUE=TRUE))
+  wienerId <- which(grepl("wiener", z$effects$effectName, fixed = TRUE))
+  feedbackId <- which(grepl("feedback from", z$effects$effectName, fixed = TRUE))
+  interceptId <- which(grepl("intercept", z$effects$effectName, fixed = TRUE))
   scaleId <- which(z$effects$name == "sde")
   onePeriodSde <- (length(wienerId) > 0) # option set by the user
     
@@ -638,7 +641,7 @@ updateDerivativeSde <- function(z, dfra)
     dfra[c(feedbackId, interceptId, scaleId), c(feedbackId, interceptId, scaleId)] <- 0
   }
 
-  for (grp in 1:length(z$f$groupNames))
+  for (grp in seq_along(z$f$groupNames))
   {
     y <- z$f[[z$f$groupNames[grp]]]$contbehavs[[1]][[1]]
     n <- nrow(y)
@@ -701,7 +704,7 @@ makeZsmall <- function(z)
 	zsmall$int2 <- z$int2
 	zsmall$cl <- z$cl
 	zsmall$maxlike <- z$maxlike
-	zsmall$gmm <- z$gmm
+	zsmall$gmm <- z[["gmm"]]
 	zsmall$cconditional <- z$cconditional
 	zsmall$condvar <- z$condvar
 	zsmall$pp <- z$pp

@@ -86,7 +86,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 					 "exogenous changing dyadic covariates,\n"), outf)
 			Report(c(length(x$compositionChange),
 					c('no files','file',
-						'files')[1 + as.numeric(length(x$compositionChange))],
+						'files')[1 + min(length(x$compositionChange), 2)],
 					 "with times of composition change.\n"), outf)
 			if ((length(x$cCovars) > 0 || length(x$dycCovars) > 0) && multi)
 			{
@@ -105,7 +105,6 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 		reportNetworks <- function()
 		{
 			Heading(2, outf, "Reading network variables.")
-			anymissings <- FALSE
 			for (i in seq_along((x$depvars)))
 			{
 				depvar <- x$depvars[[i]]
@@ -114,6 +113,10 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 				type <- atts$type
 				if (!(type %in% c("behavior", "continuous")))
 				{
+					# any missings in any observation of this network (this
+					# was only the last observation, and was not reset
+					# between networks)
+					netMissing <- FALSE
 					Report("Name of ", outf)
 					if (nNetworks > 1)
 					{
@@ -205,16 +208,6 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 								Report(c("\nThe input file contains codes for ",
 										 "structurally determined values:\n"),
 									   sep="", outf );
-								if (attr(depvar, "sparse"))
-								{
-									nstruct0 <- sum(depvar[[k]]@x %in% c(10))
-									nstruct1 <- sum(depvar[[k]]@x %in% c(11))
-								}
-								else
-								{
-									nstruct0 <- sum(depvar[, , k] %in% c(10))
-									nstruct1 <- sum(depvar[, , k] %in% c(11))
-								}
 								Report(c('  ', nstruct0, ' structural zero'),
 									sep='', outf)
 								Report(ifelse(nstruct0 > 1,
@@ -268,6 +261,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							diag(depvark) <- 0
 							anymissings <- any(is.na(depvark))
 						}
+						netMissing <- netMissing || anymissings
 						if (anymissings)
 						{
 							Report(c("\nFor observation moment ",
@@ -324,7 +318,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 								   sep= "", outf)
 						}
 					}
-					if (anymissings)
+					if (netMissing)
 					{
 						Report(c("There are missing data for this",
 							   "network variable,\n"), outf)
@@ -462,7 +456,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			Heading(2, outf, "Reading constant actor covariates.")
 			Report(c(nCovars, "variable"),outf)
 			Report(ifelse(nCovars == 1, ", named:\n", "s, named:\n"), outf)
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				Report(c(format(covars[i], width=15), '\n'), outf)
 			}
@@ -470,7 +464,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 					 "non-changing individual covariate"), outf)
 			Report(ifelse(nCovars == 1, ".\n\n", "s.\n\n"), outf)
 			Report("Number of missing cases:\n", outf)
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				Report(c(format(covars[i], width=15),
 						 sum(is.na(x$cCovars[[i]])), "	(",
@@ -483,7 +477,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							justify="right"), "\n"), outf)
 			any.cent <- 0
 			any.noncent <- 0
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				atts <- attributes(x$cCovars[[i]])
 				if (atts$centered)
@@ -534,7 +528,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			Heading(2, outf, "Reading exogenous changing actor covariates.")
 			Report(c(nCovars, "variable"),outf)
 			Report(ifelse(nCovars == 1, ", named:\n", "s, named:\n"), outf)
-			for (i in seq(along=covars[use]))
+			for (i in seq_along(covars[use]))
 			{
 				Report(c(format(covars[use][i], width=15), '\n'), outf)
 			}
@@ -545,7 +539,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			Report(c(" period             ", format(1:(x$observations - 1) +
 										 periodFromStart, width=8),
 					 "     overall\n"), sep="", outf)
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				if (use[i])
 				{
@@ -564,7 +558,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							justify="right"), "\n"), outf)
 			any.cent <- 0
 			any.noncent <- 0
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				if (use[i])
 				{
@@ -622,16 +616,16 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			nCovars <- length(x$dycCovars)
 			covars <- names(x$dycCovars)
 			Heading(2, outf, "Reading constant dyadic covariates.")
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				Report(c("Dyadic covariate named ", covars[i], '.\n'),
 					   sep="", outf)
 			}
 			Report(c("\nA total of", nCovars,
-					 "dyadic individual covariate"), outf)
+					 "constant dyadic covariate"), outf)
 			Report(ifelse(nCovars == 1, ".\n\n", "s.\n\n"), outf)
 			Report("Number of tie variables with missing data:\n", outf)
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				if (attr(x$dycCovars[[i]], "sparse"))
 				{
@@ -653,7 +647,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							justify="right"), "\n"), outf)
 			any.cent <- 0
 			any.noncent <- 0
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				atts <- attributes(x$dycCovars[[i]])
 				if (atts$centered)
@@ -708,7 +702,10 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			Heading(2, outf, "Reading exogenous dyadic covariates.")
 			## Report(c("Note that no missing values are considered yet for",
 			##			"changing dyadic covariates.\n"), outf)
-			for (i in seq(along=covars))
+			# (as for changing actor covariates, constant covariates that
+			# multi-group data turned into changing ones are not repeated
+			# here; the names and the information below listed them)
+			for (i in which(use))
 			{
 				Report(c("Exogenous dyadic covariate named ", covars[i], '.\n'),
 					   sep="", outf)
@@ -718,7 +715,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			Report(c(" period   ", format(1:(x$observations - 1) +
 										  periodFromStart, width=7),
 					 "      overall\n"), sep="", outf)
-			for (i in seq(along=covars))
+			for (i in seq_along(covars))
 			{
 				if (use[i])
 				{
@@ -733,12 +730,19 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 					{
 						missvals <- sapply(thiscovar, function(x)sum(is.na(x)))
 					}
+					# percentage of all tie variables of all periods, without
+					# the diagonal of a one-mode covariate, as for constant
+					# dyadic covariates (this divided the sum over the
+					# periods by the size of one period, and rounded to an
+					# integer)
+					ncells <- (vardims[1] * vardims[2] -
+						ifelse(vardims[1] == vardims[2], vardims[1], 0)) *
+						length(missvals)
 					Report(c(format(covars[i], width=10),
 							 format(missvals, width=6),
 							 format(sum(missvals), width=9), "	   (",
-							 format(round(100 * sum(missvals)/vardims[1]/
-										  vardims[2]), nsmall=1,
-										  width=3), '%)\n'), outf)
+							 format(round(100 * sum(missvals)/ncells, 1),
+									nsmall=1, width=3), '%)\n'), outf)
 				}
 			}
 			Report("\nInformation about changing dyadic covariates:\n", outf)
@@ -746,7 +750,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							justify="right"), "\n"), outf)
 			any.cent <- 0
 			any.noncent <- 0
-			for (i in seq(along=covars))
+			for (i in which(use))
 			{
 				atts <- attributes(x$dyvCovars[[i]])
 				if (atts$centered)
@@ -808,7 +812,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 		{
 			comps <- x$compositionChange
 			Heading(2, outf, "Reading files with times of composition change.")
-			for (i in seq(along=comps))
+			for (i in seq_along(comps))
 			{
 				nodeSet <- attr(comps[[i]], "nodeSet")
 				Report(c("\nComposition changes for nodeSet ", nodeSet, '.\n\n'),
@@ -836,9 +840,10 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 				}
 			}
 		}
-		types <- lapply(x$depvars, function(z) attr(z, "type"))
+		types <- vapply(x$depvars, function(z) attr(z, "type"), "")
 		reportStart()
-		nNetworks <- sum(types != "behavior")
+		# (continuous behavior was counted as a network)
+		nNetworks <- sum(!(types %in% c("behavior", "continuous")))
 		nBehavs <- sum(types %in% c("behavior", "continuous"))
 		if (nNetworks > 0)
 		{
@@ -873,7 +878,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 		Report("\n\n", outf) ## end of reportDataObject
 	}
 	## create output file. ## start of print01Report proper
-	if 	(!(inherits(data, "sienadata") | inherits(data, "siena")))
+	if (!(inherits(data, "sienadata") || inherits(data, "siena")))
 	{
 		stop("The first argument needs to be a siena data object.")
 	}
@@ -887,9 +892,9 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 	}
 	if (!(inherits(modelname, "character")))
 	{
-		cat("Since version 1.1-279, an effects object should not be given\n")
-		cat(" in the call of print01Report. Consult the help file.\n")
-		stop("print01Report needs no effects object.")
+		stop("print01Report needs no effects object: since version 1.1-279",
+			" an effects object should not be given in the call of",
+			" print01Report. Consult the help file.")
 	}
 	if (!inherits(getDocumentation, 'logical'))
 	{
@@ -958,7 +963,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 		Heading(1, outf, "Further processing of multi-group data.")
 		Report("Series of observations for the multi-group project:\n", outf)
 		periodFromStart <- 0
-		for (i in seq(along=data))
+		for (i in seq_along(data))
 		{
 			Report(c(format(1:data[[i]]$observations + periodFromStart), '\n'),
 				   outf)
@@ -975,7 +980,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 		else if (length(atts$vCovars) >= 2)
 		{
 			Report(c("The mean values are subtracted from the covariates:\n"), outf)
-			for (i in seq(along=atts$vCovars))
+			for (i in seq_along(atts$vCovars))
 			{
 				Report(c(format(atts$vCovars[i], width=15),
 				format(round(atts$vCovarMean[i], 4), nsmall=3, width=12), '\n'), outf)
@@ -1120,22 +1125,20 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 	}
 	if (any(atts$anyMissing[nets]))
 	{
-		netnames <- atts$netnames[nets]
-		missings <- atts$anyMissing[nets]
-		for (i in seq(along=netnames[missings]))
+		# (this named the first networks, as many as had missings, instead
+		# of the networks with missings)
+		for (netname in atts$netnames[nets & atts$anyMissing])
 		{
 			Report(c("There are missing data for network variable ",
-					 netnames[i], ".\n"), sep = "", outf)
+					 netname, ".\n"), sep = "", outf)
 		}
 	}
-	 if (any(atts$anyMissing[!nets]))
+	if (any(atts$anyMissing[!nets]))
 	{
-		netnames <- atts$netnames[!nets]
-		missings <- atts$anyMissing[!nets]
-		for (i in seq(along=netnames[missings]))
+		for (netname in atts$netnames[!nets & atts$anyMissing])
 		{
 			Report(c("There are missing data for behavior variable ",
-					 netnames[i], ".\n"), sep = "", outf)
+					 netname, ".\n"), sep = "", outf)
 		}
 	}
 
@@ -1165,7 +1168,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 					 "in the\n"), outf)
 			Report("balance calculations is ", outf)
 		}
-		for (i in seq(along=atts$types))
+		for (i in seq_along(atts$types))
 		{
 			if (atts$types[i] == "oneMode")
 			{
@@ -1181,7 +1184,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 					Report("\n", outf)
 					mystr <- format(paste("Subproject ", 1:nData, " <",
 								  atts$names, "> ", sep=""))
-					for (j in seq(along=thisbalmean))
+					for (j in seq_along(thisbalmean))
 					{
 						Report(c(mystr[j], ": ",
 								 format(round(thisbalmean[j], 4), nsmall=4,
@@ -1240,7 +1243,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 			   outf)
 		if (nData == 1) ## ie we may have constant covariates
 		{
-			for (i in seq(along=atts$cCovars))
+			for (i in seq_along(atts$cCovars))
 			{
 				if (atts$cCovarPoszvar[i])
 				{
@@ -1250,7 +1253,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 				}
 			}
 		}
-		for (i in seq(along=atts$netnames))
+		for (i in seq_along(atts$netnames))
 		{
 			if ((atts$types[i] %in% c("behavior", "continuous")) && atts$bPoszvar[i])
 			{
@@ -1261,7 +1264,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							 ":\n"), sep="", outf)
 					mystr <- format(paste("	 Subproject ", 1:nData, " <",
 								  atts$names, "> ", sep=""))
-					for (j in seq(along=thisSim))
+					for (j in seq_along(thisSim))
 					{
 						Report(c(mystr[j], format(round(thisSim[j], 4),
 												  nsmall=4, width=12), "\n"),
@@ -1277,7 +1280,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 				}
 			}
 		}
-		for (i in seq(along=atts$vCovars))
+		for (i in seq_along(atts$vCovars))
 		{
 			covarnames <- atts$vCovars
 			if (atts$vCovarPoszvar[i])
@@ -1289,7 +1292,7 @@ print01Report <- function(data, modelname="Siena", getDocumentation=FALSE)
 							 ":\n"), sep="", outf)
 					mystr <- format(paste("	 Subproject ", 1:nData, " <",
 										  atts$names, "> ", sep=""))
-					for (j in seq(along=thisSim))
+					for (j in seq_along(thisSim))
 					{
 						Report(c(mystr[j], format(round(thisSim[j], 4),
 												  nsmall=4, width=12), "\n"),
@@ -1361,20 +1364,24 @@ write_report <- function(x, ...) UseMethod("write_report", x)
 ##@ write_report Interpretation method for siena data sets
 write_report.sienadata <- function(x, outputName=NULL, ...)
 {	
-	dataName <- deparse(substitute(x))
-# Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", dataName)) 
-	{
-		stop("Cannot auto-generate filename from piped data. Please provide filename explicitly.") 
-	}
+	# (deparse1: deparse() gives several strings for a long expression, and
+	# then the if() below stopped with "the condition has length > 1")
+	dataName <- deparse1(substitute(x))
 	if (is.null(outputName))
 	{
+		# A file name cannot be made from a pipe chain (this was checked
+		# also when outputName was given, and then stopped as well).
+		if (grepl("%>%|\\|>", dataName))
+		{
+			stop("Cannot auto-generate a file name from piped data: ",
+				"please give outputName.")
+		}
 		outputName <- paste(dataName, "_report", sep="")
-	}	
+	}
 # to get the dataName into print01Report
 	attr(x, "dataname") <- dataName
 	print01Report(data=x, modelname=outputName,	getDocumentation=FALSE)
-	cat("Basic data description written to text file", 
+	sienaMessage("Basic data description written to text file", 
 						paste(outputName, ".txt. \n", sep=""))
 }
 

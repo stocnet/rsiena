@@ -40,6 +40,7 @@ class CovariateDependentBehaviorEffect : public BehaviorEffect
 public:
 	CovariateDependentBehaviorEffect(const EffectInfo * pEffectInfo);
 
+	using BehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

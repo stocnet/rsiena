@@ -20,7 +20,7 @@ set_model_saom <- function(modelType=NULL, behModelType=NULL,
 	{
 		if (any(!(modelType %in% 1:11)))
 		{
-			stop('modelType can only have integer values from 1 to 11\n')
+			stop('modelType can only have integer values from 1 to 11')
 		}
 		if (any(is.null(names(modelType))))
 		{
@@ -32,8 +32,9 @@ set_model_saom <- function(modelType=NULL, behModelType=NULL,
 	{
 		if (any(!(behModelType %in% c(1,2))))
 		{
-			warning('behModelType can only have values 1 or 2; other values changed to 1\n')
-			model$behModelType[!(behModelType %in% c(1,2))] <- 1
+			warning('behModelType can only have values 1 or 2; other values changed to 1')
+			## (the changed values were overwritten by the given ones below)
+			behModelType[!(behModelType %in% c(1,2))] <- 1
 		}
 		if (any(is.null(names(behModelType))))
 		{
@@ -89,8 +90,13 @@ set_algorithm_saom <- function(
 		}
 		if (cond)
 		{
-			stop("Conditional estimation is not possible with",
+			stop("Conditional estimation is not possible with ",
 				"maximum likelihood estimation")
+		}
+		if (findiff)
+		{
+			stop("Finite differences estimation of derivatives ",
+				"is not possible with maximum likelihood estimation")
 		}
 	}
 	else
@@ -120,10 +126,9 @@ set_algorithm_saom <- function(
 	{
 		if (!model$simOnly)
 		{
-			cat('The thetaValues parameter was given,\n')
-			cat('but simOnly was not specified.\n')
-			cat('This is inconsistent.\n')
-			stop('Inconsistent combination simOnly - thetaValues')
+			stop("Inconsistent combination simOnly - thetaValues: ",
+				"thetaValues was given, but simOnly was not specified.",
+				call. = FALSE)
 		}
 		if (!is.matrix(thetaValues))
 		{
@@ -200,6 +205,7 @@ set_algorithm_saom <- function(
 	model$initialPermutationLength <- initialPermutationLength
 	model$truncation <- truncation
 	model$doubleAveraging <- doubleAveraging
+	model$localML <- localML
 	# The following options are used only in phase2.r.
 	model$standardizeWithTruncation <- standardizeVar
 	model$standardizeVar <- standardizeVar
@@ -273,7 +279,7 @@ sienaModelCreate <- function(fn,
 	{
 		silent <- TRUE
 	}
-	if (maxlike && (!is.null(MaxDegree)))
+	if (maxlike && any(MaxDegree > 0))
 	{
 		warning("maxlike and MaxDegree are incompatible")
 	}
@@ -284,14 +290,14 @@ sienaModelCreate <- function(fn,
 		{
 			if (checking)
 			{
-	cat('If you use this algorithm object, siena07 will create/use an output file',
+	sienaMessage('If you use this algorithm object, siena07 will create/use an output file',
 				paste('Siena','.txt',sep=''),'.\n')
 			}
 				else
 			{
-	cat('If you use this algorithm object, siena07 will create/use an output file',
+	sienaMessage('If you use this algorithm object, siena07 will create/use an output file',
 				paste(model$projname,'.txt',sep=''),'.\n')
-			cat('This is a temporary file for this R session.\n')
+			sienaMessage('This is a temporary file for this R session.\n')
 			}
 		}
 	}
@@ -302,7 +308,7 @@ sienaModelCreate <- function(fn,
 			model$projname <- projname
 			if (!silent)
 			{
-			cat('If you use this algorithm object, siena07 will create/use an output file',
+			sienaMessage('If you use this algorithm object, siena07 will create/use an output file',
 				paste(model$projname,'.txt',sep=''),'.\n')
 			}
 		}
@@ -342,12 +348,12 @@ sienaModelCreate <- function(fn,
 		}
 		if (cond)
 		{
-			stop("Conditional estimation is not possible with",
+			stop("Conditional estimation is not possible with ",
 				"maximum likelihood estimation")
 		}
 		if (findiff)
 		{
-			stop("Finite differences estimation of derivatives",
+			stop("Finite differences estimation of derivatives ",
 				"is not possible with maximum likelihood estimation")
 		}
 	}
@@ -403,7 +409,7 @@ sienaModelCreate <- function(fn,
 	{
 		if (any(!(modelType %in% 1:11)))
 		{
-			stop('modelType can only have integer values from 1 to 11\n')
+			stop('modelType can only have integer values from 1 to 11')
 		}
 		if ((maxlike) & (any(modelType %in% 7:10)))
 		{
@@ -419,8 +425,9 @@ sienaModelCreate <- function(fn,
 	{
 		if (any(!(behModelType %in% c(1,2))))
 		{
-			warning('behModelType can only have values 1 or 2; other values changed to 1\n')
-			model$behModelType[!(behModelType %in% c(1,2))] <- 1
+			warning('behModelType can only have values 1 or 2; other values changed to 1')
+			## (the changed values were overwritten by the given ones below)
+			behModelType[!(behModelType %in% c(1,2))] <- 1
 		}
 		if (any(is.null(names(behModelType))))
 		{
@@ -496,13 +503,16 @@ sienaModelCreate <- function(fn,
 	model$maximumPermutationLength <- maximumPermutationLength
 	model$minimumPermutationLength <- minimumPermutationLength
 	model$initialPermutationLength <- initialPermutationLength
-	if (exists(deparse1(substitute(mult))))
+	## TransformScript keeps the expression for mult if it cannot be found;
+	## otherwise the value (mult = 2*3 gave a call, and a variable of the
+	## calling function a symbol)
+	if (fromTransformFunction && !exists(deparse1(substitute(mult))))
 	{
-		model$mult <- mult
+		model$mult <- substitute(mult)
 	}
 	else
 	{
-		model$mult <- substitute(mult)
+		model$mult <- mult
 	}
 	model$truncation <- truncation
 	model$doubleAveraging <- doubleAveraging
@@ -530,7 +540,7 @@ sienaAlgorithmCreate <- sienaModelCreate
 
 ##@ModelTypeStrings DataCreate
 ModelTypeStrings <- function(i){
-	ifelse(((i >= 1) && (i <= 11) && (!is.null(i))),
+	if (length(i) == 1 && i %in% 1:11)
 		switch(i,
 			"Standard actor-oriented model",
 			"Forcing model",
@@ -542,14 +552,15 @@ ModelTypeStrings <- function(i){
 			"Double Step Model 0.50",
 			"Double Step Model 0.75",
 			"Double Step Model 1.00",
-			"Contemporaneous evaluation statistics model"), "")
+			"Contemporaneous evaluation statistics model")
+	else ""
 }
 
 ##@BehaviorModelTypeStrings DataCreate
 BehaviorModelTypeStrings <- function(i){
-	ifelse(((i %in% 1:2) && (!is.null(i))),
+	if (length(i) == 1 && i %in% 1:2)
 		switch(i,
 			"Standard behavior actor-oriented model ('restrict')",
-			"Boundary-absorbing behavior model"),
-		"")
+			"Boundary-absorbing behavior model")
+	else ""
 }

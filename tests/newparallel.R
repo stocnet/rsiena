@@ -39,7 +39,7 @@ ans <- siena(data=mydata, effects=myeff, batch=TRUE, silent=TRUE,
 ans
 test_parameter(ans, method='score')
 (goft <- test_gof(ans, IndegreeDistribution, verbose=TRUE, varName="mynet1",
-          test=NULL))
+          tested=NULL))
 summary(goft)
 ##test6
 mynet1 <- as_dependent_rsiena(array(c(tmp3,tmp4),dim=c(32,32,2)))

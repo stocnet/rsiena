@@ -6,7 +6,7 @@
  * File: siena07setup.h
  *
  * Description: This file contains prototypes for the Siena data creation
- * funcitons called from R.
+ * functions called from R.
  *****************************************************************************/
 
 #ifndef SIENA07SETUP_H_
@@ -115,7 +115,7 @@ SEXP getTargets(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 
 /**
  * Sets up a minimal chain and does pre burnin and burnin.  Processes a
- * complete set of data objects, crewating a chain for each period and storing
+ * complete set of data objects, creating a chain for each period and storing
  * them on the model object.
  */
 SEXP mlMakeChains(SEXP DATAPTR, SEXP MODELPTR,

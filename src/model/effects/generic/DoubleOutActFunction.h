@@ -35,6 +35,7 @@ public:
 	DoubleOutActFunction(std::string dependentNetworkName,
 			std::string explanatoryNetworkName, double parameter, bool change);
 
+	using MixedNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 			State * pState, int period, Cache * pCache);
 

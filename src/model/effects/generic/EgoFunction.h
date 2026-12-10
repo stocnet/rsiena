@@ -23,6 +23,7 @@ public:
 	EgoFunction(AlterFunction * pFirstFunction);
 	virtual ~EgoFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

@@ -84,6 +84,9 @@ void CatCovariateDependentNetworkEffect::initialize(const Data * pData,
 	}
 	
 	covMax++;
+	// initialize runs for every period: delete the array of the last one
+	// (it leaked)
+	delete[] this->lpCovariateNumbers;
 	this->lpCovariateNumbers = new int[covMax] {};
 	for (int i = 0; i < this->covarN(); i++)
 	{
@@ -115,6 +118,9 @@ void CatCovariateDependentNetworkEffect::initialize(const Data* pData,
 	}
 	
 	covMax++;
+	// initialize runs for every period: delete the array of the last one
+	// (it leaked)
+	delete[] this->lpCovariateNumbers;
 	this->lpCovariateNumbers = new int[covMax] {};
 	int m = this->pNetwork()->m();
 

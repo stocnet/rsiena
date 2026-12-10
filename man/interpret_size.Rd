@@ -26,6 +26,7 @@
 }
 \usage{
 \method{interpret_size}{sienaFit}(x, data, getChangeStats=FALSE, ...)
+\method{interpret_size}{sienaEffects}(x, data, theta, getChangeStats=FALSE, ...)
 \method{print}{siena_sizes}(x, \dots)
 \method{summary}{siena_sizes}(object, \dots)
 \method{plot}{siena_sizes}(x, depvar=NULL, actors=NULL, col=NULL, 
@@ -36,6 +37,8 @@
 \arguments{
   \item{x}{for \code{interpret_size.sienaFit}: a \code{sienaFit} object,
            resulting from a call of \code{\link{siena}};\cr
+           for \code{interpret_size.sienaEffects}: a \code{sienaEffects}
+           object, with \code{theta} giving the parameter values;\cr
            for \code{print.siena_sizes} and \code{plot.siena_sizes}:
            a \code{siena_sizes} object resulting
            from a call to \code{interpret_size}.}
@@ -43,13 +46,15 @@
            from a call to \code{interpret_size}.}
   \item{data}{\code{siena} data object representing the analyzed data and
               resulting from a call to \code{\link{make_data_rsiena}}.}
+  \item{theta}{for \code{interpret_size.sienaEffects}: the parameter values,
+       one for each included effect, in the order of the effects object.}
   \item{getChangeStats}{Boolean: If \code{TRUE}, an arrays of change statistics
                and a list of toggle probabilities
                are added to the \code{interpret_size} object.}
   \item{actors}{vector of integers: set of actors to be included in the plot;
        if \code{NULL}, all actors.}
   \item{depvar}{string: name of the dependent variable;
-       if \code{NULL}, the first dependent variabe in the data set.}
+       if \code{NULL}, the first dependent variable in the data set.}
   \item{col}{Colors used in the plot. If \code{col=NULL} a default color
        scheme is used.}
   \item{addPieChart}{Boolean: If \code{TRUE}, pie charts of aggregated relative

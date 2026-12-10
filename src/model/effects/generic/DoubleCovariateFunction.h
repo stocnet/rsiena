@@ -38,6 +38,7 @@ class DoubleCovariateFunction: public AlterFunction
 {
 public:
 	DoubleCovariateFunction(std::string covariateName1, std::string covariateName2);
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData, State * pState, int period,
 			Cache * pCache);
 	virtual void preprocessEgo(int ego);

@@ -373,7 +373,7 @@ SEXP getEdgeList(const Network& net)
 	int nties = net.tieCount();
 	SEXP ans = PROTECT(Rf_allocMatrix(INTSXP, nties, 3));
     int *ians = INTEGER(ans);
-    /* initialise the memory: possibly only neccesary in case of error! */
+    /* initialise the memory: possibly only necessary in case of error! */
 	for (int i = 0; i < nties * 3; i++) {
 		ians[i] = 0;
 	}
@@ -866,7 +866,10 @@ SEXP getChangeContributionsList(const Chain& chain, SEXP EFFECTSLIST)
 	{
 		NetworkChange * pNetworkChange = dynamic_cast<NetworkChange *>(pMiniStep);
 		BehaviorChange * pBehaviorChange = dynamic_cast<BehaviorChange *>(pMiniStep);
-		SEXP MINISTEPCONTRIBUTIONS = 0;
+		// R_NilValue (it was a null pointer, which Rf_setAttrib below
+		// dereferenced) if the ministep is neither a network nor a behavior
+		// change, or its variable has no effects in EFFECTSLIST
+		SEXP MINISTEPCONTRIBUTIONS = R_NilValue;
 		SEXP EFFECTS;
 		SEXP NETTYPE;
 		PROTECT(NETTYPE = Rf_allocVector(STRSXP, 1));
@@ -952,11 +955,13 @@ SEXP getChangeContributionsList(const Chain& chain, SEXP EFFECTSLIST)
 					Rf_setAttrib(MINISTEPCONTRIBUTIONS, effectNames, EFFECTNAMES);
 					Rf_setAttrib(MINISTEPCONTRIBUTIONS, effectTypes, EFFECTTYPES);
 					Rf_setAttrib(MINISTEPCONTRIBUTIONS, netName, NETNAME);
+					// while MINISTEPCONTRIBUTIONS is protected: Rf_setAttrib
+					// can allocate, and so collect an unprotected object
+					Rf_setAttrib(MINISTEPCONTRIBUTIONS, netType, NETTYPE);
 					UNPROTECT(7);
 				}
 			}
 		}
-		Rf_setAttrib(MINISTEPCONTRIBUTIONS, netType, NETTYPE);
 		SET_VECTOR_ELT(CHANGECONTRIBUTIONS, m, MINISTEPCONTRIBUTIONS);
 		pMiniStep = pMiniStep->pNext();
 		UNPROTECT(2);

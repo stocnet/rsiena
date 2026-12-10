@@ -31,7 +31,7 @@
  their own versions. At the end of this help page some non-exported functions
  are listed. These are not exported because they depend on packages that
  are not in the R base distribution; and to show templates for readers
- wishing to contruct their own functions.
+ wishing to construct their own functions.
  }
 
 \usage{

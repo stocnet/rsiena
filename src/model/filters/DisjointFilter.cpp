@@ -65,8 +65,8 @@ void DisjointFilter::filterPermittedChanges(int ego, bool * permitted)
 
 	if (this->lsymm)
 	{
-		IncidentTieIterator iter1 = pNetwork1->outTies(ego);
-		IncidentTieIterator iter2 = pNetwork2->inTies(ego, "djf");
+		iter1 = pNetwork1->outTies(ego);
+		iter2 = pNetwork2->inTies(ego, "djf");
 		while (iter2.valid())
 		{
 			while (iter1.valid() && iter1.actor() < iter2.actor())

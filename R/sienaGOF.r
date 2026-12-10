@@ -91,7 +91,10 @@ sienaGOF <- function(
 	}
 # This should be captured for possible later use
 # (when it will have been used the name is no longer available):
-	auxfu <- deparse(substitute(auxiliaryFunction))
+	## one string also for a function written out in the call (deparse gave
+	## several lines, and if() then stopped)
+	auxfu <- deparse1(substitute(auxiliaryFunction))
+	fitName <- deparse1(substitute(object))
 # There might be more than one varName:
 	if (is.null(sFO$f[[groupName]]$depvars[[varName[1]]]))
 	{
@@ -180,16 +183,14 @@ sienaGOF <- function(
 		obsStats <- obsStatsByPeriod
 		names(obsStats) <- paste("Period", period)
 	}
-	plotKey <- names(auxiliaryFunction(NULL, sFO$f,
-				sFO$sims, 1, groupName, varName, ...))
-	EA <- attr(auxiliaryFunction(NULL, sFO$f,
-				sFO$sims, 1, groupName, varName, ...), "EgoAlter")
-	EA <- ifelse(is.null(EA), FALSE, EA)
+	obsAux <- auxiliaryFunction(NULL, sFO$f, sFO$sims, 1, groupName, varName,
+		...)
+	plotKey <- names(obsAux)
+	EA <- isTRUE(attr(obsAux, "EgoAlter"))
 	class(obsStats) <- "observedAuxiliaryStatistics"
-	attr(obsStats,"auxiliaryStatisticName") <-
-			deparse(substitute(auxiliaryFunction))
+	attr(obsStats,"auxiliaryStatisticName") <- auxfu
 	attr(obsStats,"joint") <- join
-	if (attr(obsStats,"auxiliaryStatisticName") == "egoAlterCombi")
+	if (auxfu == "egoAlterCombi")
 	{
 		EA <- TRUE
 	}
@@ -198,11 +199,11 @@ sienaGOF <- function(
 	{
 		if (length(period) <= 1)
 		{
-			cat("Calculating auxiliary statistics for period ", period, ".\n")
+			sienaMessage("Calculating auxiliary statistics for period ", period, ".\n")
 		}
 		else
 		{
-			cat("Calculating auxiliary statistics for periods ", period, ".\n")
+			sienaMessage("Calculating auxiliary statistics for periods ", period, ".\n")
 		}
 	}
 	if (!is.null(cluster))
@@ -212,6 +213,7 @@ sienaGOF <- function(
 				simStatsByPeriod <- parLapply(cluster, 1:iterations,
 					function (i){auxFunction(i, object,
 										j, groupName, varName, ...)})
+				checkAuxLengths(simStatsByPeriod, auxfu)
 				simStatsByPeriod <- matrix(unlist(simStatsByPeriod), ncol=iterations)
 				dimnames(simStatsByPeriod)[[1]] <-	plotKey
 				dimnames(simStatsByPeriod)[[2]] <-	1:iterations
@@ -231,7 +233,7 @@ sienaGOF <- function(
 						{
 							if (verbose && (i %% 100 == 0) )
 								{
-								cat("  > Completed ", i,
+								sienaMessage("  > Completed ", i,
 										" calculations\r")
 								flush.console()
 								}
@@ -240,14 +242,10 @@ sienaGOF <- function(
 						})
 					if (verbose)
 					{
-						cat("  > Completed ", iterations, " calculations\n\n")
+						sienaMessage("  > Completed ", iterations, " calculations\n\n")
 					}
 					flush.console()
-					if (var(vapply(simStatsByPeriod, length, FUN.VALUE=0))>1e-8)
-					{
-						stop("Function ", auxfu,
-							" does not always give vectors of the same length")
-					}
+					checkAuxLengths(simStatsByPeriod, auxfu)
 					simStatsByPeriod <-
 							matrix(unlist(simStatsByPeriod), ncol=iterations)
 					dimnames(simStatsByPeriod)[[1]] <-	plotKey
@@ -258,14 +256,16 @@ sienaGOF <- function(
 	}
 
 	## Give a warning in case of missings.
-	nmissings <- vapply(simStatsByPeriod,
-		function(sp){apply(sp, 2, function(x){sum(is.na(x))})},
-					FUN.VALUE=rep(0,dim(simStatsByPeriod[[1]])[2]))
+	## a matrix (statistics x periods) also for one statistic
+	nmissings <- matrix(vapply(simStatsByPeriod,
+		function(sp){colSums(is.na(sp))},
+		FUN.VALUE=rep(0, ncol(simStatsByPeriod[[1]]))),
+		nrow=ncol(simStatsByPeriod[[1]]))
 	rownames(nmissings) <- plotKey
 	if ((sum(nmissings) > 0) & giveNAWarning)
 	{
-		cat("Number of missing values in the simulated functions:\n")
-		print(t(nmissings))
+		sienaMessage("Number of missing values in the simulated functions:\n")
+		sienaPrint(t(nmissings))
 		warning("Some simulated values are missing.")
 	}
 
@@ -281,25 +281,20 @@ sienaGOF <- function(
 		names(simStats) <- paste("Period",period)
 	}
 	class(simStats) <- "simulatedAuxiliaryStatistics"
-	attr(simStats,"auxiliaryStatisticName") <-
-			deparse(substitute(auxiliaryFunction))
+	attr(simStats,"auxiliaryStatisticName") <- auxfu
 	attr(simStats,"joint") <- join
 	attr(simStats,"time") <- ttcSimulation
 
 	applyTest <-  function (observed, simulated)
 # Test using Mahalanobis distances
 	{
-		if (!inherits(simulated,"matrix"))
+		if (!is.matrix(simulated))
 		{
 			stop("Invalid input.")
 		}
-		if (!inherits(simulated,"matrix"))
+		if (!is.matrix(observed))
 		{
-			observed <- matrix(observed,nrow=1)
-		}
-		if (!inherits(simulated,"matrix"))
-		{
-			stop("Observation must be a matrix.")
+			observed <- matrix(observed, nrow=1)
 		}
 		if (ncol(observed) != ncol(simulated))
 		{
@@ -353,19 +348,24 @@ sienaGOF <- function(
 				Rank=arank)
 		class(ret) <- "sienaGofTest"
 		attr(ret, "version") <- packageDescription(pkgname, fields = "Version")
-		attr(ret,"sienaFitName") <- deparse(substitute(object))
+		attr(ret,"sienaFitName") <- fitName
 		attr(ret,"auxiliaryStatisticName") <-
 				attr(obsStats,"auxiliaryStatisticName")
 		attr(ret, "key") <- plotKey
 		ret
 	}
 
-	res <- lapply(1:length(simStats),
+	res <- lapply(seq_along(simStats),
 					function (i) {
 				 applyTest(obsStats[[i]], simStats[[i]]) })
 	mhdTemplate <- rep(0, sum(tested))
 	names(mhdTemplate) <- rep(0, sum(tested))
 
+	## The lists by period are indexed by the position in period (not by the
+	## period itself: period = 2 alone stopped with "subscript out of
+	## bounds"); periods[i] is the period, for the scores in SF.
+	periods <- period
+	period <- seq_along(periods)
 	JoinedOneStepMHD_old <- mhdTemplate
 	OneStepMHD_old <- lapply(period, function(i) (mhdTemplate))
 	JoinedOneStepMHD <- mhdTemplate
@@ -375,15 +375,16 @@ sienaGOF <- function(
 
 	ExpStat <-
 		lapply(period, function(i) {colMeans(simStatsByPeriod[[i]])})
+	## centered; sweep keeps the matrix also for one statistic
 	simStatsByPeriod_tilde <-
 		lapply(period, function(i) {
-			t(apply(simStatsByPeriod[[i]],1, function(x){x - ExpStat[[i]]}))})
+			sweep(simStatsByPeriod[[i]], 2, ExpStat[[i]])})
 
 	OneStepSpecs <- matrix(0, ncol=sum(tested),
 			nrow=length(object$theta))
 	if (robust) {
 		covInvByPeriod <- lapply(period, function(i) ginv(
-							cov.rob(simStatsByPeriod[[i]]) ))
+							cov.rob(simStatsByPeriod[[i]])$cov))
 	}
 	else
 	{
@@ -456,26 +457,30 @@ sienaGOF <- function(
 
       # \mu'_\theta(X)
 			JacobianExpStat_old <- lapply(period, function (i) {
-				t(SF[1:iterations,i,]) %*% simStatsByPeriod[[i]]/ iterations	 })
+				t(SF[1:iterations, periods[i], , drop=FALSE][, 1, ]) %*%
+					simStatsByPeriod[[i]] / iterations })
 			JacobianExpStat <- lapply(period, function (i) {
-				t(SF[1:iterations,i,]) %*% simStatsByPeriod_tilde[[i]]/ iterations })
+				t(SF[1:iterations, periods[i], , drop=FALSE][, 1, ]) %*%
+					simStatsByPeriod_tilde[[i]] / iterations })
       # List structure: Period, effect index
       thetaIndices <- 1:sum(effectsToInclude)
 	  # \Gamma_i(\theta)  i=period, j=parameter, k=replication
+			## sum over the simulations k of x_k x_k' SF[k, i, j], as one
+			## matrix product
 			ExpStatCovar_old <- lapply(period, function (i) {
-            lapply(thetaIndices, function(j){
-              Reduce("+", lapply(1:iterations,function(k){
-                simStatsByPeriod[[i]][k,] %*% t(simStatsByPeriod[[i]][k,]) * SF[k,i,j]
-              })) / iterations
-				- JacobianExpStat[[i]][j,] %*%
-			t(ExpStat[[i]]) - ExpStat[[i]] %*% t(JacobianExpStat[[i]][j,])
-            })
-        })
-			ExpStatCovar <- lapply(period, function (i) {
+				x <- simStatsByPeriod[[i]]
 				lapply(thetaIndices, function(j){
-				Reduce("+", lapply(1:iterations,function(k){
-			simStatsByPeriod_tilde[[i]][k,] %*%
-				t(simStatsByPeriod_tilde[[i]][k,]) * SF[k,i,j] })) / iterations})})
+					crossprod(x, x * SF[1:iterations, periods[i], j]) / iterations -
+						JacobianExpStat[[i]][j,] %*% t(ExpStat[[i]]) -
+						ExpStat[[i]] %*% t(JacobianExpStat[[i]][j,])
+				})
+			})
+			ExpStatCovar <- lapply(period, function (i) {
+				x <- simStatsByPeriod_tilde[[i]]
+				lapply(thetaIndices, function(j){
+					crossprod(x, x * SF[1:iterations, periods[i], j]) / iterations
+				})
+			})
       # \Xi_i(\theta)
 			JacobianCovar_old <- lapply(period, function (i) {
 				lapply(thetaIndices, function(j){
@@ -510,11 +515,11 @@ sienaGOF <- function(
 			OneStepSpecs[effectsToInclude,counterTestEffects] <-
 								theta0 + mmThetaDelta
 
-			for (i in 1:length(obsMhd)) {
+			for (i in seq_along(obsMhd)) {
 				OneStepMHD_old[[i]][counterTestEffects] <-
 					as.numeric(obsMhd[i] + mmThetaDelta %*% Gradient_old[[i]] )
       }
-			for (i in 1:length(obsMhd)) {
+			for (i in seq_along(obsMhd)) {
 				OneStepMHD[[i]][counterTestEffects] <-
 					as.numeric(obsMhd[i] + mmThetaDelta %*% Gradient[[i]] )
 		}
@@ -547,13 +552,23 @@ sienaGOF <- function(
 	res
 }
 
+##@checkAuxLengths sienaGOF the auxiliary function gives vectors of one length
+checkAuxLengths <- function(stats, auxfu)
+{
+	if (length(unique(lengths(stats))) > 1)
+	{
+		stop("Function ", auxfu,
+			" does not always give vectors of the same length")
+	}
+}
+
 ##@test_gof.sienaFit gof method for sienaFit
 test_gof.sienaFit <- sienaGOF
 
 ##@print.sienaGOF siena07 Print method for sienaGOF
 print.sienaGOF <- function (x, ...) {
 	## require(Matrix)
-	levls <- 1:length(x)
+	levls <- seq_along(x)
 	pVals <- sapply(levls, function(i) x[[i]]$p)
 	titleStr <- "Monte Carlo Mahalanobis distance test p-value: "
 
@@ -562,11 +577,11 @@ print.sienaGOF <- function (x, ...) {
 		cat("Siena Goodness of Fit (",
 			attr(x,"auxiliaryStatisticName"),"),", length(levls)," periods\n=====\n")
 		cat(" >",titleStr, "\n")
-		for (i in 1:length(pVals))
+		for (i in seq_along(pVals))
 		{
 			cat(names(x)[i], ": ", round(pVals[i],3), "\n")
 		}
-		for (i in 1:length(pVals))
+		for (i in seq_along(pVals))
 		{
 			if (x[[i]]$Rank < dim(x[[i]]$Observations)[2])
 			{
@@ -604,7 +619,7 @@ print.sienaGOF <- function (x, ...) {
 	}
 	else
 	{
-		for (j in 1:length(originalMhd)) {
+		for (j in seq_along(originalMhd)) {
 			cat("-----\nCalculated period ", j, " MHD = (",
 					round(originalMhd[j],2),") for current model.\n")
 		}
@@ -628,7 +643,7 @@ summary.sienaGOF <- function(object, ...) {
 		cat("\nOne-step estimates and predicted Mahalanobis distances")
 		cat(" for modified models.\n")
 		if (attr(x, "joined")) {
-			for (i in 1:ncol(oneStepSpecs)) {
+			for (i in seq_len(ncol(oneStepSpecs))) {
 				a <- cbind(oneStepSpecs[,i, drop=FALSE] )
 				b <- matrix( c(joinedOneStepMhd[i] ), ncol=1)
 				rownames(b) <- c("MHD")
@@ -641,8 +656,8 @@ summary.sienaGOF <- function(object, ...) {
 		}
 		else
 		{
-			for (j in 1:length(oneStepMhd)) {
-				for (i in 1:ncol(oneStepSpecs)) {
+			for (j in seq_along(oneStepMhd)) {
+				for (i in seq_len(ncol(oneStepSpecs))) {
 					a <- cbind( oneStepSpecs[,i, drop=FALSE] )
 					b <- matrix( oneStepMhd[[j]][i], ncol=1 )
 					rownames(b) <- c("MHD")
@@ -665,8 +680,8 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 		position=4, fontsize=12, ...)
 {
 	## require(lattice)
-	args <- list(...)
-	if (is.null(args$main))
+	dot_args <- list(...)
+	if (is.null(dot_args$main))
 	{
 		main=paste("Goodness of Fit of",
 				attr(x,"auxiliaryStatisticName"))
@@ -677,7 +692,7 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 	}
 	else
 	{
-		main=args$main
+		main=dot_args$main
 	}
 
 	if (attr(x,"joined"))
@@ -697,28 +712,27 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 
 	if (showAll)
 	{
-		screen <- sapply(1:ncol(obs),function(i){
+		show_stat <- sapply(seq_len(ncol(obs)),function(i){
 					(sum(is.nan(rbind(sims,obs)[,i])) == 0) })
 	}
 	else
 	{
-		screen <- sapply(1:ncol(obs),function(i){
+		show_stat <- sapply(seq_len(ncol(obs)),function(i){
 						(sum(is.nan(rbind(sims,obs)[,i])) == 0) }) &
 				(diag(var(rbind(sims,obs)))!=0)
-		if (any((diag(var(rbind(sims,obs)))==0)))
+		zeroVar <- which(diag(var(rbind(sims,obs))) == 0)
+		if (length(zeroVar) > 0)
 		{
-			cat("Note: some statistics are not plotted because their variance is 0.\n")
-			cat("This holds for the statistic")
-			if (sum(diag(var(rbind(sims,obs)))==0) > 1){cat("s")}
-			cat(": ")
-			cat(paste(attr(x,"key")[which(diag(var(rbind(sims,obs)))==0)], sep=", "))
-			cat(".\n")
+			message("Note: some statistics are not plotted because their ",
+				"variance is 0.\nThis holds for the statistic",
+				if (length(zeroVar) > 1) "s", ": ",
+				paste(attr(x,"key")[zeroVar], collapse=", "), ".")
 		}
 	}
 
-	sims <- sims[,screen, drop=FALSE]
-	obs <- obs[,screen, drop=FALSE]
-	obsLabels <- round(x$Observations[,screen, drop=FALSE],3)
+	sims <- sims[,show_stat, drop=FALSE]
+	obs <- obs[,show_stat, drop=FALSE]
+	obsLabels <- round(x$Observations[,show_stat, drop=FALSE],3)
 
 	sims.min <- apply(sims, 2, min)
 	sims.max <- apply(sims, 2, max)
@@ -728,9 +742,9 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 	if (center)
 	{
 		sims.median <- apply(sims, 2, median)
-		sims <- sapply(1:ncol(sims), function(i)
+		sims <- sapply(seq_len(ncol(sims)), function(i)
 					(sims[,i] - sims.median[i]) )
-		obs <- matrix(sapply(1:ncol(sims), function(i)
+		obs <- matrix(sapply(seq_len(ncol(sims)), function(i)
 							(obs[,i] - sims.median[i])), nrow=n.obs )
 		sims.min <- sims.min - sims.median
 		sims.max <- sims.max - sims.median
@@ -738,8 +752,8 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 	if (scale)
 	{
 		sims.range <- sims.max - sims.min + 1e-6
-		sims <- sapply(1:ncol(sims), function(i) sims[,i]/(sims.range[i]))
-		obs <- matrix(sapply(1:ncol(sims), function(i) obs[,i]/(sims.range[i]))
+		sims <- sapply(seq_len(ncol(sims)), function(i) sims[,i]/(sims.range[i]))
+		obs <- matrix(sapply(seq_len(ncol(sims)), function(i) obs[,i]/(sims.range[i]))
 				, nrow=n.obs )
 		sims.min <- sims.min/sims.range
 		sims.max <- sims.max/sims.range
@@ -748,7 +762,7 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 	ymin <- 1.05*min(sims.min) - 0.05*max(sims.max)
 	ymax <- -0.05*min(sims.min) + 1.05*max(sims.max)
 
-	if (is.null(args$ylab))
+	if (is.null(dot_args$ylab))
 	{
 		ylabel = "Statistic"
 		if (center && scale) {
@@ -769,65 +783,56 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 	}
 	else
 	{
-		ylabel = args$ylab
+		ylabel = dot_args$ylab
 	}
 
-	if (is.null(args$xlab))
+	if (is.null(dot_args$xlab))
 	{
 		xlabel = paste( paste("p:", round(x$p, 3),
 						collapse = " "), collapse = "\n")
 	}
 	else
 	{
-		xlabel = args$xlab
+		xlabel = dot_args$xlab
 	}
 
-	if (is.null(args$cex))
+	if (is.null(dot_args$cex))
 	{
 		cexpar <- par("cex")
 	}
 	else
 	{
-		cexpar <- args$cex
+		cexpar <- dot_args$cex
 	}
 
-	if (is.null(args$cex.axis))
+	if (is.null(dot_args$cex.axis))
 	{
 		cexaxispar <- par("cex.axis")
 	}
 	else
 	{
-		cexaxispar <- args$cex.axis
+		cexaxispar <- dot_args$cex.axis
 	}
 
-	if (is.null(args$cex.main))
+	if (is.null(dot_args$cex.main))
 	{
 		cexmainpar <- par("cex.main")
 	}
 	else
 	{
-		cexmainpar <- args$cex.main
+		cexmainpar <- dot_args$cex.main
 	}
 
-	if (is.null(args$cex.lab))
+	if (is.null(dot_args$cex.lab))
 	{
 		cexlabpar <- par("cex.lab")
 	}
 	else
 	{
-		cexlabpar <- args$cex.lab
+		cexlabpar <- dot_args$cex.lab
 	}
 
-	if (is.null(args$cex.sub))
-	{
-		cexsubpar <- par("cex.sub")
-	}
-	else
-	{
-		cexsubpar <- args$cex.sub
-	}
-
-	xAxis <- (1:sum(screen))
+	xAxis <- (1:sum(show_stat))
 
 	if (is.null(key))
 	{
@@ -837,12 +842,12 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 		}
 		else
 		{
-			key <- attr(x,"key")[screen]
+			key <- attr(x,"key")[show_stat]
 		}
 	}
 	else
 	{
-		key <- key[screen] ## added 1.1-244
+		key <- key[show_stat] ## added 1.1-244
 		if (length(key) != ncol(obs))
 		{
 			stop("Key length does not match the number of variates.")
@@ -884,9 +889,9 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 	panelFunction <- function(..., x=x, y=y, box.ratio){
 		ind.lower <- max( round(itns * perc/2), 1)
 		ind.upper <- round(itns * (1-perc/2))
-		yperc.lower <- sapply(1:ncol(sims), function(i)
+		yperc.lower <- sapply(seq_len(ncol(sims)), function(i)
 					sort(sims[,i])[ind.lower]  )
-		yperc.upper <- sapply(1:ncol(sims), function(i)
+		yperc.upper <- sapply(seq_len(ncol(sims)), function(i)
 					sort(sims[,i])[ind.upper]  )
 		if (violin) {
 			panel.violin(x, y, box.ratio=box.ratio, col = "transparent", ...)
@@ -896,7 +901,7 @@ plot.sienaGOF <- function (x, center=FALSE, scale=FALSE, violin=TRUE,
 				...)
 		panel.xyplot(xAxis, yperc.upper, lty=3, col = "gray", lwd=3, type="l",
 				...)
-		for(i in 1:nrow(obs))
+		for(i in seq_len(nrow(obs)))
 		{
 			panel.xyplot(xAxis, obs[i,],  col="red", type="l", lwd=1, ...)
 			panel.xyplot(xAxis, obs[i,],  col="red", type="p", lwd=3, pch=19,
@@ -931,14 +936,14 @@ descriptives.sienaGOF <- function (x, center=FALSE, scale=FALSE,
 	sims <- x$Simulations
 	obs <- x$Observations
 	itns <- nrow(sims)
-	screen <- sapply(1:ncol(obs),function(i){
+	show_stat <- sapply(seq_len(ncol(obs)),function(i){
 						(sum(is.nan(rbind(sims,obs)[,i])) == 0) })
 	if (!showAll)
 	{
-		screen <- screen & (diag(var(rbind(sims,obs)))!=0)
+		show_stat <- show_stat & (diag(var(rbind(sims,obs)))!=0)
 	}
-	sims <- sims[,screen, drop=FALSE]
-	obs <- obs[,screen, drop=FALSE]
+	sims <- sims[,show_stat, drop=FALSE]
+	obs <- obs[,show_stat, drop=FALSE]
 	## Need to check for useless statistics here:
 	n.obs <- nrow(obs)
 
@@ -946,20 +951,22 @@ descriptives.sienaGOF <- function (x, center=FALSE, scale=FALSE,
 	{
 		if (is.null(attr(x, "key")))
 		{
-			key=(1:sum(screen))
+			key=(1:sum(show_stat))
 		}
 		else
 		{
-			key <- attr(x,"key")[screen]
+			key <- attr(x,"key")[show_stat]
 		}
 	}
 	else
 	{
+		## as in plot.sienaGOF: key is for all statistics (the check was
+		## against the statistics shown, and failed when some were not)
+		key <- key[show_stat]
 		if (length(key) != ncol(obs))
 		{
 			stop("Key length does not match the number of variates.")
 		}
-		key <- key[screen]
 	}
 
 	sims.themin <- apply(sims, 2, min, na.rm=TRUE)
@@ -972,9 +979,9 @@ descriptives.sienaGOF <- function (x, center=FALSE, scale=FALSE,
 	if (center)
 	{
 		sims.median <- apply(sims, 2, median)
-		sims <- sapply(1:ncol(sims), function(i)
+		sims <- sapply(seq_len(ncol(sims)), function(i)
 					(sims[,i] - sims.median[i]) )
-		obs <- matrix(sapply(1:ncol(sims), function(i)
+		obs <- matrix(sapply(seq_len(ncol(sims)), function(i)
 							(obs[,i] - sims.median[i])), nrow=n.obs )
 		sims.mean <- sims.mean - sims.median
 		sims.min <- sims.min - sims.median
@@ -984,8 +991,8 @@ descriptives.sienaGOF <- function (x, center=FALSE, scale=FALSE,
 	if (scale)
 	{
 		sims.range <- sims.max - sims.min + 1e-6
-		sims <- sapply(1:ncol(sims), function(i) sims[,i]/(sims.range[i]))
-		obs <- matrix(sapply(1:ncol(sims), function(i) obs[,i]/(sims.range[i]))
+		sims <- sapply(seq_len(ncol(sims)), function(i) sims[,i]/(sims.range[i]))
+		obs <- matrix(sapply(seq_len(ncol(sims)), function(i) obs[,i]/(sims.range[i]))
 				, nrow=n.obs )
 		sims.mean <- sims.mean/sims.range
 		sims.min <- sims.min/sims.range
@@ -993,28 +1000,28 @@ descriptives.sienaGOF <- function (x, center=FALSE, scale=FALSE,
 		sims.sd <- sims.sd/sims.range
 	}
 
-	screen <- sapply(1:ncol(obs),function(i){
+	show_stat <- sapply(seq_len(ncol(obs)),function(i){
 						(sum(is.nan(rbind(sims,obs)[,i])) == 0) })
 	if (!showAll)
 	{
-		screen <- screen & (diag(var(rbind(sims,obs)))!=0)
+		show_stat <- show_stat & (diag(var(rbind(sims,obs)))!=0)
 	}
-	sims <- sims[,screen, drop=FALSE]
-	obs <- obs[,screen, drop=FALSE]
-	sims.themin <- sims.themin[screen, drop=FALSE]
-	sims.themax <- sims.themax[screen, drop=FALSE]
+	sims <- sims[,show_stat, drop=FALSE]
+	obs <- obs[,show_stat, drop=FALSE]
+	sims.themin <- sims.themin[show_stat, drop=FALSE]
+	sims.themax <- sims.themax[show_stat, drop=FALSE]
 
 	ind.lower = max( round(itns * perc/2), 1)
 	ind.upper = round(itns * (1-perc/2))
 	ind.median = round(itns * 0.5)
-	yperc.mid = sapply(1:ncol(sims), function(i)
+	yperc.mid = sapply(seq_len(ncol(sims)), function(i)
 				sort(sims[,i])[ind.median])
-	yperc.lower = sapply(1:ncol(sims), function(i)
+	yperc.lower = sapply(seq_len(ncol(sims)), function(i)
 				sort(sims[,i])[ind.lower]  )
-	yperc.upper = sapply(1:ncol(sims), function(i)
+	yperc.upper = sapply(seq_len(ncol(sims)), function(i)
 				sort(sims[,i])[ind.upper]  )
-	ypg <- sapply(1:ncol(sims), function(i)	mean(sims[,i] > obs[1,i]))
-	ypp <- sapply(1:ncol(sims), function(i)	mean(sims[,i] >= obs[1,i]))
+	ypg <- sapply(seq_len(ncol(sims)), function(i)	mean(sims[,i] > obs[1,i]))
+	ypp <- sapply(seq_len(ncol(sims)), function(i)	mean(sims[,i] >= obs[1,i]))
     violins <- matrix(NA, 10, ncol(sims))
 	violins[1,] <- sims.themax
 	violins[2,] <- yperc.upper
@@ -1099,28 +1106,15 @@ changeToNewStructural <- function(X, SBefore, SAfter) {
 # and a free value at the start,
 # the structurally determined value at wave=period+1 is used
 # for the simulations at the end of the period.
-# TODO: Calculate the matrix of structurals and of missings outside
-# of this procedure, doing it only once. Perhaps in sienaGOF.
+# The matrices of missing and structural values are the same for each
+# simulation; gofObservedParts() computes them once for a variable and period.
 sparseMatrixExtraction <-
 	function(i, obsData, sims, period, groupName, varName){
 	# require(Matrix)
-	isBipartite <- "bipartite" == attr(obsData[[groupName]]$depvars[[varName]], "type")
-	dimsOfDepVar<- attr(obsData[[groupName]]$depvars[[varName]], "netdims")
-	if (attr(obsData[[groupName]]$depvars[[varName]], "missing"))
-	{
-		if (attr(obsData[[groupName]]$depvars[[varName]], "sparse"))
-		{
-			missings <-
-				(is.na(obsData[[groupName]]$depvars[[varName]][[period]]) |
-				is.na(obsData[[groupName]]$depvars[[varName]][[period+1]]))*1
-		}
-		else
-		{
-			missings <- Matrix(
-				(is.na(obsData[[groupName]]$depvars[[varName]][,,period]) |
-				is.na(obsData[[groupName]]$depvars[[varName]][,,period+1]))*1)
-		}
-	}
+	depvar <- obsData[[groupName]]$depvars[[varName]]
+	isBipartite <- "bipartite" == attr(depvar, "type")
+	dimsOfDepVar<- attr(depvar, "netdims")
+	parts <- gofObservedParts(depvar, period)
 	if (is.null(i))
 	{
 		# sienaGOF wants the observation;
@@ -1128,27 +1122,18 @@ sparseMatrixExtraction <-
 		# by "modulo 10" (%%10) operation
 		# If preceding observation contains structural values
 		# use these to replace the observations at period+1.
-		if (attr(obsData[[groupName]]$depvars[[varName]], "sparse"))
+		if (attr(depvar, "sparse"))
 		{
-			extractedMatrix <- drop0(Matrix(
-				obsData[[groupName]]$depvars[[varName]][[period+1]] %% 10))
-			extractedMatrix[is.na(extractedMatrix)] <- 0
-			if (attr(obsData[[groupName]]$depvars[[varName]], "structural"))
-			{
-				extractedMatrix <- changeToStructural(extractedMatrix,
-					Matrix(obsData[[groupName]]$depvars[[varName]][[period]]))
-			}
+			extractedMatrix <- drop0(Matrix(depvar[[period+1]] %% 10))
 		}
 		else # not sparse
 		{
-			extractedMatrix <-
-			 Matrix(obsData[[groupName]]$depvars[[varName]][,,period+1] %% 10)
-			extractedMatrix[is.na(extractedMatrix)] <- 0
-			if (attr(obsData[[groupName]]$depvars[[varName]], "structural"))
-			{
-				extractedMatrix <- changeToStructural(extractedMatrix,
-				Matrix(obsData[[groupName]]$depvars[[varName]][,,period]))
-			}
+			extractedMatrix <- Matrix(depvar[,,period+1] %% 10)
+		}
+		extractedMatrix[is.na(extractedMatrix)] <- 0
+		if (attr(depvar, "structural"))
+		{
+			extractedMatrix <- changeToStructural(extractedMatrix, parts$before)
 		}
 		if(!isBipartite){ diag(extractedMatrix) <- 0} # not guaranteed by data input
 	}
@@ -1160,32 +1145,71 @@ sparseMatrixExtraction <-
 				sims[[i]][[groupName]][[varName]][[period]][,2],
 				x=sims[[i]][[groupName]][[varName]][[period]][,3],
 				dims=dimsOfDepVar[1:2], repr="T")
-		if (attr(obsData[[groupName]]$depvars[[varName]], "structural"))
+		if (attr(depvar, "structural"))
 		{
 		# If observation at end of period contains structural values
 		# use these to replace the simulations.
-			if (attr(obsData[[groupName]]$depvars[[varName]], "sparse"))
-			{
-				extractedMatrix <- changeToNewStructural(extractedMatrix,
-				Matrix(obsData[[groupName]]$depvars[[varName]][[period]]),
-				Matrix(obsData[[groupName]]$depvars[[varName]][[period+1]]))
-			}
-			else # not sparse
-			{
-				extractedMatrix <- changeToNewStructural(extractedMatrix,
-				Matrix(obsData[[groupName]]$depvars[[varName]][,,period]),
-				Matrix(obsData[[groupName]]$depvars[[varName]][,,period+1]))
-			}
+			extractedMatrix <- changeToNewStructural(extractedMatrix,
+				parts$before, parts$after)
 		}
 	}
 	## Zero missings (the 1* turns the logical into numeric):
-	if (attr(obsData[[groupName]]$depvars[[varName]], "missing"))
+	if (attr(depvar, "missing"))
 	{
-		extractedMatrix <- 1*drop0((extractedMatrix - missings) > 0)
+		extractedMatrix <- 1*drop0((extractedMatrix - parts$missings) > 0)
 	}
 	extractedMatrix
 }
 
+##@gofCache sienaGOF the last result of gofObservedParts
+gofCache <- new.env(parent = emptyenv())
+
+##@gofObservedParts sienaGOF missing and structural values of an observation
+## For a dependent network variable and a period: the pairs with a missing
+## value at the start or end of the period (missings) and the observations at
+## the start and end (before, after) as Matrix objects for the structural
+## values. sparseMatrixExtraction is called once for each simulation with the
+## same data, so the last result is kept; identical() is immediate when the
+## same object is given again.
+gofObservedParts <- function(depvar, period)
+{
+	cached <- gofCache$last
+	if (!is.null(cached) && cached$period == period &&
+		identical(cached$depvar, depvar))
+	{
+		return(cached)
+	}
+	sparse <- attr(depvar, "sparse")
+	parts <- list(depvar = depvar, period = period)
+	if (attr(depvar, "missing"))
+	{
+		if (sparse)
+		{
+			parts$missings <- (is.na(depvar[[period]]) |
+				is.na(depvar[[period+1]]))*1
+		}
+		else
+		{
+			parts$missings <- Matrix((is.na(depvar[,,period]) |
+				is.na(depvar[,,period+1]))*1)
+		}
+	}
+	if (attr(depvar, "structural"))
+	{
+		if (sparse)
+		{
+			parts$before <- Matrix(depvar[[period]])
+			parts$after <- Matrix(depvar[[period+1]])
+		}
+		else
+		{
+			parts$before <- Matrix(depvar[,,period])
+			parts$after <- Matrix(depvar[,,period+1])
+		}
+	}
+	gofCache$last <- parts
+	parts
+}
 ##@sparseMatrixExtraction0 sienaGOF Extracts simulated networks
 ## simplified version of sparseMatrixExtraction if there are no missings or structurals
 sparseMatrixExtraction0 <-
@@ -1208,7 +1232,10 @@ sparseMatrixExtraction0 <-
 			 Matrix(obsData[[groupName]]$depvars[[varName]][,,period+1])
 			extractedValue[is.na(extractedValue)] <- 0
 		}
-		diag(extractedValue) <- 0 # not guaranteed by data input
+		if (!isBipartite)
+		{
+			diag(extractedValue) <- 0 # not guaranteed by data input
+		}
 		extractedValue <- as(drop0(extractedValue), "sparseMatrix")
 	}
 	else
@@ -1309,7 +1336,7 @@ OutdegreeDistribution <- function(i, obsData, sims, period, groupName, varName,
 	x <- sparseMatrixExtraction(i, obsData, sims, period, groupName, varName)
 	}
 
-	a <- apply(x, 1, sum)
+	a <- rowSums(x)
 	if (cumulative)
 	{
 		oddi <- sapply(levls, function(i){ sum(a<=i) })
@@ -1334,7 +1361,7 @@ IndegreeDistribution <- function (i, obsData, sims, period, groupName, varName,
 	{
   x <- sparseMatrixExtraction(i, obsData, sims, period, groupName, varName)
 	}
-  a <- apply(x, 2, sum)
+  a <- colSums(x)
   if (cumulative)
   {
 	iddi <- sapply(levls, function(i){ sum(a<=i) })
@@ -1470,13 +1497,14 @@ TriadCensus <- function (i, obsData, sims, period, groupName, varName, levls = 1
   matDirected[matDirected == -1] <- 2
   matDirected[matReciprocal == 2] <- 3
   matDirected <- matDirected + 1
-  # reciproal matrix with ties from higher to lower IDs
+  # reciprocal matrix with ties from higher to lower IDs
   matHigher <- matReciprocal
   matHigher[lower.tri(matHigher)] <- 0
-  # neighbors lookup
-  neighbors<- apply(matReciprocal, 1, function(x) which(x > 0))
-  # neighbors with lower ids
-  neighborsHigher <- apply(matHigher, 1, function(x) which(x > 0))
+  # neighbors lookup (a list; apply() gave a matrix when all actors had the
+  # same number of neighbors, e.g. in a cycle, and the census was wrong)
+  neighbors <- lapply(seq_len(N), function(r) which(matReciprocal[r, ] > 0))
+  # neighbors with higher ids
+  neighborsHigher <- lapply(seq_len(N), function(r) which(matHigher[r, ] > 0))
 
   # lookup table for 64 triad types
   # i->j, j->k, i->k
@@ -1542,7 +1570,7 @@ TriadCensus <- function (i, obsData, sims, period, groupName, varName, levls = 1
 	}
   }
   # assign residual to empty triad count
-  tc[1] <- 1/6 * N*(N-1)*(N-2) - sum(tc[2:16])
+  tc[1] <- N*(N-1)*(N-2)/6 - sum(tc[2:16])
   tc[levls]
 }
 
@@ -1578,7 +1606,6 @@ dyadicCov <-  function (i, obsData, sims, period, groupName, varName, dc){
 	# Now we want to construct the table of numbers of m*dyv;
 	# and categories in dc not represented in m*dyv should get a 0.
 	# First make a named vector of the correct length with 0s in place.
-	ttmdyv <- tdyv
 	ttmdyv <- 0*tdyv
 	names(ttmdyv) <- tdyv
 	dims <- dimnames(tmdyv)[[1]]
@@ -1633,7 +1660,6 @@ egoAlterCovarComb <- function (i, obsData, sims, period, groupName, varName,
 # An auxiliary function calculating the number of ties
 # for each ego-alter combination of values of covar.
 	varName1 <- varName[1]
-	varName2 <- varName[2]
 	m <- sparseMatrixExtraction(i, obsData, sims, period, groupName,
 		varName1)
 	m <- m[!is.na(covar), !is.na(covar)]
@@ -1645,7 +1671,7 @@ egoAlterCovarComb <- function (i, obsData, sims, period, groupName, varName,
 		sort(unique(as.vector(outer(10*brange, brange, '+'))))
 	if ((length(possible.pairs) >= 100) && is.null(i))
 	{
-	warning("The variables used for egoAlterCovarComb has too many values.")
+	warning("The variable used for egoAlterCovarComb has too many values.")
 	}
 	tmeax <- table((m * combi.egoalter)@x, useNA = "no")
 	ppnames <- as.character(possible.pairs)

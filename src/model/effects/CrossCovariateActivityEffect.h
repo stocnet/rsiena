@@ -38,6 +38,7 @@ public:
 
 	virtual double calculateContribution(int alter) const;
 	SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS	
+	using CovariateDependentNetworkEffect::endowmentStatistic;
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 	virtual bool egoEffect() const;
 

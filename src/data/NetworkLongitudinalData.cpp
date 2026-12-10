@@ -48,8 +48,10 @@ NetworkLongitudinalData::NetworkLongitudinalData(int id,
 	this->lnetworks = new Network * [observationCount];
 	this->lstructuralTieNetworks = new Network * [observationCount];
 	this->lmissingTieNetworks = new Network * [observationCount];
-	this->lnetworksLessMissings = new Network * [observationCount];
-	this->lnetworksLessMissingStarts = new Network * [observationCount];
+	// null until calculateProperties() (the destructor deletes them, also
+	// if that was never called, e.g. after an error while reading the data)
+	this->lnetworksLessMissings = new Network * [observationCount]();
+	this->lnetworksLessMissingStarts = new Network * [observationCount]();
 	this->lmaxDegree = std::numeric_limits<int>::max();
 	this->lmodelType = 1;
 	this->luniversalOffset = 0;
@@ -170,10 +172,8 @@ void NetworkLongitudinalData::calculateProperties()
 			{
 				this->laverageReciprocalDegree += pONetwork->reciprocalDegree(i);
 			}
-		}
-		else
-		{
-			// Don't count the diagonal entries for one-mode networks
+			// Don't count the diagonal entries for one-mode networks (this
+			// was done for two-mode networks instead)
 			nonMissingCount -= this->n();
 		}
 

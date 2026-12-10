@@ -24,6 +24,7 @@ public:
 		AlterFunction * pSecondFunction);
 	virtual ~DifferenceFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

@@ -27,6 +27,7 @@ class EgoRecipDegreeFunction: public OneModeNetworkAlterFunction, IntAlterFuncti
 public:
 	EgoRecipDegreeFunction(std::string networkName); 
 	
+	using OneModeNetworkAlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

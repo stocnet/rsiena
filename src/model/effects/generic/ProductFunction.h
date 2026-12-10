@@ -13,6 +13,7 @@ public:
 		AlterFunction * pSecondFunction);
 	virtual ~ProductFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,

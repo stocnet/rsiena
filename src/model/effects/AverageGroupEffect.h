@@ -25,6 +25,7 @@ class AverageGroupEffect : public BehaviorEffect
 public:
 	AverageGroupEffect(const EffectInfo * pEffectInfo, bool divide, bool nc, bool ego);
 
+	using BehaviorEffect::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,
@@ -47,7 +48,7 @@ private:
 	bool ldivide {};
 	// nc indicates whether the behavior variable should be non centered
 	bool lnc {};
-	// ego indicates wheter ego should be included in the group statistic
+	// ego indicates whether ego should be included in the group statistic
 	bool lego {};
 };
 

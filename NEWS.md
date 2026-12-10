@@ -1,9 +1,60 @@
 # RSiena 1.7.1 (2026-12-08)
 
-Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
+Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
+
+## Effects
+
+  * New effects for the diversity D_i of a covariate V among the alters of
+    i (number of distinct values, or variance): network effects `egoDivX`,
+    `egoVarX` (D_i), `altDivX`, `altVarX` (sum of D_j of the alters),
+    `sameXVar` (ties to alters with the same number of distinct values),
+    `varXDiff`, `varXAbsDiff` (difference and absolute difference of D_i
+    and D_j; `parameter` 1 distinct values, 2 variance); behavior effects
+    `divXAlt`, `varXAlt` (z_i D_i). The network effects can also be used
+    for endowment and creation (statistic: the sum of the change statistics
+    over the ties lost or gained). Test `tests/diversity_effects.R`.
+  * New network effects of Burt's constraint, with the same `parameter`
+    versions as the behavior effect: `constraint` (ego's constraint),
+    `constraint_alter` (sum of the constraint of the alters; the change
+    statistic includes the change of the alters' constraint by the tie)
+    and `constraint_alter0` (sum of the constraint of each alter without
+    the tie to it; change statistic as for a covariate), and
+    `constraintDens`, `constraintHier`: the second and third term of
+    constraint (Everett and Borgatti 2020; Burt's C-density and
+    C-hierarchy). Actors without contacts have constraint 0. All five can
+    also be used for endowment and creation (statistic: the sum of the
+    change statistics over the ties lost or gained). They need the
+    ties among the contacts, so they are slower than most effects. Test
+    `tests/constraint_network.R` (also against the paper's Fig. 1).
+  * New behavior effect `constraint`: z_i (c_i - cbar), with c_i Burt's
+    constraint of ego in the network (0 for actors without contacts), cbar
+    the mean over all actors in the observed networks;
+    `parameter` 1 (all ties symmetrized), 2 (ego's out-ties,
+    symmetrized ties of the alters) or 3 (fully directed). Test
+    `tests/constraint_behavior.R`.
+  * New effect `transMedTripX` (directed networks, covariate or behavior
+    V): transitive mediated triplets h -> i, h -> j, i -> j weighted by
+    V of the mediator h, the actor tied to both i and j; the analogue of
+    `transTripX` for `transMedTrip`. Effects objects of directed networks
+    with covariates or behavior get this row, so the numbers of the
+    effects after it change.
+  * `WXX` for a two-mode network is now also offered for a changing dyadic
+    covariate on its first node set (it was only offered for a constant
+    one). Effects objects of such data get these rows, so the numbers of
+    the effects after them change.
 
 ## Functionality
 
+  * `multi_siena()` estimates one group: `data` may be a siena data object
+    (from `make_data_rsiena()`). All estimated parameters then have the
+    normal prior with mean `priorMu` and covariance matrix `priorSigma`
+    (the basic rates: centered at their initial method of moments
+    estimates, variance 4 times their squared standard errors); there are
+    no global mean parameters or between-group variances. `print()`,
+    `summary()`, `shortBayesResults()`, `extract_posteriorMeans()`,
+    `siena_table()` and `get_priors()` give the results and priors of the
+    group; `plotPostMeansMDS()` stops (it needs two or more groups).
+    Before, `multi_siena()` stopped for one group.
   * New function `install_lto()`: installs the RSiena that is loaded again
     from source, with link-time optimization and (by default) profile-guided
     optimization, trained on a few short estimations. Estimation is then
@@ -33,8 +84,538 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
     are marked local in `allEffects` (covariate ego/alter/similarity
     effects, gwesp, threshold and degree-difference effects and others).
     Interactions are as local as their least local part.
+  * `siena()` and `siena07()` return the seed in `ans$seed`; without a
+    seed in `set_algorithm_saom()`, this is the seed that was drawn, so the
+    run can be repeated with `set_algorithm_saom(seed = ans$seed)`. Before,
+    `siena()` wrote it nowhere.
+  * `summary.sienaEffects()` has no argument `fileName` any more: it was
+    accepted but ignored. Output goes to a file with
+    `print(summary(myeff), fileName = ...)`, as before.
+
+## Bug corrections
+
+  * `multi_siena()` saved `PartialBayesResult.RData` in the working
+    directory after phase 2 of the main iterations also for
+    `saveFreq <= 1`, which according to the help page saves nothing. Test
+    in `tests/multi_siena_one.R`.
+  * Maximum likelihood with `prML = 2` (the "move" step) for a model with
+    only a behavior variable crashed R (`dev/MAINTAINERS_robert.md`, 6.1).
+  * `getEffects()` and `make_specification()` stopped for every data set
+    with settings ("argument must be coercible to non-negative integer" in
+    `describeTheSetting()`), since RSiena 1.3.12.
+  * A settings model with one dependent variable and `cond` not given was
+    estimated conditionally, which settings do not allow; it stopped after
+    a long run with "Unlikely to terminate this epoch". The check meant for
+    this never ran, and its message said the opposite. Settings models are
+    now estimated unconditionally by default; `cond = TRUE` gives a clear
+    error, and so does `maxlike = TRUE` (it stopped in the C++ code with
+    "setting has not been terminated").
+  * `getTargets()`, `actorTargets()` and the change contributions of
+    `interpret_size()` ran in the parallel-testing mode, because
+    `parallelrun = FALSE` was taken as "given". The results were the same
+    in all checks (missing and structural ties, rate effects).
+
+  * A memory leak in ML (`MLSimulation`, a ministep not deleted).
+  * `set_algorithm_saom(localML = TRUE)` had no effect: the argument was not
+    stored in the algorithm object that `siena()` uses.
+  * `sienaGOF` set the diagonal of observed bipartite networks to 0 when the
+    data have no missing or structural values (`sparseMatrixExtraction0`),
+    so ties (i, i) were left out of the observed statistics.
+  * Several elements were read by partial matching of `$` (for example
+    `x$FRAN` read `x$FRANname`, `z$fix` read `z$fixed`, `z$dfra` read
+    `z$dfras` when `z$dfra` was missing); now exact names. Results unchanged.
+  * `interpret_size()` for a `sienaEffects` object is registered as an S3
+    method and documented.
+  * `multi_siena()` with `initgainGlobal = 0` (initial estimation without
+    phase 2) stopped with "object 'startup_model' not found".
+  * `multi_siena()` with `nwarm < 5` or `nmain < 5 + nwarm` made variables
+    `nwarm` and `nmain` in the user's workspace (`<<-` in a function that
+    is not nested); the values used were not changed, and still are not.
+    Now `set_algorithm_mcmc()` and `multi_siena()` stop if `nmain < 5` or
+    `nwarm < 0`, and `nwarm = 0` works: the warming loop was `1:nwarm`,
+    which ran two steps for `nwarm = 0`.
+  * Networks given as lists of sparse matrices: `sienaDataCreate()` stopped
+    ("'x' must be an array of at least two dimensions", also in 1.6.14),
+    because `colSums`, `rowSums` and `isSymmetric` of base R were used for
+    the sparse matrices; now imported from Matrix. For maximum likelihood,
+    `checkZeroChanges()` stopped for sparse networks and
+    `checkImpossibleChanges()` did not check them; both now work on the
+    sparse matrices (without making them dense).
+  * The message for maximum likelihood about impossible changes from
+    structural values left out the direct changes when there were also
+    changes through a missing value.
+  * `test_parameter()` for `multi_siena` results stopped with "object
+    'ndigits' not found" when `ndigits` was given (as documented).
+  * `test_parameter()` with a vector `tested`: the check for fixed
+    parameters used the numbers of all parameters, rates included, so it
+    missed fixed parameters (the test then failed in `chol()`); the list of
+    used effects gave the numbers sorted and the names in the given order.
+    With a matrix `tested` with row names, `print()` gave 0 for every sign
+    pattern.
+  * Starting values of a two-mode network given as sparse matrices were
+    `NA` (rate and density) when a period had no lost ties, or no new ties.
+  * Multi-group data: the starting value of the linear shape effect of a
+    behavior variable was not limited to 3 (`tendency > 3/0`, i.e. `Inf`).
+  * `print()` of an effects object with GMoM statistics and one dependent
+    variable stopped with "undefined columns selected" (the column of the
+    last table was taken by number); with endowment and GMoM effects the
+    column `type` was shown twice. A selection of columns of an effects
+    object (which keeps the class) could not be printed; it is now printed
+    as a data frame.
+  * `print()` and `print(summary())` of an effects object with `fileName`
+    left the output diverted to the file after an error.
+  * `RSiena:::actorTargets()` (actor statistics of a behavior variable, for
+    multiple imputation) stopped when the data also contained a network
+    (also in 1.6.14); it gave the C++ code only the effects of the
+    behavior variable. It also copied all networks again for every actor.
+  * When opening the report file failed, `siena07()` gave a second error
+    on exit (closing a file that was not open), which hid the first.
+  * `siena07()` and `multi_siena()` without a seed in the algorithm object
+    removed the user's `.Random.seed`, so that `set.seed()` before the call
+    had no effect and runs could not be repeated (`siena()` already kept
+    it). They now draw their seed from the user's random number stream.
+  * `multi_siena()` with `priorRatesFromData = 0` and `priorMu = NULL` gave
+    the basic rates the prior mean 0 instead of the documented 2 (it was set
+    before the positions of the rates were known).
+  * `multi_siena()` stopped with "thetaBound in the call of siena07 should
+    be set higher" when initial rate estimates of small groups were larger
+    than 50; `multi_siena()` has no `thetaBound` and checks divergent
+    initial estimates itself.
+  * `siena()` and `siena07()` with `n3 = 1` stopped with "missing value
+    where TRUE/FALSE needed" (in phase 3), and so did `simulate()` of a
+    `sienaBayesFit` with `nsim = 1`, which also dropped the parameter row
+    to a vector.
+  * In the initialization of `multi_siena()`, a nonpositive diagonal
+    element of the groupwise derivative matrix of a non-rate parameter
+    set the row and column of another parameter (counted from the first
+    effect instead of the first non-rate effect) to 0, and the replacement
+    value went to the right parameter, which kept its other elements.
+  * Generalized Method of Moments, phase 2: with
+    `standardizeWithTruncation = FALSE` (set by hand in the algorithm
+    object), phase 2 stopped with "object 'change' not found".
+  * `print01Report()` (and `write_report()`):
+    - "There are missing data for network variable ..." named the first
+      networks (as many as had missing data) instead of the networks with
+      missing data; the same for behavior variables.
+    - The note on carrying missings forward was given only when the last
+      observation had missing data, and a network after one with missings
+      inherited it.
+    - The percentage of missing values of changing dyadic covariates was
+      the sum over the periods divided by the size of one period, rounded
+      to an integer; now the percentage of all tie variables, without the
+      diagonal, to one decimal, as for constant dyadic covariates.
+    - Changing dyadic covariates that are constant ones turned into
+      changing ones (multi-group data) were listed again.
+    - With more than two files of composition change, "NA" was written
+      instead of "files"; continuous behavior variables were counted as
+      networks for the wording.
+  * Output file of `siena07()`: with GMoM, the "(fixed)" label of a fixed
+    parameter went to another row when a GMoM statistic came before it in
+    the effects object, and with `simOnly` the estimates of the GMoM
+    statistics were shown as well; continuous behavior variables were put
+    under "Network Dynamics" without a "Behavior Dynamics" heading; "Error
+    end of estimation algorithm" and the note on conditional estimation
+    had no line end.
+  * Output file of `siena07()`, conditional estimation: the "distances for
+    simulations" were those of all dependent variables of the first group,
+    with the period numbers repeated for each variable; now those of the
+    conditioning variable in all periods of all groups (the values the
+    simulations use). With GMoM, "in the network variable." was written
+    twice; with unconditional estimation the "." (or "by the Generalized
+    Method of Moments") was on a line of its own.
+  * `MaxDegree` was checked against the observed outdegrees of the first
+    group only; now of all groups.
+  * Initial data description (`print01Report()` and the output file of
+    `siena07()`): for non-directed networks in multi-group data, the
+    number of edges of earlier groups was halved again for each later
+    group; the messages "very low" and "very high" for a truncated initial
+    density value were interchanged; the period in the warning about a
+    great reversal of the network pattern was counted within the group;
+    for continuous behavior the average changes were divided by the number
+    of distinct values instead of the number of actors.
+  * A cluster given by the user (`siena07(cl = )`, `siena(cl = )`) was
+    stopped at the end, so that it could not be used again (the help page
+    example then failed in `stopCluster(cl)`); it is now left running,
+    as in `boot()`.
+  * `siena(cl = )` kept `nbrNodes = 1`, and `siena07(useCluster = TRUE,
+    cl = )` kept `nbrNodes = 2`, whatever the size of the cluster: the
+    number of simulations per iteration and the scaling of the gain did not
+    follow the cluster.
+  * `siena()` with maximum likelihood stopped for any `MaxDegree`, also 0
+    (the checks were made twice, the second time without `> 0`).
+  * `estimate_onestep()` stopped when one parameter was not fixed.
+  * `selectionTable()`: the statistic of `egoDiffX` used the uncentered
+    ego value, while the effect uses the centered one; in
+    `selectionTableWithMax()` also `egoPlusAltX` was wrong (2 x (alter -
+    ego)). Both now use one function for the statistics.
+    `selectionTable.norm()` passed `multiplier` to `levls.alt`.
+  * `siena08()` with a list of fits named them "TRUE1" and NA; the
+    summary counted the missing score tests as the valid ones and numbered
+    the parameters of a project from 1 to the number of all effects.
+    `funnelPlot()` took the effect name from all effects instead of the
+    included ones. `meta.table()` labelled the rows with the effects of the
+    first project; option 3 never noted score tests.
+  * `interpret_size_dynamics()`: the relative importances of an interval
+    were not the mean over its ministeps: the values were written into a
+    table that was not emptied between intervals (values of the previous
+    interval remained) and the sum was divided by its number of columns;
+    only the first `n3` of the stored chains were used. Results change.
+    Without `depvar` and with more than one dependent variable it stopped
+    (depvar stayed NULL); `seed` was not used; `summary()` stopped (`x` not
+    defined); `plot(staticRI = )` ignored the result of `interpret_size()`
+    (it accepted only an older class) and left the graphical parameters
+    changed.
+  * `interpret_size()` for an effects object with `theta` (documented)
+    always stopped with "ans is not a legitimate Siena fit object".
+    `print()` of its result took the standard errors from the parameters,
+    so the semi-standardized value of a fixed parameter was not NA.
+    `plot()` of it stopped for fewer than 9 actors (0 legend columns),
+    refused `actors` that were numbers but not integers, and left the
+    graphical parameters changed.
+  * `sienaAlgorithmCreate()`: `mult` given as an expression (`2*3`) or as
+    a variable of the calling function was stored unevaluated; values of
+    `behModelType` other than 1 and 2 were kept, although the warning said
+    they were changed to 1 (also in `set_model_saom()`); `MaxDegree = 0`
+    with `maxlike` gave a warning. `set_algorithm_saom()` now refuses
+    `findiff` with `maxlike`, as `sienaAlgorithmCreate()`.
+  * `print.sienaFit()` stopped for an expression with `%>%`;
+    `summary()` of a fit with a score test whose p-value is NA stopped
+    (it wrote to a file `outf` that does not exist there);
+    `sienaFitThetaTable()` (print, xtable) took the standard errors from a
+    variable `ses` elsewhere when the fit has no covariance matrix;
+    `xtable()` of a fit wrote carriage returns instead of `\rule` and
+    `\relax` in the LaTeX code.
+  * `TriadCensus()` was wrong when all actors had the same number of
+    neighbors (for example a cycle): `apply()` then gave a matrix instead of
+    a list.
+  * `sienaGOF()` stopped with "subscript out of bounds" for one period other
+    than the first (`period = 2`), with "the condition has length > 1" for
+    an auxiliary function written out in the call, and for an auxiliary
+    function with one statistic; with `robust = TRUE` the score-test part
+    gave the result of `cov.rob()` (a list) to `ginv()`.
+    `descriptives.sienaGOF()` with `key` stopped when some statistics were
+    not shown (variance 0).
+  * `sienaGroupCreate()`: the similarity mean of a changing covariate
+    (`vCovarSim`, used for `simX` and related effects) was computed for the
+    covariate at the same position in each data set, so for the wrong
+    covariate when the data sets gave their covariates in a different
+    order; the attribute `poszvar` of behavior variables was removed
+    (misspelled name).
+  * `sienaDataCreate()`: for a bipartite network without ties in a wave the
+    number of ties, density and average degree were NA; a node set not in
+    `nodeSets` gave a warning followed by a subscript error, now a clear
+    error.
+  * `write_report()` stopped with "the condition has length > 1" for a long
+    expression as data argument, and for piped data also when `outputName`
+    was given (the error asked for it).
+  * The warning about a non-invertible derivative matrix after phase 3 was
+    never written to the output file (`x$errorMessage.cov` was read, which
+    does not exist, instead of `z$errorMessage.cov`).
+  * Generalized Method of Moments with one estimated parameter apart from
+    the GMoM statistics: the row normalization in phase 1 used `diag()` of
+    one number, which is an identity matrix of that size.
+  * `multi_siena()` with the data of one group (not from
+    `make_group_rsiena()`) stopped with "$ operator is invalid for atomic
+    vectors"; it now estimates the group (see Functionality), and says
+    what it needs for other data.
+  * `summary()` of a `sienaBayesFit` with `nfirst`, or of an intermediate
+    save, ran its notes together on one line.
+  * `multi_glue()` could not glue runs with `priorRatesFromData = 1`
+    (data-dependent rate priors, as with 2), checked `anyPriorEta` of the
+    first object twice, and the error about the prior also listed the
+    differences it had only warned about.
+  * The internal `protectedInverse()` (Wishart draws in `multi_siena()`)
+    stopped with "object 'xinv' not found" when `chol()` failed but no
+    eigenvalue was below `delta0`.
+  * `multi_siena()` with `nSampConst = 0` said "nSampConst increased to 1"
+    but made two steps for the constant parameters in every iteration
+    (a loop over `1:0`).
+  * Structural zeros (value 10) of two-mode networks given as sparse
+    matrices were not structural in the simulations, which could create
+    ties there; estimates differed from those for the same data as an
+    array. A sparse dyadic covariate, or a sparse two-mode network, with
+    one entry left (after removing the diagonal or the zeros) stopped with
+    "incorrect number of dimensions".
+  * `update_theta()`, and `siena07()` with `prevAns`, stopped for fits
+    without the element `gmm` (from versions before the GMoM).
+  * The message for `targets` of the wrong length in `siena07()` printed
+    the targets instead of their number.
+  * `influenceTable()` and `interpret_influence()`: `levls.alt` with
+    another length than `levls` stopped with "number of items to replace
+    is not a multiple of replacement length". The `avSim` and `totSim`
+    terms were centered by the mean similarity over all pairs of actors,
+    not by the mean over the ties of the network, as the model does; this
+    shifted all cells by a constant (contrasts were right).
+    `influenceTable.se()` expected the weight matrix with rows for ego,
+    while the cells are taken with rows for alter (as in the table).
+  * Bridge sampling in phase 3 of maximum likelihood (experimental options
+    `lrt` and `bridge1` or `thermo`) used `entropy()` of `sienaRI()`
+    (one minus the entropy) instead of the normalized entropy of the
+    importance weights, a function with the same name; that one is now
+    `weightsEntropy()`.
+  * `effectsDocumentation()` opened the HTML file with a malformed
+    `file://` address on Windows (and a wrong one for an absolute
+    `filename`).
+  * `getEffects()` for data objects from before 1.4.10: the check for
+    `lowIntegers` of the second covariate used the centering of the first.
+  * `plotPostMeansMDS()` with `method = 2` or more used the square of the
+    sum of the differences as dissimilarity, not the sum of the squares.
+  * `extract_posteriorMeans()` without varying parameters stopped
+    (`1:0`); `extract_sienaBayesFit()` with a wrong `extracted` now stops
+    at once with the choices instead of a warning and `NULL`.
+  * `multi_siena()` opened the debugger (`browser()`) when acceptance rates
+    or scale factors became NA; now it stops with an error that says what
+    happened, or warns.
+  * An included unspecified interaction without the effects that interact
+    (for example `includeEffects(eff, unspInt)`) gave "R_ExternalPtrAddr:
+    argument of type NILSXP"; now an error that points to
+    `includeInteraction()`. The names of interactions are written back to
+    the same rows they were read from.
+  * `siena_table()` for `sienaBayesFit` objects filled the column of
+    between-group standard deviations with a logical vector as a negative
+    index: the rows without one got a formatted NA, and a section without
+    such rows would have stayed empty.
+  * `options(warn = -1)` in phase 1, phase 3, `sienaTimeTest()` and
+    `sienautils.r` is replaced by `suppressWarnings()`: after an error or
+    interrupt in between, warnings stayed off for the rest of the session.
+  * Scores for two-mode networks read the network cache one element past
+    its end for the no-change option (`NetworkVariable::accumulateScores`).
+    The values read did not change the scores, but R sessions that ran
+    many simulations for a two-mode network could crash (test
+    `bipartite_scores.R`).
+  * `siena07()` with `returnChangeContributions = TRUE`: the C++ code set
+    an attribute on a null pointer for ministeps of another type than
+    network or behavior (or whose variable had no effects), and on an
+    unprotected R object for the others. No test: such ministeps do not
+    occur in the simulations, and the unprotected object was only at risk
+    if the garbage collector ran at that moment.
+  * The C++ function `getChainProbabilities` (maximum likelihood) read
+    outside the chain store for an index below 1 or NA; now an error. No
+    test: R always passes a valid index.
+  * The density used for the maximum likelihood proposals for missing
+    values of a one-mode network counted the diagonal as observed, and
+    that of a two-mode network subtracted it; now `n(n-1)` and `n m`
+    possible ties. Maximum likelihood results with missing ties therefore
+    change (another random path; in `tests/newparallel.R`, test 14, by 0.1
+    to 0.4 standard errors). No separate test: the proposals are random
+    and their acceptance makes up for the difference.
+  * Continuous behavior variables with only negative values: the C++
+    maximum started at the smallest positive number instead of the lowest
+    one, so the maximum was 0 and the range too large; this changed the
+    similarity in network effects such as `simX` with that variable (test
+    `continuous_range.R`). The same start value of constant and changing
+    covariates is corrected too; there it made no difference, as their
+    range comes from R and the categorical effects need values of 0 or
+    more.
+  * Maximum likelihood with missing behavior values: looking up the
+    observed distribution of a value that was not observed at that wave
+    inserted it into a map shared by the chains, which run on several
+    threads with `nbrNodes > 1`. No test: a data race does not show
+    reliably.
+
+## Messages
+  * `includeEffects()` with `parameter`, `initialValue` or `random` also
+    reported their values as short names not found; now only the warning
+    that they have no effect. With `type = "gmm"` it stops before changing
+    anything, also when no effect matches. `setEffect()`: "Effect not
+    unique" gives the effect numbers. `includeInteraction()` with
+    `parameter` gives that error, not "need exactly two or three effect
+    short names". `includeGMoMStatistics()`: errors without line breaks.
+  * `transformScript()` stopped for a call of `siena07()` with `cl`, and
+    replaced only the first occurrence of an old function name in a line.
+  * `coDyadCovar()` with one node set stopped with "missing value where
+    TRUE/FALSE needed" (`varDyadCovar()` accepted it).
+    `as_covariate_rsiena()` for a list of sparse matrices checked whether
+    the first two matrices had the same number of rows instead of whether
+    they are square (so non-square one-mode covariates were accepted), and
+    stopped for a list of one matrix.
+  * `summary()` of a `sienaBayesFit` object returns the summary object,
+    which is printed by its print method, as `summary()` of other fits; it
+    printed itself and returned the object invisibly, so that
+    `s <- summary(fit)` printed as well. `nfirst` and `allGroups` are kept
+    in the summary object for the print.
+  * `test_time()` with basic rate effects among the effects of the fit
+    (unconditional estimation): fixed effects were tested, and
+    `excludedEffects` (numbered as in the print of the fit) excluded other
+    effects than the ones given. Results change in that case. The name of
+    the fit in the summary was "x".
+  * `test_parameter()`: `method = "all"` (documented) stopped, and
+    `tested = "all"` stopped; both now test all estimated parameters (the
+    latter would have included the fixed ones). A logical `tested`
+    (documented) was used as numbers.
+  * `write_result()`: the table and the message named the object "x"
+    (now the name given, as for the file name).
+  * `print()` of a data object: "uponly" and "downonly" without quotes;
+    "networks A and B" (was "andB"). `print()` of an algorithm object
+    showed the number of subphases twice.
+  * `plot.sienaGOF()`: the note about statistics not plotted is a message
+    (was printed with `cat`).
+  * `sienaDataCreate()`: the message about the `atLeastOne` constraint
+    named `sienaDataConstraint`; now `make_constraint`, as the others.
+  * GMoM: clearer errors when `gmm = TRUE` without GMoM statistics, or
+    GMoM statistics without `gmm = TRUE`.
+  * `print01Report()`: "constant dyadic covariate(s)" instead of "dyadic
+    individual covariate(s)"; with an effects object as second argument the
+    explanation is part of the error, no longer printed before it.
+  * The tables of changed effects of `includeEffects()`, `setEffect()`,
+    `includeInteraction()`, `includeGMoMStatistics()`, `includeTimeDummy()`
+    and `set_effect()`, `set_interaction()` are messages, so that
+    `suppressMessages()` silences them (`verbose = FALSE` still does).
+    They no longer go to stdout, `capture.output()` or `sink()`.
+    `includeTimeDummy()` shows the changed effects as `includeEffects()`
+    does (it printed all columns of the effects object) and has a
+    `verbose` argument.
+  * Progress output and diagnostics that were written with `print()` are
+    messages (new internal `sienaPrint()`, which shows the same text), so
+    that `suppressMessages()` silences them and they do not end up in
+    `capture.output()` or `sink()`: in `multi_siena()` the covariance
+    matrix Sigma of every iteration, "end of (pre-)warming", the initial
+    global estimates and the tables before errors; in `siena07()` the
+    parameters beyond `thetaBound` and given `targets`; in
+    `influenceTable()`, `selectionTable()`, `siena08()`, `funnelPlot()`
+    and `sienaGOF()` (missing values). `influenceTable.se()` and
+    `selectionTable.se()` return the standard error instead of printing it.
+
+  * The error "total probability non-positive" is replaced by a message
+    for users: it names the network, actor and period, the effect
+    responsible (a parameter that is infinite or not a number, or an effect
+    that gives such a value for a tie), the largest parameters at that
+    moment, and what to try.
+  * Behavior variables give a similar message when the probabilities of
+    their changes cannot be computed; before, such a simulation went on
+    without an error.
+  * Short names that match no effect: `includeEffects()`, `set_effect()`
+    and `includeGMoMStatistics()` give a warning that says what may have
+    been meant (the same short name with another type, `interaction1` or
+    `interaction2`, or for another dependent variable, or similar short
+    names, "did you mean transTrip?"); before, no warning, and a misspelled
+    name among correct ones was ignored. With `verbose = TRUE`, the effects
+    that were changed are printed in blue and the names not found in bold
+    orange (colors of Okabe and Ito, which can be told apart with color
+    vision deficiency; each part also has a heading). Colors only where the
+    console shows them; `options(RSiena.color = FALSE)` or the environment
+    variable `NO_COLOR` turns them off. `setEffect()` gives the details and
+    the hint in its error instead of printing them before "Effect not
+    found".
+  * Eight error messages lacked a space between two parts ("possible
+    withmaximum"); a message named `as_dependent_siena()` instead of
+    `as_dependent_rsiena()`; "differen-same" in an error of the C++ code.
+  * Progress output and notes that were written with `cat()` (about 250
+    places, for example in `siena()`, `sienaGOF()`, `multi_siena()` and the
+    data checks) are messages, so that `suppressMessages()` silences them;
+    the text is the same. Print and summary methods and output files still
+    use `cat()`. Text printed with `cat()` just before an error is part of
+    the error now, and "Warning: ..." lines are warnings.
+  * `includeInteraction()` errors name the short name, type and
+    interaction variables that were looked for, with a hint as for
+    `includeEffects()`.
+  * `siena08()` says that all fits have the same estimate for an effect
+    (it stopped with "'xmin' not less than 'xmax'").
+  * Errors for continuous unspecified interactions say "continuous" instead
+    of naming behavior variables.
+  * The C++ code no longer prints each setting ("universal universal up")
+    when the data are set up. Settings in the wrong order give an error
+    that says which order is needed (universal first, primary second).
+  * The data report gives the joiners and leavers option of each node set;
+    before, all options were printed on one line without the node sets.
+
+## Documentation
+
+  * The example of `print.sienaBayesFit()` uses `nmain = 60` (was 100), so
+    that it runs within the 5 seconds R CMD check allows.
+  * `siena07()`: a cluster given by `cl` is not stopped; the example stops
+    it.
+  * Typos in ten help pages and in comments (found with a spell check of
+    comments, strings and help pages); the CITATION file used both URLs of
+    `DESCRIPTION` as one URL; `\doi{}` in `multi_siena.Rd`; the example of
+    `siena_table()` writes to a temporary file.
+  * `includeTimeDummy()`: time dummies work for behavior effects too
+    (implemented in 2011; a note in `sienaTimeTest()` said they did not),
+    with an example on the help page.
+  * `plot.sienaMeta()`: the default of `which` on the help page matches the
+    code; the example of `print.sienaBayesFit()` gives the right number of
+    iterations.
+  * `dev/MAINTAINERS_robert.md`: points for the maintainers, among them
+    effect definitions in which the manual, the effect name and the C++ code
+    differ (`outAct.c` endowment, `cycle4`, endowment variants of
+    `degAbsDiffX`), and the TODO notes in the code that need a decision.
 
 ## Coding
+  * C++: `Data` did not delete the networks of the primary settings
+    (`lsimVariableData`), a memory leak per estimation with settings; the
+    covariate setup read the similarity means per network from
+    `simMean`, a vector of length 1, instead of `simMeans` (past its end
+    for the second and later networks; the stored values are never used); `NetworkLongitudinalData` initializes its
+    arrays of networks, so that it can be deleted before its properties
+    are calculated; `Model` deleted the setting rate parameters of only
+    the first setting of each network (a leak with several settings);
+    the maximum likelihood chain (`Chain::connect`,
+    `createInitialStateDifferences`) did not move on past a structural tie
+    that changed (an endless loop; R stops such data with "Impossible
+    changes") and checked structural behavior values for the step number
+    instead of the actor (past the end of the array for changes larger
+    than the number of actors; R sets no structural behavior values);
+    `State` cannot be copied (a copy would delete its networks twice);
+    `EpochSimulation` no longer dereferences a null pointer for
+    conditional estimation with a continuous variable (R does not allow
+    it). No tests: none of these changes what R gets.
+  * C++ effects that allocated helper arrays in `initialize()`, which runs
+    for every simulated period, without deleting those of the previous
+    period (memory leaks growing with the number of simulations): the
+    categorical covariate effects (`CatCovariateActivityEffect`,
+    `CatCovariateDependentNetworkEffect`, `SameCovariateInTiesFunction`,
+    `DoubleCovariateCatFunction`), `IndirectTiesFunction`,
+    `MixedThreeCyclesFunction`, `MixedDyadicCovThreeCyclesFunction` and
+    `OutActDoubleDistance2Function`. No test: the results are the same.
+  * `StatisticCalculator`: the copies of the networks of simulated
+    variables (made when they have missing or structural ties) were not
+    deleted; the setting distances were stored as integers, which cut the
+    fractional counts of the hidden option `normSetRates` (with the default
+    every count is an integer, so nothing changes); an unknown setting name
+    is now an error instead of an invalid read. No test: the leak is not
+    visible from R, and `normSetRates` cannot be set through the
+    documented interface.
+  * `MLSimulation::cancelDiagonalMiniStep` for non-simple rates: the
+    Metropolis-Hastings factor used sqrt(sigma2 / (sigma2 + rr^2)), that
+    of an insertion, instead of sqrt(sigma2 / (sigma2 - rr^2)), which its
+    exponent and all other steps use. No test: maximum likelihood refuses
+    rate effects other than the basic rates ("Non constant rate effects
+    are not yet implemented"), so this path is not reached now.
+  * Phase 1: the derivative matrix from scores and deviations is one matrix
+    product instead of a loop over iterations and waves (with
+    `colMeans()` of the whole arrays twice for every wave); the same values
+    to rounding (1e-15), 0.1 s to below 0.01 s for 4000 x 2 x 60.
+  * `plotPostMeansMDS()`: the sign of each MDS dimension, which is
+    arbitrary, is fixed (largest absolute coordinate positive), so the
+    output no longer depends on last-bit differences; the Mahalanobis
+    distances are computed with `mahalanobis()` per row instead of a
+    quadratic form per pair.
+  * `print01Report()`: the structural values were counted twice.
+  * `getRSienaRDocumentation()` reads the source files in R instead of
+    calling `grep` through the shell (not available on Windows as a rule).
+  * `siena()` and `write_report()`: `deparse1()` for the name of the data.
+  * `sienaDataCreate()`: the similarity means of covariates and behavior
+    (`rangeAndSimilarity()`, `calcCovarDist2()`) are computed from sorted
+    values and matrix products instead of a loop over all pairs of actors;
+    the four copies of the `balmean`/`structmean` computation are one
+    function.
+  * `sienaGOF()`: the auxiliary function is called once for the names of
+    the statistics (was twice); the sums over the simulations in the score
+    test part are matrix products. `OutdegreeDistribution()` and
+    `IndegreeDistribution()` use `rowSums`/`colSums` on the sparse matrix.
+  * `fixUpEffectNames()`: one function for the checks of network, behavior
+    and continuous interactions (were three copies).
+  * Output file of `siena07()`: network and behavior effects are separated
+    by their type instead of by searching the text for the number of the
+    first behavior effect.
+  * Phase 3 with `lessMem = TRUE`: the sum of the products of scores and
+    deviations is one `crossprod()` instead of a loop over waves
+    (bit-identical in the examples tried).
+  * The examples of `dev/verify/run_examples.R` give identical results
+    (to 1e-10) before and after the changes of this review.
+  * `siena08()`: the root finder of the confidence intervals evaluates the
+    profile deviance (an `optimize()`) once per end point instead of up to
+    three times.
 
   * Compared with RSiena 1.6.14 on the same models: the method of moments
     3 to 4 times as fast for 50 actors and 7 to 12 times for 300 actors,
@@ -63,26 +644,121 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 22.
     optimization.
   * `dev/profile`: a sampling profiler for the C++ code on Windows, for the
     build of `install_lto()`.
-
-## Messages
-
-  * The error "total probability non-positive" is replaced by a message
-    for users: it names the network, actor and period, the effect
-    responsible (a parameter that is infinite or not a number, or an effect
-    that gives such a value for a tie), the largest parameters at that
-    moment, and what to try.
-  * Behavior variables give a similar message when the probabilities of
-    their changes cannot be computed; before, such a simulation went on
-    without an error.
-
-## Bug corrections
-
-  * A memory leak in ML (`MLSimulation`, a ministep not deleted).
+  * `seq(along = x)` replaced by `seq_along(x)` (109 places);
+    `ltoTraining()` written so that `R CMD check` finds no undefined
+    variables.
+  * `1:length(x)`, `1:nrow(x)` and `1:ncol(x)` replaced by `seq_along(x)`
+    and `seq_len()` (147 places; they differ only for empty objects).
+    38 unused local variables removed. Local variables with the names of
+    base functions (`max`, `sum`, `sub`, `t`, `table`, `all`, `args`,
+    `scale` and others) renamed to say what they hold, for example
+    `max_progress`, `sum_values`, `negative_diag` (about 230 places); names
+    that are the package's own terms (`effects`, `data`, `df`, `use`,
+    `line`) are kept. The 192 uses of `<<-` were checked: all write to an
+    enclosing function or the package's own state, except the two in
+    `multi_siena()` above. Results unchanged.
+  * `fixUpEffectNames()` (called by `getEffects()`, `includeEffects()`,
+    `includeInteraction()` and others) replaces `#` in the effect names on
+    the columns instead of row by row: 60 times as fast for an effects
+    object of 1,131 rows. The start of `multi_siena()`, which calls it twice
+    per group, is faster: the example of `print.sienaBayesFit()` takes
+    3.4 s instead of 5.7 s. `includeInteraction()` for an effects object
+    of 22,074 rows (three networks, two behaviors, eight covariates) takes
+    0.06 s instead of 5.3 s. Names identical.
+  * `sienaGOF()` with missing or structural values computes the observed
+    missing and structural ties once per variable and period instead of for
+    each statistic; results identical.
+  * `vapply()` instead of `sapply()` for the log-likelihoods in
+    `maxlikec()`; commented-out code removed (91 lines in
+    `NetworkVariable.cpp`, blocks in `initializeFRAN.r`,
+    `printDataReport.r` and `sienaTimeTest.r`); the
+    TODO notes that could be settled replaced by an explanation (for
+    example why `TwoPathTable` uses templates); the basic rate parameter of
+    a period outside the range is an error instead of a write past the
+    array.
+  * The C++ code compiles without warnings with `-Wall -Wextra
+    -Wshadow=local -Wnon-virtual-dtor -Woverloaded-virtual
+    -Wduplicated-branches -Wnull-dereference` (130 before): `using`
+    declarations where a class overrides one overload of `initialize()` or
+    `endowmentStatistic()` and hid the other (106 declarations), a copy
+    assignment for `IncidentTieIterator`, virtual destructors for
+    `Covariate` and `IntAlterFunction`, renamed local variables that hid
+    another (33), one statement instead of two identical branches
+    (`XRecip`, `totGwdspFFAlt`; see `dev/MAINTAINERS_robert.md` 1.7, 1.8),
+    and the registration of the C++ functions without casts between
+    incompatible function types. Results unchanged.
+  * Tie values of networks with at most 262,144 cells (512 x 512 actors) are
+    also kept in a matrix, so `tieValue()` is one memory access instead of a
+    search in the sorted list of ties; the matrix is updated per tie, so
+    copying and clearing a network still take time proportional to the
+    number of ties. The casts per ministep in the simulation and the ML
+    steps are `static_cast` where the type is known, and the existing
+    virtual functions `networkVariable()` and `behaviorVariable()` where it
+    is tested, instead of `dynamic_cast`. Estimates identical; ML on s50 5 to
+    7% faster, the method of moments up to 5%.
+  * The scores of diffusion rate effects were computed once per rate effect
+    of the variable, in a second loop around the first; now once.
+  * `getEffects()`: dead code removed (the variable `tr`, always `TRUE`,
+    and the branches it switched off; an empty `if`, an empty loop,
+    repeated assignments); the condition for the unspecified interaction
+    rows of networks, which was always true, is replaced by a comment that
+    they are always needed. The effects objects are identical.
+  * `multipleBayesTest()`: the posterior distances are computed for all
+    draws at once, and the sign patterns by one comparison per pattern,
+    instead of a function call per draw.
 
 ## Tests
 
   * `tests/install_lto.R`: the settings, source and version checks of
     `install_lto()` (without compiling).
+  * `tests/algorithm_settings.R`, `tests/gof_bipartite.R`,
+    `tests/siena_seed.R`, `tests/multi_siena_start.R`,
+    `tests/print01Report.R`, `tests/data_report.R`, `tests/user_cluster.R`,
+    `tests/selection_table.R`, `tests/meta_siena.R`, `tests/data_create.R`, `tests/include_effects.R`, `tests/gof_functions.R`, `tests/algorithm_create.R`, `tests/print_fit.R`, `tests/interpret_size.R`, `tests/interpret_size_dynamics.R`, `tests/write_result.R`, `tests/test_parameter.R`, `tests/time_test.R`, `tests/covariate_create.R`, `tests/transform_script.R`, `tests/multi_siena_one.R`, `tests/trans_med_trip_x.R`, `tests/constraint_behavior.R`, `tests/constraint_network.R`, `tests/diversity_effects.R` and new checks in `tests/set_effect.R` for the
+    corrections above.
+  * `tests/data_setup.R` (settings and composition change),
+    `tests/gof_cache.R` (two data sets with variables of the same name) and
+    `tests/time_dummy.R` (time dummies for behavior effects).
+  * `tests/ml_move.R`: ML with `prML = 2` and only a behavior variable.
+  * `tests/rate_effects.R`: rate effects against RSiena 1.6.14 (method of
+    moments): RateX, outRate and inRate for a network, and RateX, outRate
+    and avExposure for a behavior variable. Targets exact; simulated
+    statistics at fixed parameters and the rate derivatives within the
+    Monte Carlo error (identical on Windows x86_64).
+  * `tests/multi_siena_start.R`: `nwarm = 0`, and the stops for `nmain < 5`
+    and `nwarm < 0`; `test_parameter()` with `ndigits` and with a named
+    matrix; `plotPostMeansMDS()` with `method = 3`.
+  * `tests/sparse_data.R`: sparse networks against dense ones (data,
+    impossible and zero changes, estimates).
+  * `tests/effects_creation.R`: `WXX` with a changing dyadic covariate;
+    starting values of a sparse two-mode network; `print()` of effects
+    objects with GMoM statistics and of a selection of columns.
+  * `tests/actor_targets.R`: `actorTargets()` with a network in the data;
+    closing the report file twice.
+  * `tests/siena_seed.R`: `set.seed()` before `siena07()`;
+    `tests/multi_siena_start.R`: `set.seed()` before `multi_siena()`,
+    `nSampConst = 0`, no output on stdout under `suppressMessages()`, the
+    prior mean of the rates with `priorRatesFromData = 0`, `multi_glue()`
+    with `priorRatesFromData = 1`, `protectedInverse()`, `simulate()` with
+    `nsim = 1`, data of one group, `summary()` with `nfirst`;
+    `tests/siena_seed.R`: `n3 = 1`.
+  * `tests/effects_creation.R`: GMoM estimation without
+    `standardizeWithTruncation`.
+  * `tests/set_effect.R`: the include and set functions write nothing to
+    stdout, and nothing under `suppressMessages()`.
+  * `tests/phase1_derivative.R` (new): the derivative matrix of the
+    groupwise initial estimation of `multi_siena()` with a nonpositive
+    diagonal element.
+  * `tests/sparse_data.R`: structural zeros of a sparse two-mode network;
+    a sparse dyadic covariate with one entry. `tests/effects_creation.R`:
+    `update_theta()` with a fit without `gmm`.
+  * `tests/influence_tables.R`: influence table cells for unequal `levls`
+    and `levls.alt`; `tests/bridge_sampling.R`: the entropy in bridge
+    sampling.
+  * `tests/endowment.R`: the target and the actor statistics of `outAct.c`
+    as an endowment effect (fails before the correction above).
+  * `tests/newparallel.R` uses `tested = NULL` in `test_gof()` instead of
+    `test = NULL`, which only worked by partial matching.
 
 # RSiena 1.7 (2026-12-07)
 
@@ -1028,7 +1704,7 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
   * The option `prML=2` temporarily disabled because of a memory leak in the
     `move` proposal distribution (`sienaAlgorithmCreate`).
   * `doMoreUpdates` moved from `maxlike.r` to `maxlikecalc.r`.
-    The rest of `maxlike.r` as wel as `maxlikefn.Rd` deleted.
+    The rest of `maxlike.r` as well as `maxlikefn.Rd` deleted.
     These were not used anywhere.
 
 ## Bug corrections

@@ -1,5 +1,4 @@
 #/******************************************************************************
-#/******************************************************************************
 # * SIENA: Simulation Investigation for Empirical Network Analysis
 # *
 # * Web: https://www.stats.ox.ac.uk/~snijders/siena
@@ -17,19 +16,27 @@ test_parameter <- function(x, ...) UseMethod("test_parameter", x)
 test_parameter.sienaFit <- function(x, method=NULL, 
 										tested=NULL, tested2=NULL, ...)
 {
-	if (is.null(method))
+	## method = "all" (documented) and tested = "all": all estimated
+	## parameters. (method "all" stopped; tested = "all" was taken as a
+	## vector of numbers, and !x$test included the fixed parameters.)
+	if (identical(method, "all") ||
+		(is.null(method) && identical(tested, "all")))
 	{
-		if (inherits(tested,"matrix")) 
+		Multipar.RSiena(x, which(!x$fixed))
+	}
+	else if (is.null(method))
+	{
+		if (is.matrix(tested))
 		{
 			Wald.RSiena(tested, x)
 		}
-		else if (is.vector(tested)) 		
+		else if (is.logical(tested) && length(tested) == x$pp)
+		{
+			Multipar.RSiena(x, which(tested))
+		}
+		else if (is.numeric(tested))
 		{
 			Multipar.RSiena(x, tested)
-		}
-		else if (tested=="all")
-		{
-			Multipar.RSiena(x, which(!x$test))
 		}
 		else
 		{
@@ -42,16 +49,7 @@ test_parameter.sienaFit <- function(x, method=NULL,
 		{
 			tested <- x$test
 		}
-		if (hasArg("onestep"))
-		{
-			args <- list(...)
-			onest <- args$onestep
-		}
-		else
-		{
-			onest <- FALSE
-		}		
-		score.Test(x, tested=tested, onestep=onest)
+		score.Test(x, tested=tested, onestep=isTRUE(list(...)$onestep))
 	}
 	else if (method=="same")
 	{
@@ -59,7 +57,7 @@ test_parameter.sienaFit <- function(x, method=NULL,
 	}
 	else
 	{
-		stop(paste("There is no test_parameter.sienaFit with method = ", method))
+		stop("There is no test_parameter.sienaFit with method = ", method)
 	}
 }
 
@@ -348,10 +346,14 @@ score.Test <- function(x, tested=x$test, onestep=FALSE)
 	}
 	if (sum(btested) <= 0) stop(paste('Something should be tested, but the total requested is',
 			sum(btested)))
-	if (length(btested) != x$pp) stop('Length of boolean vector tested should be', x$pp)	
-	if (any(btested & (!x$fix))) warning('Warning: some tested parameters were not fixed; do you know what you are doing??? \n')
+	if (length(btested) != x$pp) stop('Length of boolean vector tested should be ', x$pp)
+	if (any(btested & (!x$fixed)))
+	{
+		warning('some tested parameters were not fixed; ',
+			'the score test is meant for fixed parameters', call. = FALSE)
+	}
 	fra <- colMeans(x$sf, na.rm=TRUE)
-	redundant <- (x$fix & (!btested))
+	redundant <- (x$fixed & (!btested))
 	tests <- EvaluateTestStatistic(x$maxlike, btested, redundant, x$dfra, x$msf, fra)
 	teststat <- tests$cvalue
 	df <- sum(btested)
@@ -443,7 +445,7 @@ testSame.RSiena <- function(x, e1, e2){
 		stop('Tested parameters should have the same length')
 	}
 	p <- x$pp
-	if ((min(e1) < 1) | (min(e2) < 1) | (max(e1) > p) | (max(e2) > p))
+	if ((min(e1) < 1) || (min(e2) < 1) || (max(e1) > p) || (max(e2) > p))
 	{
 		stop(paste('Tested parameters should have numbers between 1 and', p))
 	}
@@ -451,18 +453,18 @@ testSame.RSiena <- function(x, e1, e2){
 	{
 		stop('Fixed parameters cannot be tested')
 	}
-	t <- length(e1)
+	n_tested <- length(e1)
 	efnames1 <- theEfNames(x)[e1]
 	efnames2 <- theEfNames(x)[e2]
-	if (t > 1)
+	if (n_tested > 1)
 	{
 		max.width <- max(c(nchar(efnames1)))
 		efnames1 <- format(efnames1, width=max.width)
 	}
 	efnames <- paste(efnames1, ' == ', efnames2)
-	mat <- matrix(0,t,p)
-	for (i in seq_along(1:t)){mat[i,e1[i]] <- 1}
-	for (i in seq_along(1:t)){mat[i,e2[i]] <- -1}
+	mat <- matrix(0,n_tested,p)
+	mat[cbind(seq_len(n_tested), e1)] <- 1
+	mat[cbind(seq_len(n_tested), e2)] <- -1
 	t_x <- Wald.RSiena(mat, x)
 	t_x$efnames <- efnames
 	t_x
@@ -487,7 +489,7 @@ print.sienaTest <- function(x,  ...)
 	cat(paste('chi-squared = ',
 		format(round(x$chisquare, digits=2), nsmall = 2),
 		', d.f. = ', x$df, '; ', sep=''))
-	if ((x$df == 1) & (!is.null(x$onesided)) & (!is.null(x$sterror)))
+	if ((x$df == 1) && (!is.null(x$onesided)) && (!is.null(x$sterror)))
 	{
 		cat(paste( 'standard error = ',
 			format(round(x$sterror, digits=3), nsmall = 2), '; ', sep=''))
@@ -508,14 +510,8 @@ print.sienaTest <- function(x,  ...)
 	{
 	# this implies it comes from score.Test
 		cat('One-step estimates:\n')
-		maxname <- max(nchar(x$efnames))		
-	# pad names with trailing 0s, if necessary:
-		pad <- Vectorize(function(t){
-			while(nchar(t) < maxname){
-				t <- paste(t, " ", sep="")
-			}
-			return(t)})
-		padded <- pad(x$theEfNames)
+	# pad names with trailing spaces
+		padded <- format(x$theEfNames, width = max(nchar(x$theEfNames)))
 		onestepest <- x$onestepests
 		cat(paste(padded, sprintf("%7.3f", onestepest), '\n'), sep="")
 	}

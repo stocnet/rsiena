@@ -46,12 +46,14 @@ public:
 	IndegreeActivityEffect(const EffectInfo * pEffectInfo,
 							bool root, bool centered);
 
+	using NetworkEffect::initialize;
 	virtual void initialize(const Data * pData, State * pState,	int period,
 			Cache * pCache);
 	virtual double calculateContribution(int alter) const;
 
 protected:
 	virtual double tieStatistic(int alter);
+	using NetworkEffect::endowmentStatistic;
 	virtual double endowmentStatistic(Network * pLostTieNetwork);
 
 private:

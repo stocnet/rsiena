@@ -964,12 +964,12 @@ void NetworkVariable::calculatePermissibleChanges()
 
 	// Prohibit the change of structural ties
 
-	for (IncidentTieIterator iter =
+	for (IncidentTieIterator structuralIter =
 			 pData->pStructuralTieNetwork(this->period())->outTies(this->lego);
-		 iter.valid();
-		 iter.next())
+		 structuralIter.valid();
+		 structuralIter.next())
 	{
-		this->lpermitted[iter.actor()] = false;
+		this->lpermitted[structuralIter.actor()] = false;
 	}
 
 	// Run the filters that may forbid some more changes
@@ -1111,9 +1111,10 @@ void NetworkVariable::calculateTieFlipContributions()
 		}
 
 		// The endowment effects have non-zero contributions on tie
-		// withdrawals only
-		// TODO: Isn't there && (twoModeNetwork || alter != this->lego) missing?
-		if (outTie && permitted)
+		// withdrawals only. alter = ego is no change; dependent one-mode
+		// networks do not permit loops, so outTie is false there anyway, and
+		// notEgo only makes this explicit, as for the evaluation effects.
+		if (outTie && permitted && notEgo)
 		{
 			endowmentAlters[endowmentAlterCount++] = alter;
 		}
@@ -1272,60 +1273,6 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 	NetworkLongitudinalData * pData = (NetworkLongitudinalData *) this->pData();
 	// If a settings model, decide what to do. Pre-store probabilities
 	this->getStepType();
-//	if (this->stepType() > 1)
-//	{
-//		// clear settings vector
-//		this->lsetting->clear();
-//		// find the covariate and make a vector of potential alters
-//		NetworkLongitudinalData * pNetworkData =
-//			dynamic_cast<NetworkLongitudinalData *>(this->pData());
-//		string settingName = pNetworkData->rSettingNames()[this->stepType()];
-//		ConstantDyadicCovariate * pConstantCovariate =
-//			this->pSimulation()->pData()->pConstantDyadicCovariate(settingName);
-//	   ChangingDyadicCovariate * pChangingCovariate =
-//			this->pSimulation()->pData()->pChangingDyadicCovariate(settingName);
-//		map<int, double> row;
-//		if (pConstantCovariate) // TODO: What is this?
-//		{
-//			row = pConstantCovariate->rRowValues(this->lego);
-//		}
-//		else if (pChangingCovariate)
-//		{
-//			row = pChangingCovariate->rRowValues(this->lego, this->period());
-//		}
-//		else
-//		{
-//			Rf_error("setting not found");
-//		}
-//		bool needEgo = true;
-//		if (row.size() == 0)
-//		{
-//			this->lsetting->push_back(this->lego);
-//			needEgo = false;
-//		}
-//
-//		for (map<int, double>::iterator iter=row.begin();
-//			 iter != row.end(); iter++ )
-//		{
-//			if (iter->first > this->lego && needEgo)
-//			{
-//				this->lsetting->push_back(this->lego);
-//				needEgo = false;
-//			}
-//			this->lsetting->push_back(iter->first);
-//		}
-//		if (needEgo)
-//		{
-//			this->lsetting->push_back(this->lego);
-//		}
-//	}
-//	// TODO: correct this->lsetting for primary setting
-//	if (this->stepType() == 1)
-//	{
-//	{
-//		delete this->lsetting;
-//		this->lsetting = primarySetting(this->pNetwork(), this->lego);
-//	}
 	if (stepType() > -1)
 	{
 		initializeSetting();
@@ -1333,53 +1280,16 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 	}
 	this->preprocessEgo(this->lego);
 	this->calculatePermissibleChanges();
-//	int m = this->m();
-//
-//	if (!this->oneModeNetwork())
-//	{
-//		m = this->m() + 1;
-//	}
 	// TODO: check correctness
 	if (this->stepType() != -1)
 	{
 		lsettings[stepType()]->initPermittedSteps(lpermitted);
-		// if there is only one permissable change (ego) return
+		// if there is only one permissible change (ego) return
 		if (!lsettings[stepType()]->validate(lpNetwork))
 		{
 			return;
 		}
 	}
-//		//  check we can find an ego in the setting
-//		int numberPermitted = 0;
-//		for (int i = 0; i < m; i++)
-//		{
-//			int ii = i;
-//			if (this->stepType() > 0)
-//			{
-//				ii = (*this->lsetting)[i];
-//			}
-//			if (this->lpermitted[ii])
-//			{
-//				numberPermitted++;
-//			}
-//		}
-//		int fastAlter = this->lego;
-//
-//		if (numberPermitted > 1)
-//		{
-//			while(fastAlter == this->lego && this->lpermitted[fastAlter])
-//			{
-//				fastAlter = nextInt(m);  // random number
-//				if (this->stepType()  > 1)
-//				{
-//					fastAlter = (*this->lsetting)[fastAlter];
-//				}
-//			}
-//		}
-//		this->lsetting->clear();
-//		this->lsetting->push_back(min(this->lego, fastAlter));
-//		this->lsetting->push_back(max(this->lego, fastAlter));
-//	}
 
 	this->calculateTieFlipContributions();
 
@@ -1643,34 +1553,34 @@ void NetworkVariable::calculateTieFlipProbabilities(int onlyAlter)
 			return;
 		}
 		// this loop requires that permIter processes its entries in ascending order (which it does)
-		for (int alter = 0; alter < m; alter++)
+		for (int k = 0; k < m; k++)
 		{
 			if (permIter != 0) // settings model
 			{
 				if (permIter->valid())
 				{
-					if (alter < permIter->actor())
+					if (k < permIter->actor())
 					{
-						lprobabilities[alter] = 0;
+						lprobabilities[k] = 0;
 					}
 					else
 					{
-						lprobabilities[alter] *= reciprocalTotal;
+						lprobabilities[k] *= reciprocalTotal;
 						permIter->next();
 					}
 				}
 				else
 				{
-					lprobabilities[alter] = 0;
+					lprobabilities[k] = 0;
 				}
 			} // else non-settings model
-			else if (lpermitted[alter])
+			else if (lpermitted[k])
 			{
-				this->lprobabilities[alter] *= reciprocalTotal;
+				this->lprobabilities[k] *= reciprocalTotal;
 			}
 			else
 			{
-				this->lprobabilities[alter] = 0;
+				this->lprobabilities[k] = 0;
 			}
 		}
 	}
@@ -1875,7 +1785,10 @@ void NetworkVariable::accumulateScores(int alter) const
 			}
 			evaluationScores[i] = score;
 		}
-		if (this->lpNetworkCache->outTieExists(alter))
+		// For two-mode networks alter m() is the no-change option, which has
+		// no tie; the cache has only m() entries (it was read past its end).
+		int realAlters = this->m();
+		if (alter < realAlters && this->lpNetworkCache->outTieExists(alter))
 		{
 			for (int i = 0; i < endowmentEffectCount; i++)
 			{
@@ -1926,7 +1839,7 @@ void NetworkVariable::accumulateScores(int alter) const
 				continue;
 			}
 			alters[alterCount++] = j;
-			if (this->lpNetworkCache->outTieExists(j))
+			if (j < realAlters && this->lpNetworkCache->outTieExists(j))
 			{
 				tieAlters[tieAlterCount++] = j;
 			}
@@ -2692,7 +2605,7 @@ double NetworkVariable::probability(MiniStep * pMiniStep)
 	this->pSimulation()->pCache()->initialize(pMiniStep->ego());
 
 	NetworkChange * pNetworkChange =
-		dynamic_cast<NetworkChange *>(pMiniStep);
+		static_cast<NetworkChange *>(pMiniStep);
 	this->lego = pNetworkChange->ego();
 	if (this->symmetric() && this->networkModelTypeB())
 	{
@@ -3034,7 +2947,7 @@ bool NetworkVariable::validMiniStep(const MiniStep * pMiniStep,
 		NetworkLongitudinalData * pData =
 			(NetworkLongitudinalData *) this->pData();
 		const NetworkChange * pNetworkChange =
-			dynamic_cast<const NetworkChange *>(pMiniStep);
+			static_cast<const NetworkChange *>(pMiniStep);
 		int i = pNetworkChange->ego();
 		int j = pNetworkChange->alter();
 
@@ -3063,11 +2976,11 @@ bool NetworkVariable::validMiniStep(const MiniStep * pMiniStep,
 
 		// The filters may add some more conditions.
 
-		for (unsigned i = 0;
-			i < this->lpermittedChangeFilters.size() && valid;
-			i++)
+		for (unsigned f = 0;
+			f < this->lpermittedChangeFilters.size() && valid;
+			f++)
 		{
-			PermittedChangeFilter * pFilter = this->lpermittedChangeFilters[i];
+			PermittedChangeFilter * pFilter = this->lpermittedChangeFilters[f];
 			valid = pFilter->validMiniStep(pNetworkChange);
 		}
 	}
@@ -3112,7 +3025,7 @@ MiniStep * NetworkVariable::randomMiniStep(int ego)
 bool NetworkVariable::missing(const MiniStep * pMiniStep) const
 {
 	const NetworkChange * pNetworkChange =
-		dynamic_cast<const NetworkChange *>(pMiniStep);
+		static_cast<const NetworkChange *>(pMiniStep);
 
 	return this->lpData->missing(pNetworkChange->ego(),
 		pNetworkChange->alter(),
@@ -3128,7 +3041,7 @@ bool NetworkVariable::missing(const MiniStep * pMiniStep) const
 bool NetworkVariable::structural(const MiniStep * pMiniStep) const
 {
 	const NetworkChange * pNetworkChange =
-		dynamic_cast<const NetworkChange *>(pMiniStep);
+		static_cast<const NetworkChange *>(pMiniStep);
 	return !pMiniStep->diagonal() &&
 		this->lpData->structural(pNetworkChange->ego(),
 			pNetworkChange->alter(),

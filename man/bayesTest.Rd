@@ -35,7 +35,7 @@
       it is assumed that convergence has occurred.}
   \item{probs}{A vector of two numbers between 0 and 1, the credibility limits
   for the credibility intervals.}
-  \item{\dots}{Extra arguments, perhaps \code{ndots} (see below).}
+  \item{\dots}{Extra arguments, perhaps \code{ndigits} (see below).}
 }
 \details{
  \code{test_parameter.sienaBayesFit} operates in two ways, depending on how

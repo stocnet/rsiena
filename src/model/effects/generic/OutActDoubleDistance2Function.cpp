@@ -85,6 +85,9 @@ void OutActDoubleDistance2Function::initialize(const Data * pData,
 	}
 	this->ln = this->pFirstNetwork()->n();
 	// A helper array of ltimesFound
+	// initialize runs for every period: delete the array(s) of the last one
+	// (they leaked)
+	delete[] this->ltimesFound;
 	this->ltimesFound = new int[this->ln] {};
 	for (int h = 0; h < this->ln; h++)
 	{

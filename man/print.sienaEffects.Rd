@@ -13,8 +13,8 @@
 \method{print}{sienaEffects}(x, fileName = NULL, includeOnly=TRUE,
    expandDummies = FALSE, includeRandoms = FALSE, dropRates=FALSE,
    includeShortNames=FALSE, ...)
-\method{summary}{sienaEffects}(object, fileName = NULL,
-   includeOnly=TRUE, expandDummies = FALSE, ...)
+\method{summary}{sienaEffects}(object, includeOnly=TRUE,
+   expandDummies = FALSE, ...)
 \method{print}{summary.sienaEffects}(x, fileName = NULL, ...)
 }
 \arguments{
@@ -50,8 +50,9 @@
  \code{print.data.frame} and excludes any that will
  fail. The OK columns are printed first, followed by any others.
 
- Output from either can be directed to a file by using the argument
- \code{filename}.
+ Output of both print methods can be directed to a file by using the
+ argument \code{fileName}, as in
+ \code{print(summary(myeff), fileName = "effects.txt")}.
 }
 \references{
   See \url{https://www.stats.ox.ac.uk/~snijders/siena/}

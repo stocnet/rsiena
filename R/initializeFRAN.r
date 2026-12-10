@@ -57,17 +57,17 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		}
 		if ((length(xx) >= 1) && (!(length(xx) == sum(theVars))))
 		{
-			cat(deparse(substitute(xx)), ' =  (',
+			sienaMessage(deparse(substitute(xx)), ' =  (',
 					paste(names(xx), xx, sep=" = ", collapse="; ") ,') ,\n')
 			if (sum(theVars)==1)
 			{
-				cat('but there is only one dependent variable.\n')
+				sienaMessage('but there is only one dependent variable.\n')
 			}
 			else
 			{
-				cat('but there are ', sum(theVars), ' dependent variables.\n')
+				sienaMessage('but there are ', sum(theVars), ' dependent variables.\n')
 			}
-			cat('Length of',deparse(substitute(xx)),
+			sienaMessage('Length of',deparse(substitute(xx)),
 				'should be equal to number of', thetype,'variables.\n')
 			stop('Invalid algorithm-data combination.')
 		}
@@ -96,12 +96,12 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			}
 			if (wrongName)
 			{
-				cat(deparse(substitute(xx)),
+				sienaMessage(deparse(substitute(xx)),
 					'in the algorithm object x should be a named vector with\n')
-				cat(' the names of dependent', thetype, 'variables')
-				cat(' in the data set, in the same order.\n')
-				cat(' Names in algorithm object: ', names(xx), '\n')
-				cat(' Names in data set: ', theVarNames, '\n')
+				sienaMessage(' the names of dependent', thetype, 'variables')
+				sienaMessage(' in the data set, in the same order.\n')
+				sienaMessage(' Names in algorithm object: ', names(xx), '\n')
+				sienaMessage(' Names in data set: ', theVarNames, '\n')
 				stop('Invalid algorithm-data combination.')
 			}
 		}
@@ -129,9 +129,9 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		{
 			stop("prevAns should be a sienaFit object")
 		}
-		if (x$gmm & (!prevAns$gmm))
+		if (isTRUE(x$gmm) && !gmm(prevAns)) # gmm(): NULL in old fits
 		{
-			cat("Use of Generalized Method of Moments also required for prevAns.\n")
+			sienaMessage("Use of Generalized Method of Moments also required for prevAns.\n")
 			stop("Algorithm object specifies gmm, but prevAns did not use it.")
 		}	
 	}
@@ -145,7 +145,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		defaultEffects <- checkVersion(data, effects)
 		if (is.null(effects))
 		{
-			cat("You specified no effects. The default effects are used.\n")
+			sienaMessage("You specified no effects. The default effects are used.\n")
 			effects <- defaultEffects
 		}
 		else
@@ -162,11 +162,11 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			if (!all(userlist %in% deflist))
 			{
 				bad <- which(!(userlist %in% deflist))
-				print(userlist[bad])
-				cat("invalid effect requested: see above; \n")
-				cat("there seems to be a mismatch between data set and effects object.\n")
-				cat("This may have been caused by the use of different versions of RSiena\n")
-				cat("for creating the effects object and now running siena07.\n")
+				sienaPrint(userlist[bad])
+				sienaMessage("invalid effect requested: see above; \n")
+				sienaMessage("there seems to be a mismatch between data set and effects object.\n")
+				sienaMessage("This may have been caused by the use of different versions of RSiena\n")
+				sienaMessage("for creating the effects object and now running siena07.\n")
 				stop("Try creating the effects object with the current version of RSiena.")
 			}
 		}
@@ -184,10 +184,10 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			                                                  "contUnspInt")))
 			if (any(effects$shortName[effectsr] != defaultEffects$shortName[defEffectsr]))
 			{
-				cat("There seems to be a mismatch between data set and effects object.\n")
-				cat("This may have been caused by the use of different versions of RSiena\n")
-				cat("for creating the effects object and now running siena07.\n")
-				cat("Try creating the effects object with the current version of RSiena.")
+				sienaMessage("There seems to be a mismatch between data set and effects object.\n")
+				sienaMessage("This may have been caused by the use of different versions of RSiena\n")
+				sienaMessage("for creating the effects object and now running siena07.\n")
+				sienaMessage("Try creating the effects object with the current version of RSiena.")
 				stop("Cannot use standard initialisation with a ",
 					"different effect list")
 			}
@@ -216,16 +216,16 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 				imp.change <- lapply(data, checkImpossibleChanges)
 				if (sum(unlist(imp.change)) > 0)
 				{
-					cat('For some groups, there are impossible changes;\n')
-					cat('This occurs for groups\n', which(sapply(imp.change,
+					sienaMessage('For some groups, there are impossible changes;\n')
+					sienaMessage('This occurs for groups\n', which(sapply(imp.change,
 								function(ic){(sum(ic) > 0)})),'\n')
 					impossible <- TRUE
 				}
 				z.changes <- sapply(data, checkZeroChanges)
 				if (sum(z.changes >= 1))
 				{
-					cat(' For some groups and some period, there is no change.\n')
-					cat('This occurs for groups ', which(sapply(z.changes,
+					sienaMessage(' For some groups and some period, there is no change.\n')
+					sienaMessage('This occurs for groups ', which(sapply(z.changes,
 								function(zc){(zc > 0)})),'\n')
 					zerochange <- TRUE
 				}
@@ -233,35 +233,36 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			else
 			{
 				imp.change <- checkImpossibleChanges(data)
-				if (imp.change %in% c(1,3))
+				# units digit: direct changes; tens: through NA (e.g. 12)
+				if ((imp.change %% 10) %in% c(1,3))
 				{
-					cat('There are some changes from structural zero to observed 1.\n')
+					sienaMessage('There are some changes from structural zero to observed 1.\n')
 				}
-				if (imp.change %in% c(2,3))
+				if ((imp.change %% 10) %in% c(2,3))
 				{
-					cat('There are some changes from structural one to observed 0.\n')
+					sienaMessage('There are some changes from structural one to observed 0.\n')
 				}
-				if (imp.change >= 4)
+				if (imp.change >= 10)
 				{
-					cat('There are some impossible changes between structural and observed values,\n')
-					cat('some through intermediary NA.\n')
+					sienaMessage('There are some impossible changes between structural and observed values,\n')
+					sienaMessage('some through intermediary NA.\n')
 				}
 				impossible <- (imp.change > 0)
 				zerochange <- FALSE
 				z.changes <- checkZeroChanges(data)
 				if (sum(z.changes >= 1))
 				{
-					cat(' For some period, there is no change.\n')
+					sienaMessage(' For some period, there is no change.\n')
 					zerochange <- TRUE
 				}
 			}
 			if (impossible || zerochange)
 			{
-				cat('This is not allowed for likelihood-based estimation.\n')
+				sienaMessage('This is not allowed for likelihood-based estimation.\n')
 				if (impossible)
 				{
-					cat('Possible remedies are: represent periods by multiple groups,\n')
-					cat('or change the offending values.\n')
+					sienaMessage('Possible remedies are: represent periods by multiple groups,\n')
+					sienaMessage('or change the offending values.\n')
 				}
 				stop('Impossible changes')
 			}
@@ -342,8 +343,8 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			if(x$pridg + x$prcdg + x$prper + x$pripr + x$prdpr + x$prirms +
 				x$prdrms < 1)
 			{
-				cat("Likelihood estimation with more than one dependent variable\n")
-				cat("is impossible with prML=2. Try prML=1.\n")
+				sienaMessage("Likelihood estimation with more than one dependent variable\n")
+				sienaMessage("is impossible with prML=2. Try prML=1.\n")
 				stop("Impossible algorithm-data combination.")
 			}
 		}
@@ -351,12 +352,12 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		effects1 <- split(requestedEffects, requestedEffects$name)
 		effects1order <- match(c(depvarnames, "sde"), names(effects1))
 		requestedEffects <- do.call(rbind, effects1[effects1order])
-		row.names(requestedEffects) <- 1:nrow(requestedEffects)
+		row.names(requestedEffects) <- seq_len(nrow(requestedEffects))
 
 		effects1 <- split(effects, effects$name)
 		effects1order <- match(c(depvarnames, "sde"), names(effects1))
 		effects <- do.call(rbind, effects1[effects1order])
-		row.names(effects) <- 1:nrow(effects)
+		row.names(effects) <- seq_len(nrow(effects))
 
 		## now set up z provisionally
 		z$theta <- requestedEffects$initialValue
@@ -366,15 +367,14 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		z$posj <- rep(FALSE, z$pp)
 		z$posj[requestedEffects$basicRate] <- TRUE
 		z$BasicRateFunction <- z$posj
-		z$gmmEffects <- ((requestedEffects$type=="gmm") & requestedEffects$fix) # hhoho
-#browser()
+		z$gmmEffects <- ((requestedEffects$type=="gmm") & requestedEffects$fix)
 		## bugfix to allow use of intitializeFran without siena07
 		if(is.null(z$thetaBound)) z$thetaBound <- 50
 		if (any(!z$fixed))
 		{
 			if (max(abs(z$theta[!z$fixed])) > z$thetaBound)
 			{
-				cat("The maximum absolute value of the initial parameters is", 
+				sienaMessage("The maximum absolute value of the initial parameters is", 
 						max(abs(z$theta[!z$fixed])), 
 						",\nwhich is larger than thetaBound =", z$thetaBound, ".\n")
 				stop("thetaBound in the call of siena07 should be set higher.")
@@ -398,25 +398,34 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			}
 		}
 
+		## data is a sienaGroup here, so look into each data object
+		anySettings <- any(vapply(data, function(d) any(hasSettings(d)),
+				logical(1)))
 		## if not specified whether conditional or nor, set to conditional
 		## iff there is only one dependent variable (therefore number 1)
-		## and not maxlike
+		## and not maxlike, and there are no settings
 		if (is.na(x$cconditional))
 		{
-			x$cconditional <- !x$maxlike && (length(depvarnames) == 1)
+			x$cconditional <- !x$maxlike && (length(depvarnames) == 1) &&
+				!anySettings
 			if (x$cconditional)
 			{
 				x$condvarno <- 1
 			}
 		}
 
-		if (any(hasSettings(data)))
+		if (anySettings && x$cconditional)
 		{
-			if (x$cconditional)
-			{
-				stop("Estimation for a settings model requires ",
-						"conditional estimation")
-			}
+			stop("Conditional estimation is not possible for a settings ",
+				"model; use cond = FALSE in set_algorithm_saom().")
+		}
+		## The ML ministeps of NetworkVariable (randomMiniStep, probability)
+		## do not handle settings: they stopped with the C++ error "setting
+		## has not been terminated".
+		if (anySettings && x$maxlike)
+		{
+			stop("Maximum likelihood estimation is not possible for a ",
+				"settings model; use the method of moments (maxlike = FALSE).")
 		}
 		types <- sapply(data[[1]]$depvars, function(x) attr(x, "type"))
 		## now check if conditional estimation is OK and copy to z if so
@@ -425,7 +434,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		{
 			if (x$maxlike)
 			{
-				stop("Conditional estimation is not possible with",
+				stop("Conditional estimation is not possible with ",
 					"maximum likelihood method")
 			}
 			##  if (nets == 1) not sure if this is necessary
@@ -439,10 +448,10 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 				z$condvarno <- match(x$condname, attr(data, "netnames"))
 				if (is.na(z$condvarno))
 				{
-					cat("\nNo match between variable name in algorithm object\n")
-					cat("and those in data set.\n")
-					cat("Algorithm object: ", x$condname, "\n")
-					cat("Data set: ", attr(data, "netnames"), "\n")
+					sienaMessage("\nNo match between variable name in algorithm object\n")
+					sienaMessage("and those in data set.\n")
+					sienaMessage("Algorithm object: ", x$condname, "\n")
+					sienaMessage("Data set: ", attr(data, "netnames"), "\n")
 					stop("Incorrect variable name.\n")
 				}
 				z$condname <- x$condname
@@ -459,7 +468,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 				z$symmetric <- FALSE
 			## find the positions of basic rate effects for this network
 			z$condvar <-
-				(1:nrow(requestedEffects))[requestedEffects$name==
+				(seq_len(nrow(requestedEffects)))[requestedEffects$name==
 				z$condname][1:observations]
 			z$theta<- z$theta[-z$condvar]
 			z$fixed<- z$fixed[-z$condvar]
@@ -506,7 +515,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 
 		if (x$maxlike && x$FinDiff.method)
 		{
-			stop("Finite difference method for derivatives not available",
+			stop("Finite difference method for derivatives not available ",
 				"with Maximum likelihood method")
 		}
 		## maxlike not available for symmetric networks; or is it?.
@@ -536,7 +545,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 							"distance")))
 			attr(f,"condEffects") <- requestedEffects[z$condvar,]
 			effcondvar <-
-				(1:nrow(effects))[effects$name==
+				(seq_len(nrow(effects)))[effects$name==
 				z$condname][1:observations]
 			effects <- effects[-effcondvar, ]
 			requestedEffects <- requestedEffects[-z$condvar,]
@@ -548,7 +557,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 			if (!is.null(prevAns$dfra) &&
 				nrow(prevAns$dfra) == nrow(requestedEffects) &&
 				all(rownames(prevAns$dfra) == requestedEffects$shortName) &&
-				all(prevAns$fix == requestedEffects$fix) &&
+				all(prevAns$fixed == requestedEffects$fix) &&
 				!is.null(prevAns$sf))
 			{
 				z$haveDfra <- TRUE
@@ -718,7 +727,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 	}
 	ans <- .Call(C_effects, PACKAGE=pkgname, pData, basicEffects)
 	pModel <- ans[[1]][[1]]
-	for (i in seq(along=(ans[[2]]))) ## ans[[2]] is a list of lists of
+	for (i in seq_along((ans[[2]]))) ## ans[[2]] is a list of lists of
 		## pointers to effects. Each list, here i, corresponds to one
 		## dependent variable
 		## The first are NULL, for rate effects, which are not used for interactions.
@@ -739,7 +748,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 		pModel, interactionEffects)
 	## copy these pointers to the interaction effects and then insert in
 	## effects object in the same rows for later use
-	for (i in 1:length(ans[[1]])) ## ans is a list of lists of
+	for (i in seq_along(ans[[1]])) ## ans is a list of lists of
 		## pointers to effects. Each list corresponds to one
 		## dependent variable
 	{
@@ -850,13 +859,13 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 					z$targets2 <- matrix(x$targets, length(x$targets), 1)
 					attr(z$targets, "fromData") <- FALSE
 					message('Note: targets used as given in call of siena07.')
-					cat('\n')
-					print(z$targets)
-					cat('\n')
+					sienaMessage('\n')
+					sienaPrint(z$targets)
+					sienaMessage('\n')
 				}
 				else
 				{
-					message("length of given targets = ", x$targets, ",")
+					message("length of given targets = ", length(x$targets), ",")
 					message("but there are ", length(z$targets), " parameters to be estimated.")
 					warning("targets as given in the call of siena07 have incorrect length")
 				}
@@ -964,16 +973,16 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 				locality[k] <- if (length(parts) == 0 ||
 					anyNA(partLocality)) 0L else min(partLocality)
 			}
-			local <- locality[effects$include]
+			local_effects <- locality[effects$include]
 
-			if (z$localML & any(local == 0L))
+			if (z$localML & any(local_effects == 0L))
 			{
 				stop("Non-local effect chosen.")
 			}
 			## 1: only local effects; 2: also alter-local effects (C++)
 			if (z$localML)
 			{
-				z$localML <- if (any(local == 1L)) 2L else 1L
+				z$localML <- if (any(local_effects == 1L)) 2L else 1L
 			}
 
 			z$probs <- c(x$pridg, x$prcdg, x$prper, x$pripr, x$prdpr, x$prirms,
@@ -1062,7 +1071,7 @@ initializeFRAN <- function(z, x, data, effects, prevAns=NULL, initC,
 createEdgeLists<- function(mat, matorig, bipartite)
 {
 	## mat1 is basic values, with missings and structurals replaced
-	tmp <- lapply(1 : nrow(mat), function(x, y)
+	tmp <- lapply(seq_len(nrow(mat)), function(x, y)
 		{
 			mymat <- matrix(0, nrow = sum(y[x, ] > 0), ncol = 3)
 			mymat[, 1] <- x
@@ -1072,7 +1081,7 @@ createEdgeLists<- function(mat, matorig, bipartite)
 		}, y = mat)
 	mat1 <- do.call(rbind, tmp)
 	## mat2 reverts to matorig to get the missing values
-	tmp <- lapply(1 : nrow(matorig), function(x, y)
+	tmp <- lapply(seq_len(nrow(matorig)), function(x, y)
 		{
 			mymat <- matrix(0, nrow = sum(is.na(y[x, ])), ncol = 3)
 			mymat[, 1] <- x
@@ -1116,7 +1125,7 @@ createEdgeLists<- function(mat, matorig, bipartite)
 ##@createCovarEdgeLists siena07 Reformat data for C++
 createCovarEdgeList<- function(mat, matorig)
 {
-	tmp <- lapply(1 : nrow(mat), function(x, y)
+	tmp <- lapply(seq_len(nrow(mat)), function(x, y)
 		{
 			mymat <- matrix(0, nrow = sum(y[x, ] != 0), ncol = 3)
 			mymat[, 1] <- x
@@ -1126,7 +1135,7 @@ createCovarEdgeList<- function(mat, matorig)
 		}, y = mat)
 	mat1 <- do.call(rbind, tmp)
 	##mat2 reverts to matorig to get the missing values
-	tmp <- lapply(1 : nrow(matorig), function(x, y)
+	tmp <- lapply(seq_len(nrow(matorig)), function(x, y)
 		{
 			mymat <- matrix(0, nrow = sum(is.na(y[x, ])), ncol = 3)
 			mymat[, 1] <- x
@@ -1582,7 +1591,7 @@ unpackBipartite <- function(depvar, observations, compositionChange)
             ## carry forward missing values if any
             if (i == 1) # set missings to zero
             {
-                netmat <- netmat[!is.na(netmat[,3]), ]
+                netmat <- netmat[!is.na(netmat[,3]), , drop = FALSE]
                 networks[[i]] <- spMatrix(nActors, nReceivers, netmat[, 1],
                                           netmat[, 2], netmat[,3])
             }
@@ -1607,8 +1616,13 @@ unpackBipartite <- function(depvar, observations, compositionChange)
             mat1[struct, 3] <- mat1[struct, 3] - 10
             ## copy reset data to structural edgelist
             mat3 <- mat1[struct, , drop = FALSE]
+            # the value marks the tie variable as structural (C++
+            # NetworkLongitudinalData::structural): without this, structural
+            # zeros (value 0 here) were not structural in sparse two-mode
+            # networks, and could change in the simulations
+            mat3[, 3] <- 1
             ## now remove the zeros from reset data
-            mat1 <- mat1[!mat1[, 3] == 0, ]
+            mat1 <- mat1[!mat1[, 3] == 0, , drop = FALSE]
             ## do comp change
             if (compChange)
             {
@@ -1960,11 +1974,11 @@ unpackCDyad<- function(dycCovar)
         ##drop the diagonal, if present - not for bipartite
         if (!bipartite)
         {
-            varmat <- varmat[varmat[,1] != varmat[, 2],]
+            varmat <- varmat[varmat[,1] != varmat[, 2], , drop=FALSE]
         }
         mat1 <- varmat
         mat1[is.na(varmat[, 3]), 3] <- attr(dycCovar, "mean")
-        mat1 <- mat1[!mat1[, 3] == 0, ]
+        mat1 <- mat1[!mat1[, 3] == 0, , drop=FALSE]
         ## add attribute of dim
         attr(mat1, "nActors1") <- nrow(dycCovar[[1]])
         attr(mat1, "nActors2") <- ncol(dycCovar[[1]])
@@ -2015,11 +2029,11 @@ unpackVDyad<- function(dyvCovar, observations)
             ## drop the diagonal, if present no - bipartite?
             if (!bipartite)
             {
-                varmat <- varmat[varmat[,1] != varmat[, 2],]
+                varmat <- varmat[varmat[,1] != varmat[, 2], , drop=FALSE]
             }
             mat1 <- varmat
             mat1[is.na(varmat[, 3]), 3] <- means[i]
-            mat1 <- mat1[!mat1[, 3] == 0, ]
+            mat1 <- mat1[!mat1[, 3] == 0, , drop=FALSE]
             mat2 <- varmat[is.na(varmat[, 3]),, drop=FALSE ]
             mat2[, 3] <- 1
             ## add attribute of size
@@ -2158,17 +2172,18 @@ updateTheta <- function(effects, prevAns, varName=NULL)
 	{
 		stop("prevAns is not an RSiena fit object")
 	}
-  	if (!prevAns$gmm)
+  	# gmm(): prevAns$gmm is NULL in fits from before the GMoM
+	if (!gmm(prevAns))
 	{
 		prevEffects <- prevAns$requestedEffects[which(prevAns$requestedEffects$type != 'gmm'),]
 		prevEffects$initialValue <- prevAns$theta
 	}
-	else if (prevAns$gmm)
+	else
 	{
 		prevEffects <- prevAns$requestedEffects
     	prevEffects$initialValue <- prevAns$theta
 	}
-	if (prevAns$cconditional)
+	if (isTRUE(prevAns$cconditional))
 	{
 		condEffects <- attr(prevAns$f, "condEffects")
 		condEffects$initialValue <- prevAns$rate
@@ -2279,48 +2294,3 @@ checkVersion <- function(dat, effs){
 	}
 	defaultEffects 
 }
-
-##@addSettingseffects siena07 add extra rate effects for settings model
-# addSettingsEffects <- function(effects, x)
-# {
-# 	## need a list of settings (constant dyadic covariate name) for some or all
-# 	## dependent networks. If symmetric this is equivalent to a forcing model.
-# 	## The covariate actor sets should match the network actor sets.
-# 	## ?? would it ever make sense for bipartites? Allow it here for now and see!
-# 	## maybe better to add the settings pars to the data object but for now
-# 	## they are on the model with maxdegree. TODO write some validation
-# 	varNames <- names(x$settings)
-# 	nbrSettings <- sapply(x$settings, length)
-# 	tmp <-
-# 		lapply(1:length(x$settings), function(i)
-# 		   {
-# 			   ## find effects for this variable
-# 			   varEffects <- effects[effects$name == varNames[i], ]
-# 			   ## find relevant rate effects
-# 			   dupl <- varEffects[varEffects$basicRate, ]
-# 			   ## make extra copies
-# 			   newEffects <- dupl[rep(1:nrow(dupl),
-# 									  each = nbrSettings[i] + 2), ]
-# 			   newEffects <- split(newEffects, list(newEffects$group,
-# 								   newEffects$period))
-# 			   newEffects <- lapply(newEffects, function(dd)
-# 				  {
-# 					  dd$setting <- c("universal", "primary",
-# 											  x$settings[[i]])
-# 					  i1 <- regexpr("rate", dd$effectName)
-# 					  dd$effectName <-
-# 						  paste(substr(dd$effectName, 1, i1 - 2),
-# 											 dd$setting,
-# 								substring(dd$effectName, i1))
-# 					  dd
-# 				  }
-# 					  )
-# 			   newEffects <- do.call(rbind, newEffects)
-# 			   ## add extra column to non basic rate effects
-# 			   varEffects$setting <- rep("", nrow(varEffects))
-# 			   ## combine them
-# 			   rbind(newEffects, varEffects[!varEffects$basicRate, ])
-# 		   })
-# 	## join them together again
-# 	do.call(rbind, tmp)
-# }

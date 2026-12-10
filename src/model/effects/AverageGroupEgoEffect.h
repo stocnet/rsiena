@@ -30,6 +30,7 @@ class AverageGroupEgoEffect : public CovariateDependentNetworkEffect
 public:
 	AverageGroupEgoEffect(const EffectInfo * pEffectInfo, bool divide);
 
+	using CovariateDependentNetworkEffect::initialize;
 	void initialize(const Data * pData,
 		State * pState,
 		int period,

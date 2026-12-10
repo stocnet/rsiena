@@ -62,7 +62,10 @@ extern "C"
   And I looked at how it is done in base package methods.
 */
 
-#define CALLDEF(name, n)  {#name, (DL_FUNC) &SafeCall<&name>::call, n}
+// The cast through void (*)(void), the generic function pointer type, keeps
+// the pointer as it is and avoids -Wcast-function-type.
+#define CALLDEF(name, n)  {#name, \
+	(DL_FUNC) (void (*)(void)) &SafeCall<&name>::call, n}
 
 static const R_CallMethodDef CallEntries[] = {
    CALLDEF(bayesChainSteps, 8),

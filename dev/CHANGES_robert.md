@@ -1692,3 +1692,106 @@ with `system2(stdout = log, stderr = log)`: the output goes to log files in
 a temporary folder, which `install_lto()` prints, and the end of the log is
 printed if a build fails. The default number of jobs is now at most 8 (more
 gains little, most of the time is in the link).
+
+## 23. Dense tie matrix and `static_cast` per ministep (10 December 2026)
+
+From the review (tie lookups and `dynamic_cast`, the candidates of section 21). `Network` keeps the tie values of networks with
+at most 262,144 cells also in an `int` matrix (`lpDense`), written in
+`changeTieValue` and, through the tie lists, in the copy constructor,
+`operator=` (cells of the old ties set to 0, then those of the new ones:
+O(ties), as the list copy, since ML assigns the observed network in every
+step) and `clear`; `tieValue` is inline and reads the matrix.
+`changeTieValue` still searches the list, which it must keep sorted. The
+`dynamic_cast` calls per ministep (`NetworkVariable::probability`,
+`missing`, `structural`, `validMiniStep`, `NetworkChange::makeChange`,
+`BehaviorChange`, `Chain`, `MLSimulation`) are `static_cast` where the type
+is guaranteed (the ministep of a network variable, or after
+`networkMiniStep()`), and `networkVariable()` / `behaviorVariable()` plus
+`static_cast` where the cast was a type test.
+
+A scratch script (`siena07` with fixed seed per library): s50, three waves, seed 1, normal build;
+`lib_before` (outAct.c fix only), `lib_nodense` (`static_cast`, matrix
+threshold 0) and `lib_jobs` (both), interleaved, two rounds:
+
+| Model | before | `static_cast` | both |
+|---|---|---|---|
+| MoM, network and behavior, n3 500 | 3.6, 3.7 s | 3.9, 3.7 s | 3.5, 3.3 s |
+| ML, transTrip, nsub 2, n3 200 | 146.2, 145.1 s | 144.7, 144.4 s | 137.8, 137.3 s |
+| ML, network and behavior | 231.2, 229.1 s | 227.0, 227.9 s | 216.1, 217.0 s |
+
+Estimates identical to all printed digits in every run.
+
+## 24. Rate effects against 1.6.14; nwarm and nmain (1.7.1)
+
+**Rate effects.** The warning fixes changed the code of the diffusion rate
+scores (section 23), so the rate effects were compared with 1.6.14
+(`dev/verify/lib_multi_ref`), method of moments, s50 with smoking as
+covariate. Network: RateX, outRate, inRate (and outRateLog alone);
+behavior: RateX, outRate, avExposure, with avAlt. Targets identical;
+simulated statistics at fixed parameters (`simOnly`, n3 2000 and 200, seed
+123) identical to all printed digits, means and standard deviations; the
+derivative matrix from the scores (nsub 0, `findiff = FALSE`) identical;
+full estimates identical for RateX, outRate and outRateLog.
+
+The full estimation of the avExposure model differs after phase 2 (first
+rate 5.822 in 1.6.14, 5.749 now, seed 123). Not from this work: the
+library before it gives the same as now. A bisection over the commits since
+1.6.14 (each built in its own worktree) gives Step 6, `31ad2cd` (`fastExp`,
+section 9.5): the last bit of an exponential differs, a random choice in a
+long phase 2 then differs, and the chain goes another way. This model
+converges loosely (tconv.max 0.11 to 0.31); over seeds 1 to 5 the estimates
+of both versions overlap (first rate 5.83 to 5.86 now, 5.78 to 5.87 in
+1.6.14; avExposure 0.37 to 0.49 now, 0.36 to 0.49 in 1.6.14). So no
+error. `tests/rate_effects.R` checks targets, fixed-parameter statistics
+and derivatives against stored 1.6.14 values, with tolerances for other
+platforms.
+
+**nwarm and nmain.** The help page asked for `nwarm >= 5` and
+`nmain >= 10`, the code enforced nothing (the old `<<-` lines did not
+work, see NEWS). Now `nmain >= 5` (as the manual) and `nwarm >= 0`, checked
+in `set_algorithm_mcmc()` and in `multi_siena()`. `nwarm > 0` is not
+needed: the warming only updates the proposal covariance matrices from the
+draws of its first half, and with `prevBayes` it was already 0. The loop was
+`1:nwarm`, which for 0 ran `ii = 1, 0`; now `seq_len(nwarm)`. With nmain 5
+the three parts of the main phase have 1, 3 and 1 iterations; below 3 a part
+would run backwards.
+
+**Keeping the tables of an ego (tried, removed).** `NetworkCache::initialize`
+returned at once when the ego and the modification count of the network were
+those of the previous call (all changes of a network increase the count), so
+the tie indicators and configuration tables were kept. Identical results.
+One run each on n = 300 (`bench_large.R` MoM; ML on its network with
+transTrip, cycle3, inPop, outAct, egoX, altX, simX, `n3 = 20`): MoM 9.85 and
+7.45 s before, 6.83 and 8.77 s after (noise); ML 244 -> 236 s. Extended to
+s50 ML, two rounds: transTrip 31.4 / 28.7 s before, 32.8 / 29.8 s after;
+network and behavior 46.5 / 44.9 s before, 51.5 / 46.8 s after. Slower in
+all four, so removed: the same ego with an unchanged network is rare
+(section 15.3), and the check costs more than it saves.
+
+## 25. Speed of the current build: normal against `install_lto()`
+
+Current source (sections 23 and 24 included), built normally (as from CRAN,
+with the AVX2 paths) and with `install_lto()` (LTO, PGO, AVX2; 155 s with 12
+jobs). Models of section 22 (`dev/verify/compare_1614.R`; n = 300:
+`bench_large.R`, n3 200, base and tri). Mains power, turbo on; mean of 2
+rounds, interleaved. The 1.6.14 column is copied from section 22 (not run
+again; another day, so the ratios to it are approximate).
+
+| Model | 1.6.14 (sec. 22) | normal | `install_lto()` | LTO gain |
+|---|---|---|---|---|
+| MoM, s50, transTrip, cycle3, inPop | 6.55 s | 1.94 s (3.4x) | 1.69 s (3.9x) | -13% |
+| network and behaviour | 14.88 s | 5.13 s (2.9x) | 4.05 s (3.7x) | -21% |
+| two networks | 36.92 s | 14.72 s (2.5x) | 11.74 s (3.1x) | -20% |
+| ML (nsub 2, n3 200) | 138.5 s | 36.45 s (3.8x) | 29.90 s (4.6x) | -18% |
+| MoM, 4 processes | 2.49 s | 0.91 s (2.8x) | 0.87 s (2.9x) | -4% |
+| `multi_siena`, 6 groups of 25, nmain 100 | 207.7 s | 53.5 s (3.9x) | 45.8 s (4.5x) | -15% |
+| MoM, n = 300, base | 48.6 s | 7.31 s (6.6x) | 7.00 s (6.9x) | -4% |
+| MoM, n = 300, tri | 136.0 s | 12.35 s (11.0x) | 11.92 s (11.4x) | -3% |
+
+Estimates of the two builds identical in every model (theta and se; for
+`multi_siena` the posterior means). The variation between the two rounds
+was up to 15% (`multi_siena` normal 49.8 and 57.3 s, two networks LTO 10.7
+and 12.8 s), so differences of a few percent are not significant. The normal
+build was slower here than in section 22 for behaviour and two networks
+(4.39 and 13.00 s there), with the same estimates; the changes since then
+made ML faster on s50 (section 23), so most likely the state of the machine.

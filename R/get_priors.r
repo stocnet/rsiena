@@ -84,6 +84,13 @@ get_priors <- function(effects, incidentalBasicRates=FALSE)
 		stop("Either all, or no rate effects should be fixed.")
 	}
 	ratesVary <- !(incidentalBasicRates || rateFixed)
+	## one group (as multi_siena for one data object): all estimated
+	## non-rate effects are varying, there is no eta
+	if (length(unique(effects$group)) == 1)
+	{
+		effects$randomEffects[!effects$basicRate & !effects$fix] <- TRUE
+		effects$randomEffects[effects$fix & !effects$basicRate] <- FALSE
+	}
 	## randomly varying: the rates (unless fixed or incidental) and the
 	## random non-rate effects that are not fixed;
 	## eta: the non-random non-rate effects that are not fixed

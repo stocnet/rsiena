@@ -27,6 +27,7 @@ public:
 	IntLogFunction(AlterFunction * pFunction);
 	virtual ~IntLogFunction();
 
+	using AlterFunction::initialize;
 	virtual void initialize(const Data * pData,
 		State * pState,
 		int period,
