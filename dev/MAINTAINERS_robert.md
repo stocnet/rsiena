@@ -52,6 +52,8 @@ checks is in section 5.
 | 14.3 | Endowment/creation targets of nonlinear effects: tie statistic or change statistic | new effect question | for these effects |
 | 14.4 | `avXAlt` family listed for symmetric networks, always fails | data question | remove the rows? |
 | 14.5 | `cycle4` p=2: statistic sum of sqrt per tie, change statistic of sqrt of total | new effect question | which one? |
+| 14.6 | Primary setting effects: statistic of another kind than the change statistic | definition | which one? |
+| 14.7 | `transRecTrip2`: change statistic is half the change of the statistic | definition | parameter scale |
 
 ## 1. Effect definitions: description, manual and C++ code
 
@@ -1090,3 +1092,26 @@ The manual and `FourCyclesEffect::tieStatistic` define the statistic as
 j. `calculateContribution` gives the change of sqrt(C_i), with C_i the
 number of four-cycles of i. These are different functions, so the
 estimation targets do not match the model. Question: which one is meant?
+
+### 14.6 Primary setting effects: statistic and change statistic
+
+`primCompress` and `nonPCompress` (`PrimaryCompressionEffect.cpp`) have
+change statistics -log((PD - x_i+) / p) and -log((n - 1 - PD) / p) per
+tie inside (outside) the primary setting, but statistics that only count
+these ties (-1 each); the `primDegAct*` effects
+(`PrimarySettingEffect.cpp`) take the primary setting of the start network
+for the statistic and that of the current network for the change. As for
+the setting size effects (13.1), the statistic is of another kind than the
+contributions. The factory also has a `nonPrimary` effect that is not in
+`allEffects.csv` (and whose change statistic would be 0). Question: are
+these definitions intended?
+
+### 14.7 `transRecTrip2`: change statistic half the change of the statistic
+
+The manual and the tie statistic define s_i = sum_{j,h} x_ij x_ih x_hj x_jh,
+which is symmetric in j and h, so a tie i -> a changes it by
+2 sum_h x_ih x_ha x_ah. `calculateContribution` gives FR(a), half of that
+(checked for all 134 changing ties of s501: ratio 0.5). The model is the
+same with the parameter doubled, so estimates of this parameter are twice
+what the manual's statistic implies. Question: halve the statistic (or the
+manual's formula), or double the change statistic?
