@@ -369,7 +369,7 @@ igraphNetworkExtraction <- function(i, data, sims, period, groupName, varName) {
     # test_gof wants the observation:
     original <- data[[groupName]]$depvars[[varName]][,,period+1]
     original[missings] <- 0
-    returnValue <- graph.adjacency(original)
+	returnValue <- graph_from_adjacency_matrix(original) 
   }
   else
   {
