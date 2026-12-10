@@ -37,7 +37,7 @@ sienaDataCreate(..., nodeSets=NULL, getDocumentation=FALSE)
 The function checks that the objects fit, that there is at least one dependent
 variable, and adds various attributes to each variable describing the
 data. If there is more than one nodeSet they must all be specified.\cr
-Function \code{\link{print01Report}} will give a basic description of the data
+Function \code{\link{write_report}} will give a basic description of the data
 object and is a check useful, e.g., for diagnosing problems.
 }
 \value{
@@ -62,7 +62,7 @@ The components of the object are:
 \code{\link{as_nodeset_rsiena}}, \cr
 \code{\link{as_composition_rsiena}}, \code{\link{make_group_rsiena}},
 \code{\link{make_constraint.sienadata}}, \cr
-\code{\link{print01Report}}}
+\code{\link{write_report}}}
 \examples{
 mynet <- as_dependent_rsiena(array(c(s501, s502, s503), dim=c(50, 50, 3)))
 mybeh <- as_dependent_rsiena(s50a, type="behavior")
@@ -79,7 +79,7 @@ mynet2 <- as_dependent_rsiena(
             nodeSet=c("senders", "receivers"))
 (mydata <- make_data_rsiena(mynet1, mynet2, nodeSets=list(senders, receivers)))
 \dontrun{
-print01Report(mydata, modelname = "mydescription")
+write_report(mydata, modelname = "mydescription")
 }
 }
 \keyword{classes}

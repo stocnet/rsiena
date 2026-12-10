@@ -13,6 +13,7 @@
 ^.*\.code-workspace$
 NEWSnew.md
 man/Show.*
+website.r
 ^development$
 ^README\.Rmd$
 ^vignettes/articles$
