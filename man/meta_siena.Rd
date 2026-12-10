@@ -125,9 +125,9 @@ siena08(..., projname = "sienaMeta", bound = 10, alpha = 0.05, maxit=20)
 \author{Ruth Ripley, Tom Snijders}
 
 \seealso{\code{\link{print.sienaMeta}}, \code{\link{funnelPlot}},
-  \code{\link{meta.table}}, \code{\link{iwlsm}},
-  \code{\link{siena}}
-}
+  \code{\link{meta.table}}, \code{\link{combi_sienaFit}}, \code{\link{iwlsm}},
+  \code{\link{siena}}}
+
 \examples{
 \dontrun{
 # A meta-analysis for three groups does not make much sense
@@ -157,6 +157,8 @@ ans.4 <- siena(dataset.4, effects=effects.4, batch=TRUE)
 ans.1
 ans.3
 ans.4
+comb134 <- combi_sienaFit(list(ans.1, ans.3, ans.4), sig=FALSE)
+print(comb134, tf=TRUE)
 meta <- meta_siena(ans.1, ans.3, ans.4)
 print(meta)
 plot(meta, which=2:3, layout = c(2,1))
