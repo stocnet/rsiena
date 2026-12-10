@@ -1,9 +1,14 @@
 ---
-title: "Co-evolution of networks and behaviour"
+title: "Co-evolution of networks and behavior"
 author: "Tom A.B. Snijders and Christian Steglich"
 description: >
   Behaviour as a dependent variable: separate selection from influence,
   check the fit of the model, and interpret influence with influence tables.
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteEngine{knitr::knitr}
+  %\VignetteIndexEntry{Co-evolution of networks and behavior}
+  %\usepackage[UTF-8]{inputenc}
 ---
 
 ```{r setup, include = FALSE}

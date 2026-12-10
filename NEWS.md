@@ -1,4 +1,4 @@
-# RSiena 1.6.15 (2026-11-19)
+# RSiena 1.6.15 (2026-12-10)
 
 ## Package
 
@@ -24,7 +24,7 @@
       a section on documentation and help with introductory reading, 
       one installation section, a citation section that recommends `citation("RSiena")`, 
       and a section about the project and its funding.
-  * New pkgdown website at <https://stocnet.github.io/rsiena/>
+  * New pkgdown website at <https://github.com/stocnet/rsiena/wiki>
     - Configuration is in `pkgdown/_pkgdown.yml`
     - Built using colours taken from the RSiena logo
     - Function overview on the website groups help pages by task:
@@ -40,6 +40,21 @@
     - *Specifying and estimating a model*
     - *Co-evolution of networks and behaviour*
 
+## Functionality
+  * New function `combi_sienaFit` with `print` method.
+  * In auxiliary functions `AC_Moran` and `AC_Geary`,
+    rounding of the final results to 3 decimals was dropped.
+
+## Note about previous bug 
+  * in `RSiena` version 1.3.9 and earlier, 
+    for some (not all!) multivariate data sets and model specifications, 
+    even when a given seed is specified in the algorithm, 
+    there may be estimation results that can be randomly different. 
+    This seems to be not the case any more in version 1.3.10 and later. 
+    Differences were noted for ordered and signed multivariate data. 
+    Perhaps there are no differences in the case of multivariate data 
+    without constraints.
+
 ## Bug corrections
 
   * `set_effect` with a list of effects ignored `include = FALSE`,
@@ -51,6 +66,23 @@
     `make_data_rsiena`, and a range of `Inf`/`-Inf` for that period.
     The range for that period now is `NA`, with no warning
     (`addAttributes.varCovar`). `selectionTables` ignores such periods.
+  * `write_result` with `fileName=""` did not write to the console.
+    This was corrected.
+
+## Coding
+  * condition `(grepl("%>%|\\|>", object))` replaced by 
+    `(grepl("%>%|\\|>", object[[1]]))` everywere (all objects)
+    to allow constructions such as `print(object <- operation)`
+    distributed over 2 or more lines.
+  * In the body of `siena`, added
+    `class(x) <- "sienaAlgorithmSettings"`
+    for component `x` of the `sienaFit` object produced.
+  * In the body of `siena`, also added `nbrNodes` 
+    as a component of `x`. 
+
+## Help files
+  * `igraphNetworkExtraction` in help page for `test_gof_auxiliary`
+    updated for `igraph` version (use `graph_from_adjacency_matrix`).
 
 ## Tests
 
