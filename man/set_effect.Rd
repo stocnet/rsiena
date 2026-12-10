@@ -3,8 +3,7 @@
 \alias{set_effect.sienaEffects}
 \alias{setEffect}
 \title{
-  Function to change the specification of a Siena model
-  by setting various columns in an effects object.
+  Function to change the specification of a Siena model.
 }
 \description{
   This function provides an interface to change the 
@@ -149,6 +148,11 @@ setEffect(x, shortName, parameter = NULL,
    the occurrences of \code{#} in the original effect and function names
    are replaced by this value. If a value for \code{parameter} is not given,
    the current value of the internal effect parameter of this effect is used.
+   
+   If more than one \code{shortNames} are given in \code{set_effect}, 
+   they should be in a list, and keywords \code{parameter}, 
+   \code{effect1}, \code{effect2}, \code{effect3}, 
+   \code{period}, and \code{group} are disregarded.
 }
 \value{
   An object of class \code{\link{sienaEffects}} or
