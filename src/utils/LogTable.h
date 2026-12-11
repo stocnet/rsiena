@@ -26,10 +26,7 @@ private:
 	LogTable();
 	virtual ~LogTable();
 
-	// The single instance of this class
-	static LogTable * lpInstance;
-	// A table storing the logs that have been calculated before;
-	// (ltable[i] = -1 if the log has not been calculated for the number i)
+	// The table of values for 0, ..., LIMIT - 1, filled in the constructor
 
 	double * ltable {};
 };

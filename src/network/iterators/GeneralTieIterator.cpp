@@ -7,6 +7,8 @@
 
 #include <network/iterators/GeneralTieIterator.h>
 
+#include <stdexcept>
+
 namespace siena {
 
 const Set_Operation Set_Operation::UNION = Set_Operation(0);
@@ -40,7 +42,7 @@ GeneralTieIterator::GeneralTieIterator(ITieIterator& iter,
 	} else if (opType == Filter_Operation::KEEP) {
 		calcFilter(iter, filter, true);
 	} else {
-		throw "unsupported operation type";
+		throw std::invalid_argument("unsupported operation type");
 	}
 	lSize = rEntries.size();
 }
@@ -92,10 +94,12 @@ void GeneralTieIterator::init(ITieIterator& iter1, ITieIterator& iter2,
 		calcUnion(iter1, iter2);
 	} else if (opType == Set_Operation::INTERSECTION) {
 		calcIntersection(iter1, iter2);
+	} else if (opType == Set_Operation::SYMDIFF) {
+		calcSymDiff(iter1, iter2);
 	} else if (opType == Set_Operation::SET_MINUS) {
 		calcSetMinus(iter1, iter2);
 	} else {
-		throw "no such set operation implemented";
+		throw std::invalid_argument("no such set operation implemented");
 	}
 }
 
@@ -143,7 +147,7 @@ void GeneralTieIterator::calcIntersection(ITieIterator& iter1,
 		ITieIterator& iter2) {
 	int actorIter1;
 	int actorIter2;
-// calc the union
+// calc the intersection
 	while (iter1.valid() && iter2.valid()) {
 		actorIter1 = iter1.actor();
 		actorIter2 = iter2.actor();
@@ -162,7 +166,7 @@ void GeneralTieIterator::calcIntersection(ITieIterator& iter1,
 void GeneralTieIterator::calcSymDiff(ITieIterator& iter1, ITieIterator& iter2) {
 	int actorIter1;
 	int actorIter2;
-// calc the union
+// calc the symmetric difference
 	while (iter1.valid() && iter2.valid()) {
 		actorIter1 = iter1.actor();
 		actorIter2 = iter2.actor();
@@ -196,7 +200,7 @@ void GeneralTieIterator::calcSetMinus(ITieIterator& iter1,
 		ITieIterator& iter2) {
 	int actorIter1;
 	int actorIter2;
-// calc the union
+// calc the set difference iter1 \ iter2
 	while (iter1.valid() && iter2.valid()) {
 		actorIter1 = iter1.actor();
 		actorIter2 = iter2.actor();

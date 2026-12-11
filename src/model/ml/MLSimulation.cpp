@@ -204,8 +204,6 @@ void MLSimulation::updateProbabilities(Chain * pChain,
 		{
 			counts[pMiniStep->variableId()] ++;
 		}
-		//Rprintf("ValidMinistep %d\n", pVariable->validMiniStep(pMiniStep));
-		//Rf_PrintValue(getMiniStepDF(*pMiniStep));
 		pMiniStep->reciprocalRate(reciprocalTotalRate);
 		pMiniStep->logOptionSetProbability(fastLog(rate * reciprocalTotalRate));
 		pMiniStep->logChoiceProbability(fastLog(probability));
@@ -341,7 +339,6 @@ void MLSimulation::MLStep()
 {
 	int stepType = nextIntWithProbabilities(NBRTYPES, this->lprobabilityArray);
 	int c0 = this->lcurrentPermutationLength;
-//	Rf_PrintValue(getChainDF(*this->pChain()));
 	bool accept = false;
 	this->lproposalProbability = R_NaN;
 
@@ -389,7 +386,6 @@ void MLSimulation::MLStep()
 //	{
 //		this->laborted[stepType]++;
 //	}
-//	Rprintf("%d %d %f\n",stepType, accept, this->lproposalProbability);
 }
 
 /**
@@ -1446,7 +1442,6 @@ bool MLSimulation::insertPermute(int c0)
     // 	{
     // // surely need to delete pLeftMiniStep here too? in fact have quit already if even var and actor
     // are the same as ministep a.
-    // 		Rprintf("should have memory leak\n");
     // 		return false;
     // 	}
     if (pLeftMiniStep->diagonal() ||
@@ -1530,7 +1525,6 @@ bool MLSimulation::insertPermute(int c0)
 
     while (pMiniStep != pMiniStepB)
     {
-		//		Rf_PrintValue(getMiniStepDF(*pMiniStep));
 		interval.push_back(pMiniStep);
 		pMiniStep = pMiniStep->pNext();
     }
@@ -1817,17 +1811,11 @@ bool MLSimulation::insertPermute(int c0)
 			this->lproposalProbability = 1;
 		}
 
-		// 	if(misdat)
-		// 	{
-		// 		Rf_PrintValue(getMiniStepDF(*pLeftMiniStep));
-		// 	}
 		accept =  nextDouble() < this->lproposalProbability;
 
 		this->recordOutcome(*pLeftMiniStep,  accept, INSPERM, misdat);
 		if (misdat)
 		{
-			//	Rprintf("mis %d %f \n", accept, this->lproposalProbability);
-			//Rf_PrintValue(getMiniStepDF(*pLeftMiniStep));
 		}
 
 		if (accept)
@@ -2278,14 +2266,11 @@ bool MLSimulation::deletePermute(int c0)
 
 		if (missdat)
 		{
-			//Rprintf("dat %d %f \n", accept, this->lproposalProbability);
-			//Rf_PrintValue(getMiniStepDF(*pMiniStepA));
 		}
 		if (accept)
 		{
 			// Change the chain permanently
 			//if (missdat)
-			//	Rf_PrintValue(getMiniStepDF(*pMiniStepA));
 			this->pChain()->remove(pMiniStepA);
 			delete pMiniStepA;
 
@@ -2457,9 +2442,6 @@ bool MLSimulation::insertMissing()
 	{
 		sumlprob += pMiniStep->logChoiceProbability() +
 			pMiniStep->logOptionSetProbability();
-//		Rprintf("insert %f %f %f \n",sumlprob,
-//pMiniStep->logChoiceProbability(),
-//			pMiniStep->logOptionSetProbability());
 		mu_new -= pMiniStep->reciprocalRate();
 		sigma2_new -= pMiniStep->reciprocalRate() *
 			pMiniStep->reciprocalRate();
@@ -2526,9 +2508,6 @@ bool MLSimulation::insertMissing()
 
 		sumlprob_new += lospr + lcpr;
 
-//		Rprintf("insert new %f %f %f \n",sumlprob_new,
-//			lospr,
-//			lcpr);
 		if (!this->simpleRates())
 		{
 			mu_new += rr;
@@ -2584,11 +2563,6 @@ bool MLSimulation::insertMissing()
 	}
 
 	// 13.
-//	Rprintf("insert %f %f %f %f %f %f %f %f %f \n", kappaFactor,
-	//	sumlprob_new, sumlprob,
-	//	this->pModel()->insertRandomMissingProbability(),
-	//	pr1, pr3, pr2, choiceLength,
-	//	this->pModel()->deleteRandomMissingProbability());
 
 	this->lproposalProbability =
 		kappaFactor *
@@ -2612,12 +2586,9 @@ bool MLSimulation::insertMissing()
 	this->recordOutcome(*pNewMiniStep, accept, INSMISS, false);
 
 	// 15.
-	//Rprintf("ins %d %f\n", accept, this->lproposalProbability);
-	//Rf_PrintValue(getMiniStepDF(*pNewMiniStep));
 
 	if (accept)
 	{
-		// 	Rf_PrintValue(getMiniStepDF(*pNewMiniStep));
 		this->pChain()->changeInitialState(pDummyMiniStep);
 
 		i = 0;
@@ -2759,9 +2730,6 @@ bool MLSimulation::deleteMissing()
 	{
 		sumlprob += pMiniStep->logChoiceProbability() +
 			pMiniStep->logOptionSetProbability();
-//		Rprintf("delete %f %f %f \n",sumlprob,
-//pMiniStep->logChoiceProbability(),
-//			pMiniStep->logOptionSetProbability());
 		mu_new -= pMiniStep->reciprocalRate();
 		sigma2_new -= pMiniStep->reciprocalRate() *
 			pMiniStep->reciprocalRate();
@@ -2840,8 +2808,6 @@ bool MLSimulation::deleteMissing()
 		double lcpr = fastLog(pVariable->probability(pMiniStep));
 
 		sumlprob_new += lospr + lcpr;
-//	Rprintf("delete new %f %f %f \n",sumlprob_new,
-//lospr, lcpr);
 
 		if (!this->simpleRates())
 		{
@@ -2878,11 +2844,6 @@ bool MLSimulation::deleteMissing()
 	}
 
 	// 11.
-//	Rprintf("delete %f %f %f %f %f %f %f %f %f \n", kappaFactor,
-//		sumlprob_new, sumlprob,
-//		this->pModel()->insertRandomMissingProbability(),
-//		pr1, pr3, pr2, choiceLength,
-//		this->pModel()->deleteRandomMissingProbability());
 	this->lproposalProbability =
 		kappaFactor *
 			fastExp(sumlprob_new - sumlprob) *
@@ -2906,12 +2867,9 @@ bool MLSimulation::deleteMissing()
 
 	// 13.
 	this->recordOutcome(*pMiniStepA, accept, DELMISS, false);
-	//Rprintf("del %d %f\n", accept, this->lproposalProbability);
-	//Rf_PrintValue(getMiniStepDF(*pMiniStepA));
 
 	if (accept)
 	{
-		//	Rf_PrintValue(getMiniStepDF(*pMiniStepA));
 		this->pChain()->changeInitialState(pMiniStepA);
 
 		i = 0;
@@ -3178,21 +3136,6 @@ double MLSimulation::missingBehaviorProbability() const
 
 
 /**
- * Returns the number of acceptances for this steptype.
- */
-//int MLSimulation::acceptances(int stepType) const
-//{
-//	return this->lacceptances[stepType];
-//}
-
-/**
- * Returns the number of rejections for this steptype.
- */
-//int MLSimulation::rejections(int stepType) const
-//{
-//	return this->lrejections[stepType];
-//}
-/**
  * Returns the number of aborted steps for this steptype.
  */
 int MLSimulation::aborts(int stepType) const
@@ -3255,7 +3198,6 @@ void MLSimulation::createEndStateDifferences()
 	const Data * pData = this->pData();
 	int period = this->period();
 
-//	Rf_PrintValue(getChainDF(*this->pChain()));
 	// Create the required ministeps
 
 	for (unsigned variableIndex = 0;
@@ -3289,57 +3231,29 @@ void MLSimulation::createEndStateDifferences()
 						(!iter2.valid() || iter1.actor() < iter2.actor()))
 					{
 						if (!pNetworkData->structural(i, iter1.actor(),
-								period + 1)
-							//	|| !pNetworkData->structural(i, iter1.actor(),
-							//	period + 1)
-							)
+								period + 1))
 						{
-							NetworkChange * pMiniStep =
+							this->pChain()->addEndStateDifference(
 								new NetworkChange(pNetworkData,
 									i,
-									iter1.actor(), false);
-							//	if (!pNetworkData->missing(i, iter1.actor(),
-							//		period + 1))
-							//{
-							//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
-								//}
-							this->pChain()->addEndStateDifference(pMiniStep);
-
-							iter1.next();
-							//	Rf_PrintValue(getMiniStepDF(
-							//		*this->lendStateDifferences.back()));
+									iter1.actor(), false));
 						}
-						else
-						{
-							// create step in structural subchain?
-						}
+						// (for a structural tie the iterator was not
+						// advanced: endless loop, as in Chain::connect)
+						iter1.next();
 					}
 					else if (iter2.valid() &&
 						(!iter1.valid() || iter2.actor() < iter1.actor()))
 					{
 						if (!pNetworkData->structural(i, iter2.actor(),
-								period + 1)
-							//	|| !pNetworkData->structural(i, iter2.actor(),
-							// period + 1)
-							)
+								period + 1))
 						{
 							this->pChain()->addEndStateDifference(
-							//	this->lendStateDifferences.push_back(
 								new NetworkChange(pNetworkData,
 									i,
 									iter2.actor(), false));
-							//	if (!pNetworkData->missing(i, iter2.actor(),
-							//			period + 1))
-							//{
-							//	Rf_PrintValue(getMiniStepDF(
-							//			*this->lendStateDifferences.back()));
-								//}
-							iter2.next();
 						}
-						else
-						{
-							// create step in structural subchain?
-						}
+						iter2.next();
 					}
 					else
 					{
@@ -3366,34 +3280,23 @@ void MLSimulation::createEndStateDifferences()
 					singleChange = -1;
 				}
 
+				// actor i (the loop counter j was used before; behavior
+				// structural values are not set from R, so no difference)
+				if (pBehaviorData->structural(period + 1, i))
+				{
+					continue;
+				}
 				for (int j = 0; j < delta; j++)
 				{
-					if (!pBehaviorData->structural(period + 1, j)
-						//|| !pBehaviorData->structural(period, j + 1)
-						)
-
-					{
-						this->pChain()->addEndStateDifference(
-							//this->lendStateDifferences.push_back(
-							new BehaviorChange(pBehaviorData,
-								i,
-								singleChange));
-						//			Rprintf(" %d %d in beh\n", i, singleChange);
-						//			Rf_PrintValue(getMiniStepDF(
-						//					*this->lendStateDifferences.back()));
-					}
-					else
-					{
-						// create step in structural subchain?
-					}
+					this->pChain()->addEndStateDifference(
+						new BehaviorChange(pBehaviorData,
+							i,
+							singleChange));
 				}
 			}
 		}
 	}
-	// Rprintf("xx %d %d %d end create end state diff\n",
-	// 	this->lendStateDifferences.size(), period, this->pChain()->ministepCount() - 1);
 }
-
 
 /**
  * Calculates whether toggling a ministep affects the small neighbourhood of the
@@ -3465,6 +3368,7 @@ bool MLSimulation::neighbourhoodChange(MiniStep * pMiniStep1,
 								tieValue(ego,ego1))
 							{
 								net = true;
+								break;
 							}
 						}
 					}

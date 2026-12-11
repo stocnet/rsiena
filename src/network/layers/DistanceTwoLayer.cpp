@@ -50,7 +50,7 @@ void DistanceTwoLayer::onTieIntroductionEvent(const Network& rNetwork,
 	if (rNetwork.isOneMode()) {
 		modify2PathCountOneMode(rNetwork, ego, alter, 1);
 	} else {
-		modify2PathCountTwoMode(rNetwork, ego, alter, -1);
+		modify2PathCountTwoMode(rNetwork, ego, alter, 1); // was -1
 	}
 }
 

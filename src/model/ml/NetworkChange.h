@@ -52,6 +52,7 @@ public:
 	virtual MiniStep * createCopyMiniStep() const;
 
 private:
+	bool hasTie() const;
 	// The longitudinal data object for the corresponding network variable
 	NetworkLongitudinalData * lpData;
 

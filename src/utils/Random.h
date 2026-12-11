@@ -57,8 +57,6 @@ int nextIntWithProbabilities(int n, const double * p);
 double normalDensity(double value, double mean, double standardDeviation,
 	int log);
 
-//void storeState();
-//void restoreState();
 
 
 /**

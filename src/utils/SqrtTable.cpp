@@ -22,12 +22,6 @@ namespace siena
 const int LIMIT = 1000;
 
 
-// Nullify the pointer to the single instance so we can allocate it
-// on demand.
-
-SqrtTable * SqrtTable::lpInstance = 0;
-
-
 /**
  * Returns the only instance of the SqrtTable class. The instance
  * is allocated on demand.
@@ -75,13 +69,10 @@ double SqrtTable::sqrt(int i)
 {
 	double root = 0;
 
-	if (i < LIMIT)
+	// all entries are filled in the constructor; outside the table compute
+	// directly (a negative argument used to be read before the table)
+	if (i >= 0 && i < LIMIT)
 	{
-		if (this->ltable[i] < 0)
-		{
-			this->ltable[i] = std::sqrt((double) i);
-		}
-
 		root = this->ltable[i];
 	}
 	else

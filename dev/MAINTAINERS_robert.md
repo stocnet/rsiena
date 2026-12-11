@@ -990,6 +990,13 @@ to 1 and the total to 1, while the probability of the one permitted alter
 - `PrimaryLayer::onTieIntroductionEvent` passes `-1` for two-mode networks
   where `+1` is meant; both two-mode functions throw "not implemented", so
   it has no effect. Remove the two-mode branches?
+- `DiffusionEffectValueTable` (`model/variables`) is never used (no file
+  creates one). Remove it?
+- `DistanceTwoLayer::onTieIntroductionEvent` had the same `-1` for two-mode
+  networks (now `1`); unreachable, because distance-two layers are only made
+  for one-mode networks.
+- `CommonNeighborIterator::reset` does not skip non-matching actors; the
+  method has no callers.
 
 ### 13.4 `HigherFilter`: the symmetric case looks reversed
 

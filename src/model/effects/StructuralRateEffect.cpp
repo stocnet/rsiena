@@ -31,37 +31,25 @@ StructuralRateEffect::StructuralRateEffect(const NetworkVariable * pVariable,
 	this->lpVariable = pVariable;
 	this->ltype = type;
 
-	double possibleDegree = std::max(this->lpVariable->n(),
+	int possibleDegree = std::max(this->lpVariable->n(),
 		this->lpVariable->m());
-	if (this->ltype == INVERSE_OUT_DEGREE_RATE)
+	double (*pFunction)(int) = identity;
+	switch (this->ltype)
 	{
-		this->lpTable = new EffectValueTable(possibleDegree, invertor);
+		case INVERSE_OUT_DEGREE_RATE:
+		case INVERSE_IN_DEGREE_RATE:
+		case INVERSE_RECIPROCAL_DEGREE_RATE:
+			pFunction = invertor;
+			break;
+		case LOG_OUT_DEGREE_RATE:
+		case LOG_IN_DEGREE_RATE:
+		case LOG_RECIPROCAL_DEGREE_RATE:
+			pFunction = logarithmer;
+			break;
+		default:
+			break;
 	}
-	else if (this->ltype == LOG_OUT_DEGREE_RATE)
-	{
-		this->lpTable = new EffectValueTable(possibleDegree, logarithmer);
-	}
-    else if (this->ltype == INVERSE_IN_DEGREE_RATE)
-	{
-		this->lpTable = new EffectValueTable(possibleDegree, invertor);
-	}
-	else if (this->ltype == LOG_IN_DEGREE_RATE)
-	{
-		this->lpTable = new EffectValueTable(possibleDegree, logarithmer);
-}	
-    else if (this->ltype == INVERSE_RECIPROCAL_DEGREE_RATE)
-	{
-		this->lpTable = new EffectValueTable(possibleDegree, invertor);
-	}
-	else if (this->ltype == LOG_RECIPROCAL_DEGREE_RATE)
-	{
-		this->lpTable = new EffectValueTable(possibleDegree, logarithmer);
-}	
-	else
-	{
-		this->lpTable = new EffectValueTable(possibleDegree, identity);
-	}
-
+	this->lpTable = new EffectValueTable(possibleDegree, pFunction);
 	this->lpTable->parameter(parameter);
 }
 

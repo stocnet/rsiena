@@ -93,7 +93,7 @@ EffectInfo::EffectInfo(string variableName,
 /**
  * Returns the name of the dependent variable this effect is associated with.
  */
-string EffectInfo::variableName() const
+const string & EffectInfo::variableName() const
 {
 	return this->lvariableName;
 }
@@ -130,12 +130,12 @@ double EffectInfo::internalEffectParameter() const
 /**
  * Returns the name of this effect specifying its semantics.
  */
-string EffectInfo::effectName() const
+const string & EffectInfo::effectName() const
 {
 	return this->leffectName;
 }
 
-string EffectInfo::effectType() const
+const string & EffectInfo::effectType() const
 {
 	return this->leffectType;
 }
@@ -146,7 +146,7 @@ string EffectInfo::effectType() const
  * if any. If the effect has two such interactions, this method returns one
  * of them.
  */
-string EffectInfo::interactionName1() const
+const string & EffectInfo::interactionName1() const
 {
 	return this->linteractionName1;
 }
@@ -156,7 +156,7 @@ string EffectInfo::interactionName1() const
  * Returns the name of the other variable or covariate this effect interacts with,
  * if the effect has two such interactions.
  */
-string EffectInfo::interactionName2() const
+const string & EffectInfo::interactionName2() const
 {
 	return this->linteractionName2;
 }
@@ -166,7 +166,7 @@ string EffectInfo::interactionName2() const
  * Returns the type of rate effect of this effect. Blank if not a rate effect,
  * values "structural" or "covariate".
  */
-string EffectInfo::rateType() const
+const string & EffectInfo::rateType() const
 {
 	return this->lrateType;
 }

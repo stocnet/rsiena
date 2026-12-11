@@ -24,12 +24,8 @@ namespace siena
 // ----------------------------------------------------------------------------
 
 class Network;
-// class BehaviorVariable;
 class ConstantCovariate;
 class ChangingCovariate;
-// class NetworkVariable;
-
-// Remove: class DiffusionEffectValueTable;
 
 // ----------------------------------------------------------------------------
 // Section: Class definition

@@ -42,14 +42,14 @@ public:
 
 	void parameter(double value);
 
-	std::string variableName() const;
-	std::string effectName() const;
-	std::string effectType() const;
+	const std::string & variableName() const;
+	const std::string & effectName() const;
+	const std::string & effectType() const;
 	double parameter() const;
 	double internalEffectParameter() const;
-	std::string interactionName1() const;
-	std::string interactionName2() const;
-	std::string rateType() const;
+	const std::string & interactionName1() const;
+	const std::string & interactionName2() const;
+	const std::string & rateType() const;
 	const EffectInfo * pEffectInfo1() const;
 	const EffectInfo * pEffectInfo2() const;
 	const EffectInfo * pEffectInfo3() const;

@@ -24,8 +24,6 @@
 #include "utils/Random.h"
 #include "utils/Utils.h"
 #include <Rinternals.h>
-#include <R_ext/Print.h>
-#include <R_ext/Arith.h>
 #include "BehaviorVariable.h"
 #include "data/BehaviorLongitudinalData.h"
 #include "model/EpochSimulation.h"
@@ -38,13 +36,11 @@
 #include "model/ml/Chain.h"
 #include "model/ml/MiniStep.h"
 #include "model/ml/BehaviorChange.h"
-#include <Rinternals.h>
 
 using namespace std;
 
 namespace siena
 {
-SEXP getMiniStepDF(const MiniStep& miniStep);
 
 /**
  * Creates a new behavior variable for the given observed data.
@@ -282,13 +278,11 @@ void BehaviorVariable::setLeaverBack(const SimulationActorSet * pActorSet,
 {
 	if (pActorSet == this->pActorSet())
 	{
-		// Reset ties from the given actor to values at start
+		// Reset the value of the given actor to the value at the start
+		// (this was done n times in a loop over the actors)
 
-		for (int i = 0; i < this->n(); i++)
-		{
-			this->lvalues[actor] =	this->lpData->value(this->period(), actor);
-			this->lmodificationCount++;
-		}
+		this->lvalues[actor] = this->lpData->value(this->period(), actor);
+		this->lmodificationCount++;
 	}
 }
 
@@ -351,7 +345,7 @@ void BehaviorVariable::makeChange(int actor)
 
 		// Make the change
 		this->lvalues[actor] += difference;
-	this->lmodificationCount++;
+		this->lmodificationCount++;
 
 		// Update the distance from the observed data at the beginning of the
 		// period. Actors with missing values at any of the endpoints of the
@@ -410,7 +404,6 @@ void BehaviorVariable::calculateProbabilities(int actor)
 	if (this->pSimulation()->pModel()->needChangeContributions())
 	{
 		this->lpChangeContribution = new map<const EffectInfo *, vector<double> >();
-// used to be:   >[evaluationEffectCount+endowmentEffectCount+creationEffectCount];
 		for (unsigned i = 0; i < evaluationEffectCount; i++)
 		{
 			vector<double> vec(3,0);
@@ -752,10 +745,6 @@ void BehaviorVariable::accumulateScores(int difference,
 		i < this->pEvaluationFunction()->rEffects().size();
 		i++)
 	{
-// 		if (difference == 1) no change, but not initialised
-// 		{
-// 			this->levaluationEffectContribution[difference][i] = 0;
-// 		}
 		Effect * pEffect = this->pEvaluationFunction()->rEffects()[i];
 		double score = this->levaluationEffectContribution[difference][i];
 		if (upPossible)
@@ -784,14 +773,6 @@ void BehaviorVariable::accumulateScores(int difference,
 		i < this->pEndowmentFunction()->rEffects().size();
 		i++)
 	{
-// 		if (difference == 1) // no change, but not initialised
-// 		{
-// 			this->lendowmentEffectContribution[difference][i] = 0;
-// 		}
-// 		if (difference == 2) // up has no effect on endowment function
-// 		{
-// 			this->lendowmentEffectContribution[difference][i] = 0;
-// 		}
 		Effect * pEffect = this->pEndowmentFunction()->rEffects()[i];
 		double score = 0;
 
@@ -917,233 +898,76 @@ double BehaviorVariable::probability(MiniStep * pMiniStep)
  */
 void BehaviorVariable::accumulateDerivatives() const
 {
-	int totalEvaluationEffects = this->pEvaluationFunction()->rEffects().size();
-	int totalEndowmentEffects = this->pEndowmentFunction()->rEffects().size();
-	int totalCreationEffects = this->pCreationFunction()->rEffects().size();
-	int totalEffects =
-		totalEvaluationEffects + totalEndowmentEffects + totalCreationEffects;
-	int firstCreationIndex = totalEvaluationEffects + totalEndowmentEffects;
-	Effect * pEffect1;
-	Effect * pEffect2;
-	double derivative;
-	double * product = new double[totalEffects];
-	double contribution1 = 0.0;
-	double contribution2 = 0.0;
-
-	for (int effect1 = 0; effect1 < totalEffects; effect1++)
+	// All effects in one list: evaluation, endowment, creation. For each the
+	// contributions to a decrease (evaluation and endowment) and to an
+	// increase (evaluation and creation).
+	const vector<Effect *> & rEvaluation = this->pEvaluationFunction()->rEffects();
+	const vector<Effect *> & rEndowment = this->pEndowmentFunction()->rEffects();
+	const vector<Effect *> & rCreation = this->pCreationFunction()->rEffects();
+	int totalEffects = rEvaluation.size() + rEndowment.size() + rCreation.size();
+	vector<const EffectInfo *> infos(totalEffects);
+	vector<const double *> down(totalEffects, nullptr);
+	vector<const double *> up(totalEffects, nullptr);
+	int k = 0;
+	for (unsigned i = 0; i < rEvaluation.size(); i++, k++)
 	{
-		product[effect1] = 0.0;
-		int endowment1 = effect1 - totalEvaluationEffects;
-		int creation1 = effect1 - firstCreationIndex;
+		infos[k] = rEvaluation[i]->pEffectInfo();
+		down[k] = &this->levaluationEffectContribution[0][i];
+		up[k] = &this->levaluationEffectContribution[2][i];
+	}
+	for (unsigned i = 0; i < rEndowment.size(); i++, k++)
+	{
+		infos[k] = rEndowment[i]->pEffectInfo();
+		down[k] = &this->lendowmentEffectContribution[0][i];
+	}
+	for (unsigned i = 0; i < rCreation.size(); i++, k++)
+	{
+		infos[k] = rCreation[i]->pEffectInfo();
+		up[k] = &this->lcreationEffectContribution[2][i];
+	}
+	const bool upPossible = this->lupPossible;
+	const bool downPossible = this->ldownPossible;
 
-		if (effect1 < totalEvaluationEffects)
+	// The expected contribution of each effect.
+	vector<double> product(totalEffects, 0.0);
+	for (int e = 0; e < totalEffects; e++)
+	{
+		if (upPossible && up[e])
 		{
-			pEffect1 = this->pEvaluationFunction()->rEffects()[effect1];
+			product[e] += *up[e] * this->lprobabilities[2];
 		}
-		else if (effect1 < firstCreationIndex)
+		if (downPossible && down[e])
 		{
-			pEffect1 = this->pEndowmentFunction()->rEffects()[endowment1];
+			product[e] += *down[e] * this->lprobabilities[0];
 		}
-		else
+		if (R_IsNaN(product[e]) && onRThread())
 		{
-			pEffect1 = this->pCreationFunction()->rEffects()[creation1];
-		}
-
-		if (this->lupPossible)
-		{
-			if (effect1 < totalEvaluationEffects)
-			{
-				product[effect1] +=
-					this->levaluationEffectContribution[2][effect1] *
-					this->lprobabilities[2];
-				if (R_IsNaN(product[effect1]) && onRThread())
-				{
-					Rprintf("eval up effect 1 %d %f %f \n", effect1,
-						this->levaluationEffectContribution[2][effect1],
-						this->lprobabilities[2]);
-				}
-			}
-			else if (effect1 >= firstCreationIndex)
-			{
-				product[effect1] +=
-					this->lcreationEffectContribution[2][creation1] *
-					this->lprobabilities[2];
-
-				if (R_IsNaN(product[effect1]) && onRThread())
-				{
-					Rprintf("creation up effect 1 %d %f %f \n",
-						effect1,
-						this->lcreationEffectContribution[2][creation1],
-						this->lprobabilities[2]);
-				}
-			}
-		}
-		if (this->ldownPossible)
-		{
-			if (effect1 < totalEvaluationEffects)
-			{
-				product[effect1] +=
-					this->levaluationEffectContribution[0][effect1] *
-					this->lprobabilities[0];
-				if (R_IsNaN(product[effect1]) && onRThread())
-				{
-					Rprintf("eval down effect 1 %d %f %f \n", effect1,
-						this->levaluationEffectContribution[0][effect1],
-						this->lprobabilities[0]);
-				}
-			}
-			else if (effect1 < firstCreationIndex)
-			{
-				product[effect1] +=
-					this->lendowmentEffectContribution[0][endowment1] *
-					this->lprobabilities[0];
-				if (R_IsNaN(product[effect1]) && onRThread())
-				{
-					Rprintf("endow down effect 1 %d %d%f %f \n", effect1,
-						endowment1,
-						this->lendowmentEffectContribution[0][endowment1],
-						this->lprobabilities[0]);
-				}
-			}
-		}
-		for (int effect2 = effect1; effect2 < totalEffects; effect2++)
-		{
-			int endowment2 = effect2 - totalEvaluationEffects;
-			int creation2 = effect2 - firstCreationIndex;
-
-			derivative = 0.0;
-
-			if (effect2 < totalEvaluationEffects)
-			{
-				pEffect2 = this->pEvaluationFunction()->rEffects()[effect2];
-			}
-			else if (effect2 < firstCreationIndex)
-			{
-				pEffect2 = this->pEndowmentFunction()->rEffects()[endowment2];
-			}
-			else
-			{
-				pEffect2 = this->pCreationFunction()->rEffects()[creation2];
-			}
-
-			if (this->ldownPossible &&
-				effect1 < firstCreationIndex &&
-				effect2 < firstCreationIndex)
-			{
-				if (effect1 < totalEvaluationEffects)
-				{
-					contribution1 =
-						this->levaluationEffectContribution[0][effect1];
-				}
-				else
-				{
-					contribution1 =
-						this->lendowmentEffectContribution[0][endowment1];
-				}
-
-				if (effect2 < totalEvaluationEffects)
-				{
-					contribution2 =
-						this->levaluationEffectContribution[0][effect2];
-				}
-				else
-				{
-					contribution2 =
-						this->lendowmentEffectContribution[0][endowment2];
-				}
-
-				derivative -=
-					contribution1 * contribution2 *	this->lprobabilities[0];
-			}
-
-			if (this->lupPossible &&
-				(effect1 < totalEvaluationEffects ||
-					effect1 >= firstCreationIndex) &&
-				(effect2 < totalEvaluationEffects ||
-					effect2 >= firstCreationIndex))
-			{
-				if (effect1 < totalEvaluationEffects)
-				{
-					contribution1 =
-						this->levaluationEffectContribution[2][effect1];
-				}
-				else
-				{
-					contribution1 =
-						this->lcreationEffectContribution[2][creation1];
-				}
-
-				if (effect2 < totalEvaluationEffects)
-				{
-					contribution2 =
-						this->levaluationEffectContribution[2][effect2];
-				}
-				else
-				{
-					contribution2 =
-						this->lcreationEffectContribution[2][creation2];
-				}
-
-				derivative -=
-					contribution1 * contribution2 *	this->lprobabilities[2];
-			}
-
-			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(), derivative);
+			Rprintf("accumulateDerivatives: effect %d is NaN\n", e + 1);
 		}
 	}
 
-	for (int effect1 = 0; effect1 < totalEffects; effect1++)
+	// Each pair gets minus the expected product of the contributions, plus
+	// the product of the expected contributions. (Two loops over the pairs
+	// before; addDerivative adds per pair, so the order is the same.)
+	for (int e1 = 0; e1 < totalEffects; e1++)
 	{
-		int endowment1 = effect1 - totalEvaluationEffects;
-		int creation1 = effect1 - firstCreationIndex;
-
-		for (int effect2 = effect1; effect2 < totalEffects; effect2++)
+		for (int e2 = e1; e2 < totalEffects; e2++)
 		{
-			int endowment2 = effect2 - totalEvaluationEffects;
-			int creation2 = effect2 - firstCreationIndex;
-
-			if (effect1 < totalEvaluationEffects)
+			double derivative = 0.0;
+			if (downPossible && down[e1] && down[e2])
 			{
-				pEffect1 = this->pEvaluationFunction()->rEffects()[effect1];
+				derivative -= *down[e1] * *down[e2] * this->lprobabilities[0];
 			}
-			else if (effect1 < firstCreationIndex)
+			if (upPossible && up[e1] && up[e2])
 			{
-				pEffect1 = this->pEndowmentFunction()->rEffects()[endowment1];
+				derivative -= *up[e1] * *up[e2] * this->lprobabilities[2];
 			}
-			else
-			{
-				pEffect1 = this->pCreationFunction()->rEffects()[creation1];
-			}
-
-			if (effect2 < totalEvaluationEffects)
-			{
-				pEffect2 = this->pEvaluationFunction()->rEffects()[effect2];
-			}
-			else if (effect2 < firstCreationIndex)
-			{
-				pEffect2 = this->pEndowmentFunction()->rEffects()[endowment2];
-			}
-			else
-			{
-				pEffect2 = this->pCreationFunction()->rEffects()[creation2];
-			}
-
-			if (R_IsNaN(product[effect1]) && onRThread())
-			{
-				Rprintf("effect 1 %d \n", effect1);
-			}
-			if (R_IsNaN(product[effect2]) && onRThread())
-			{
-				Rprintf("effect2 %d \n", effect2);
-			}
-			this->pSimulation()->addDerivative(pEffect1->pEffectInfo(),
-				pEffect2->pEffectInfo(), product[effect1] * product[effect2]);
+			this->pSimulation()->addDerivative(infos[e1], infos[e2], derivative);
+			this->pSimulation()->addDerivative(infos[e1], infos[e2],
+				product[e1] * product[e2]);
 		}
 	}
-	delete[] product;
 }
-
 /**
  * Returns whether applying the given ministep on the current state of this
  * variable would be valid with respect to all constraints. One can disable

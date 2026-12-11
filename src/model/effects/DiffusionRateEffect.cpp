@@ -40,7 +40,10 @@ namespace siena
 DiffusionRateEffect::DiffusionRateEffect(const EffectInfo* pEffectInfo)
     : BehaviorRateEffect(pEffectInfo)
 {
-    // Nothing else needed here; everything is set up in initialize
+    // The network and covariates are set in initialize
+    this->lpConstantCovariate = 0;
+    this->lpChangingCovariate = 0;
+    this->lpNetwork = 0;
 }
 
 /**
@@ -81,43 +84,6 @@ void DiffusionRateEffect::initialize(
 }
 
 
-// /**
-//  * Constructor.
-//  * @param[in] pNetwork the network this effect depends on
-//  * @param[in] pBehaviorVariable the behavior variable this effect depends on
-//  * @param[in] pConstantCovariate the covariate this effect depends on
-//  * @param[in] pChangingCovariate the changing covariate this effect depends on
-//  * @param[in] effectName the name of this effect
-//  * @param[in] parameter the statistical parameter of this effect
-//  * @param[in] internalEffectParameter the internal effect parameter
-//  */
-// DiffusionRateEffect::DiffusionRateEffect(const EffectInfo* pEffectInfo,
-//     const Network * pNetwork,
-//     const BehaviorVariable * pBehaviorVariable,
-//     const ConstantCovariate * pConstantCovariate,
-//     const ChangingCovariate * pChangingCovariate,
-//     string effectName,
-//     double parameter,
-//     double internalEffectParameter) : Effect(pEffectInfo)
-// {
-//     this->lpNetwork = pNetwork;
-//     this->lpBehaviorVariable = pBehaviorVariable;
-//     this->lpChangingCovariate = pChangingCovariate;
-//     this->lpConstantCovariate = pConstantCovariate;
-//     this->leffectName = effectName;
-//     this->lparameter = parameter;
-//     this->lparameter = round(internalEffectParameter);
-//     this->labsInternalEffectParameter = std::abs(this->lparameter);
-//     this->linternalNonZero = (this->lparameter != 0);
-
-//     if ((effectName == "infectCovar") && (this->lparameter < 0))
-//     {
-//         throw logic_error("Negative internal parameter not permitted for effect "+effectName);
-//     }
-// }
-
-
-
 double DiffusionRateEffect::proximityValue(const Network* pNetwork, int i)
 {
     throw std::logic_error("proximityValue not implemented for this effect type.");
@@ -137,25 +103,6 @@ double DiffusionRateEffect::applyThreshold(double value, int numInfectedAlter, i
     return capAtThreshold ? std::min<double>(value, absThreshold) : value;
 }
 
-// double DiffusionRateEffect::applyThreshold(double value, int numInfectedAlter) const
-// {
-//     if (this->linternalNonZero)
-//     {
-//         if (numInfectedAlter < this->labsInternalEffectParameter)
-//         {
-//             value = 0;
-//         }
-//         else if (this->lparameter < 0)
-//         {
-//             if (value > this->labsInternalEffectParameter)
-//             {
-//                 value = this->labsInternalEffectParameter;
-//             }
-//         }
-//     }
-//     return value;
-// }
-
 /**
  * Returns the rate contribution (for scores and statistics calculation).
  * Simple transformer: just returns the proximity value.
@@ -164,23 +111,5 @@ double DiffusionRateEffect::calculateContribution(int i)
 {
     return this->proximityValue(this->lpNetwork, i);
 }
-
-// /**
-//  * Stores the internal effect parameter for the diffusion rate effect.
-//  */
-// void DiffusionRateEffect::setInternalEffectParameter(int parValue)
-// {
-//     this->lparameter = parValue;
-//     this->labsInternalEffectParameter = std::abs(this->lparameter);
-//     this->linternalNonZero = (this->lparameter != 0);
-// }
-
-// /**
-//  * Returns the internal effect parameter for the diffusion rate effect.
-//  */
-// int DiffusionRateEffect::getInternalEffectParameter() const
-// {
-//     return this->lparameter;
-// }
 
 }

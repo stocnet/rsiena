@@ -21,12 +21,6 @@ namespace siena
 const int LIMIT = 1000;
 
 
-// Nullify the pointer to the single instance so we can allocate it
-// on demand.
-
-LogTable * LogTable::lpInstance = 0;
-
-
 /**
  * Returns the only instance of the LogTable class. The instance
  * is allocated on demand.
@@ -76,13 +70,11 @@ double LogTable::log(int i)
 {
 	double log = 0;
 
-	if (i < LIMIT)
+	// all entries are filled in the constructor (log(0) is taken as 0);
+	// outside the table compute directly (a negative argument used to be read
+	// before the table)
+	if (i >= 0 && i < LIMIT)
 	{
-		if (this->ltable[i] < 0)
-		{
-			this->ltable[i] = std::log((double) i);
-		}
-
 		log = this->ltable[i];
 	}
 	else

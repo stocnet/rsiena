@@ -249,10 +249,6 @@ private:
 	// this iteration
 	bool lneedDerivatives {};
 
-	// indicates whether we need to store the change contributions on
-	// the ministeps
-	bool lneedChangeContributions {};
-
 	// indicates whether we need to match Siena3 in use of random variables
 	// and score calculations
 	bool lparallelRun {};

@@ -26,7 +26,7 @@ NamedObject::NamedObject(std::string name)
 /**
  * Returns the name of this object.
  */
-std::string NamedObject::name() const
+const std::string & NamedObject::name() const
 {
 	return this->lname;
 }

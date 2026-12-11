@@ -25,7 +25,7 @@ class NamedObject
 public:
 	NamedObject(std::string name);
 
-	std::string name() const;
+	const std::string & name() const;
 
 private:
 	// The name of this object

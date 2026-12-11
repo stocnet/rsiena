@@ -26,11 +26,7 @@ private:
 	SqrtTable();
 	virtual ~SqrtTable();
 
-	// The single instance of this class
-	static SqrtTable * lpInstance;
-
-	// A table storing the square roots that have been calculated before
-	// (ltable[i] = -1 if the root has not been calculated for the number i)
+	// The table of values for 0, ..., LIMIT - 1, filled in the constructor
 
 	double * ltable {};
 };

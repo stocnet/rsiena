@@ -215,7 +215,7 @@ double ContinuousVariable::totalFunctionContribution(int actor) const
 	{
 		ContinuousEffect * pEffect =
 			(ContinuousEffect *) pFunction->rEffects()[i];
-        contribution += pEffect->coefficient() * leffectContribution[actor][i];
+		contribution += pEffect->coefficient() * leffectContribution[actor][i];
 	}
 
 	return contribution;
@@ -227,8 +227,7 @@ double ContinuousVariable::totalFunctionContribution(int actor) const
  * simulation.
  */
 void ContinuousVariable::accumulateScores(const vector<double> &actorMeans,
-	                                const vector<double> &actorErrors,
-									double dt)
+	const vector<double> &actorErrors, double dt)
 {
 	const SdeSimulation * sde = this->pSimulation()->pSdeSimulation();
 	double a = sde->feedbackParameter();
@@ -244,11 +243,7 @@ void ContinuousVariable::accumulateScores(const vector<double> &actorMeans,
 		errorxerror += actorErrors[actor] * actorErrors[actor];
 	}
 
-	vector<double> bxeffects(this->n()); // inner product
-	for (int actor = 0; actor < this->n(); actor++) 
-	{
-		bxeffects[actor]= 0;
-	}
+	vector<double> bxeffects(this->n(), 0.0); // inner product
 	for (unsigned i = 0; i < this->pFunction()->rEffects().size(); i++)
 	{
 		Effect * pEffect = this->pFunction()->rEffects()[i];

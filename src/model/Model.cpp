@@ -50,9 +50,9 @@ Model::Model()
 	this->ldeletePermuteProbability = 0;
 	this->linsertRandomMissingProbability = 0;
 	this->ldeleteRandomMissingProbability = 0;
-    this->llocalML = false;
+	this->llocalML = false;
 	this->lsimpleRates = 0;
-	this->lneedChangeContributions2 =false;
+	this->lneedChangeContributions2 = false;
 	this->lnormalizeSettingsRates = false;
 }
 
@@ -442,8 +442,7 @@ void Model::settingRateParameter(NetworkLongitudinalData * pNetworkData,
 	if (!this->lsettingRateParameters[pNetworkData][setting])
 	{
 		double * array =
-			//	new double[pDependentVariableData->observationCount() - 1];
-			new double[pNetworkData->observationCount() ];
+			new double[pNetworkData->observationCount()];
 
 		// The default basic rate is 1.
 
@@ -476,8 +475,12 @@ double Model::settingRateParameter(NetworkLongitudinalData * pNetworkData,
 	if (iter != this->lsettingRateParameters.end())
 	{
 		std::map<string, double *>::const_iterator
-		iter1 = iter->second.find(setting);
-		value = iter1->second[period];
+			iter1 = iter->second.find(setting);
+		// (iter1 was used without this check)
+		if (iter1 != iter->second.end())
+		{
+			value = iter1->second[period];
+		}
 	}
 
 	return value;
@@ -760,16 +763,14 @@ int Model::targetChange(const Data * pData, int period) const
  */
 void Model::chainStore(const Chain& chain, int periodFromStart)
 {
-//	Rprintf(" %d %d\n", this->lchainStore.size(), periodFromStart);
 	if (this->lchainStore.size() == 0)
 	{
-//	Rprintf(" %d\n", this->lnumberOfPeriods);
 		this->setupChainStore(this->lnumberOfPeriods);
 	}
 	// make a copy of the chain
 	Chain * pChain = chain.copyChain();
 
-    this->lchainStore[periodFromStart].push_back(pChain);
+	this->lchainStore[periodFromStart].push_back(pChain);
 }
 
 

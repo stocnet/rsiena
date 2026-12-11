@@ -96,12 +96,12 @@ double SusceptibilityEffect::proximityValue(const Network* pNetwork, int i)
     double rawStatistic = (egoDenom > 1) ? totalAlterValue / egoDenom : totalAlterValue;
 
     if (this->lIsSusceptAvCovar)
-        {
-            // Safe to execute without checking for total nulls because the constructor guaranteed validity!
-            rawStatistic *= this->lpChangingCovariate ? 
-                            this->lpChangingCovariate->value(i, this->period()) : 
-                            this->lpConstantCovariate->value(i);
-        }
+    {
+        // initialize checked that the covariate exists
+        rawStatistic *= this->lpChangingCovariate ?
+            this->lpChangingCovariate->value(i, this->period()) :
+            this->lpConstantCovariate->value(i);
+    }
 
     return rawStatistic;
 }

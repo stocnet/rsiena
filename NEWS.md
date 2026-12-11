@@ -541,6 +541,24 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     `degAbsDiffX`), and the TODO notes in the code that need a decision.
 
 ## Coding
+  * C++, simulation and maximum likelihood code (no change of results):
+    `MLSimulation::createEndStateDifferences` no longer loops forever on a
+    structurally fixed tie that differs between the simulated and the
+    observed end state (as fixed before in `Chain`; `siena07` refuses
+    such data for maximum likelihood, so this was not reached), and checks the
+    structural values of the behavior of the actor, not of the loop
+    counter; `BehaviorVariable::setLeaverBack` set the value of the leaver
+    n times; `BehaviorVariable::accumulateDerivatives` gathers the effects
+    once instead of looking them up for every pair;
+    `Model::settingRateParameter` checks that the setting exists;
+    `GeneralTieIterator` handles the symmetric difference in `init` and
+    throws a standard exception; `SqrtTable` and `LogTable` check the
+    lower bound of the argument; names of objects and effects are
+    returned by reference instead of copied; dead members, unused
+    declarations, duplicate includes and commented-out debugging code
+    removed (`NetworkChange`, `BehaviorChange`, `MiniStep`, `Chain`,
+    `MLSimulation`, `Random`, `DiffusionRateEffect`,
+    `StructuralRateEffect`, `ContinuousVariable`).
   * C++, generic alter functions (no change of results):
     `AlterFunction`'s simulated-state `initialize` now calls the observed-
     state version instead of doing nothing; `NetworkAlterFunction` checks

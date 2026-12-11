@@ -88,26 +88,12 @@ void BehaviorChange::undoChange(DependentVariable * pVariable)
 }
 
 
-// /**
-//  * Returns if this ministep is diagonal, namely, it does not change
-//  * the dependent variables.
-//  */
-// bool BehaviorChange::diagonal() const
-// {
-// 	return this->difference() == 0;
-// }
-
-
 /**
  * Returns if the observed data for this ministep is missing at
  * either end of the given period.
  */
 bool BehaviorChange::missing(int period) const
 {
-//	return this->lpData->missing(period, this->ego()) ||
-//		this->lpData->missing(period + 1, this->ego());
-//	return this->lpData->missing(period, this->ego()) ||
-//		this->lpData->missing(period + 1, this->ego());
 	return this->missingStart(period) || this->missingEnd(period);
 }
 
@@ -117,8 +103,6 @@ bool BehaviorChange::missing(int period) const
  */
 bool BehaviorChange::missingStart(int period) const
 {
-//	return this->lpData->missing(period, this->ego()) ||
-//		this->lpData->missing(period + 1, this->ego());
 	return this->lpData->missing(period, this->ego());
 }
 /**
@@ -127,8 +111,6 @@ bool BehaviorChange::missingStart(int period) const
  */
 bool BehaviorChange::missingEnd(int period) const
 {
-//	return this->lpData->missing(period, this->ego()) ||
-//		this->lpData->missing(period + 1, this->ego());
 	return this->lpData->missing(period + 1, this->ego());
 }
 

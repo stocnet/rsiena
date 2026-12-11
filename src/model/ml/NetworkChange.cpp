@@ -102,22 +102,18 @@ void NetworkChange::undoChange(DependentVariable * pVariable)
  */
 bool NetworkChange::missing(int period) const
 {
-	bool oneMode = this->lpData->oneModeNetwork();
+	return this->missingStart(period) || this->missingEnd(period);
+}
 
-	if (oneMode || this->alter() <
-		this->lpData->pReceivers()->n())
-	{
-		// return this->lpData->missing(this->ego(), this->lalter, period) ||
-		// 	this->lpData->missing(this->ego(), this->lalter, period + 1);
-		//return this->lpData->missing(this->ego(), this->lalter, period) ||
-		//	this->lpData->missing(this->ego(), this->lalter, period + 1);
-		return this->missingStart(period) || this->missingEnd(period);
-	}
-	else
-	{
-		// bipartite network no change option
-		return false;
-	}
+/**
+ * Returns whether this ministep has an observed tie: false for the
+ * no-change option of a bipartite network (alter equal to the number of
+ * receivers).
+ */
+bool NetworkChange::hasTie() const
+{
+	return this->lpData->oneModeNetwork() ||
+		this->alter() < this->lpData->pReceivers()->n();
 }
 
 /**
@@ -126,42 +122,18 @@ bool NetworkChange::missing(int period) const
  */
 bool NetworkChange::missingStart(int period) const
 {
-	bool oneMode = this->lpData->oneModeNetwork();
-
-	if (oneMode || this->alter() <
-		this->lpData->pReceivers()->n())
-	{
-		// return this->lpData->missing(this->ego(), this->lalter, period) ||
-		// 	this->lpData->missing(this->ego(), this->lalter, period + 1);
-		return //this->lpData->missing(this->ego(), this->lalter, period) ||
-			this->lpData->missing(this->ego(), this->lalter, period);
-	}
-	else
-	{
-		// bipartite network no change option
-		return false;
-	}
+	return this->hasTie() &&
+		this->lpData->missing(this->ego(), this->lalter, period);
 }
+
 /**
  * Returns if the observed data for this ministep is missing at
  * the end of the given period.
  */
 bool NetworkChange::missingEnd(int period) const
 {
-	bool oneMode = this->lpData->oneModeNetwork();
-
-	if (oneMode || this->alter() < this->lpData->pReceivers()->n())
-	{
-		// return this->lpData->missing(this->ego(), this->lalter, period) ||
-		// 	this->lpData->missing(this->ego(), this->lalter, period + 1);
-		return //this->lpData->missing(this->ego(), this->lalter, period) ||
-			this->lpData->missing(this->ego(), this->lalter, period + 1);
-	}
-	else
-	{
-		// bipartite network no change option
-		return false;
-	}
+	return this->hasTie() &&
+		this->lpData->missing(this->ego(), this->lalter, period + 1);
 }
 
 /**

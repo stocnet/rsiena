@@ -59,8 +59,6 @@ public:
     	MiniStep * pLastMiniStep);
     void executeMiniSteps(MiniStep * pFirstMiniStep, MiniStep * pLastMiniStep);
 
-//	int acceptances(int stepType) const;
-//	int rejections(int stepType) const;
 	int aborts(int stepType) const;
 	void incrementAborts(int stepType);
 

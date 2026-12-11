@@ -100,8 +100,6 @@ string MiniStep::variableName() const
 }
 
 
-
-
 /**
  * Stores the owner chain of this ministep.
  */
@@ -282,7 +280,6 @@ MiniStep * MiniStep::createCopyMiniStep() const
  */
 bool MiniStep::firstOfConsecutiveCancelingPair() const
 {
-	//Rprintf(" first ccp %x\n", this->pChain());
 	bool missing = false;
 	if (this->pChain())
 	{

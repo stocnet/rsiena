@@ -233,7 +233,6 @@ void Chain::insertBefore(MiniStep * pNewMiniStep, MiniStep * pExistingMiniStep)
 	double rr = pNewMiniStep->reciprocalRate();
 	this->lmu += rr;
 	this->lsigma2 += rr * rr;
-	// Rprintf("insert step %f %f %f\n", rr, this->lmu, this->lsigma2);
 }
 
 
@@ -505,41 +504,33 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 					// see if valid here
 					DependentVariable * pVariable =
 						pMLSimulation->rVariables()[miniSteps[i]->variableId()];
-					//	Rf_PrintValue(getMiniStepDF(*miniSteps[i]));
 
 					if (!pVariable->validMiniStep(miniSteps[i]))
 					{
-						//		Rprintf("first inval\n");
 						// no go, so try to find somewhere else to put it
 						MiniStep * pLastMiniStep =
 							this->pLastMiniStepForLink(miniSteps[i]);
 						if (pLastMiniStep != this->lpFirst)
 						{
-							//		Rprintf("lastl\n");
-							//	Rf_PrintValue(getMiniStepDF(*pLastMiniStep));
 							pMiniStep =
 								this->randomMiniStep(pLastMiniStep->pNext(),
 									this->lpLast);
-							//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 							pMLSimulation->initialize(this->lperiod);
 							pMLSimulation->executeMiniSteps(this->lpFirst->
 								pNext(), pMiniStep);
 							// see if valid here
 							if (!pVariable->validMiniStep(miniSteps[i]))
 							{
-								//		Rprintf("second inval\n");
 								// no go, so try to find somewhere else to put
 								// it
 								MiniStep * pFirstMiniStep =
 									this->pFirstMiniStepForLink(miniSteps[i]);
 								//	if (pFirstMiniStep != this->lpFirst)
 								// {
-								//	Rf_PrintValue(getMiniStepDF(*pFirstMiniStep));
 								pMiniStep =
 									this->randomMiniStep(this->
 										lpFirst->pNext(),
 										pFirstMiniStep);
-								//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 								pMLSimulation->initialize(this->lperiod);
 								pMLSimulation->
 									executeMiniSteps(pFirstMiniStep,
@@ -547,7 +538,6 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 								// see if valid here
 								if (pVariable->validMiniStep(miniSteps[i]))
 								{
-								//	Rprintf("third true val\n");
 									valid = true;
 								}
 								//	}
@@ -574,14 +564,8 @@ void Chain::connect(int period, MLSimulation * pMLSimulation)
 			}
 			miniSteps = remainingMiniSteps;
 		}
-		//	Rf_PrintValue(getChainDF(*this, false));
-		//	Rprintf("****** count %d\n", count);
 		if (miniSteps.size() > 0)
 		{
-		//	for (unsigned i = 0; i < miniSteps.size(); i++)
-		//	{
-		//		Rf_PrintValue(getMiniStepDF(*miniSteps[i]));
-		//	}
 			throw std::runtime_error("Cannot create minimal chain due to constraints");
 		}
 	}
@@ -622,8 +606,6 @@ void Chain::onReciprocalRateChange(const MiniStep * pMiniStep, double newValue)
 void Chain::changeInitialState(const MiniStep * pMiniStep)
 {
 	this->lminChangedKey = -std::numeric_limits<double>::infinity();
-	//Rprintf("%d change\n",this->lperiod);
-//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 	if (pMiniStep->networkMiniStep())
 	{
 		const NetworkChange * pNetworkChange =
@@ -672,10 +654,8 @@ void Chain::addInitialStateDifference(MiniStep * pMiniStep)
 
 void Chain::recreateInitialState()
 {
-//	Rprintf("ff %d %d\n", this->linitialStateDifferences.size(), this->lperiod);
 	for (unsigned i= 0; i < this->linitialStateDifferences.size(); i++)
 	{
-//	Rprintf("ff\n");
 	this->changeInitialState(this->linitialStateDifferences[i]);
 	}
 }
@@ -687,7 +667,6 @@ void Chain::recreateInitialState()
 void Chain::createInitialStateDifferences()
 {
 	deallocateVector(this->linitialStateDifferences);
-	//Rprintf("******** %d create initial\n",this->linitialStateDifferences.size() );
 	Data * pData = this->lpData;
 	State * initialState = this->lpInitialState;
 	int period = this->lperiod;
@@ -731,13 +710,10 @@ void Chain::createInitialStateDifferences()
 								new NetworkChange(pNetworkData,
 									i,
 									iter1.actor(), false);
-							//		Rf_PrintValue(getMiniStepDF(*pMiniStep));
 							this->linitialStateDifferences.
 								push_back(pMiniStep);
 
 							iter1.next();
-							//	Rf_PrintValue(getMiniStepDF(
-							//		*this->linitialStateDifferences.back()));
 						}
 						else
 						{
@@ -760,8 +736,6 @@ void Chain::createInitialStateDifferences()
 									i,
 									iter2.actor(), false));
 							iter2.next();
-							//Rf_PrintValue(getMiniStepDF(
-							//		*this->linitialStateDifferences.back()));
 						}
 						else
 						{
@@ -804,7 +778,6 @@ void Chain::createInitialStateDifferences()
 							new BehaviorChange(pBehaviorData,
 								i,
 								singleChange));
-						//	Rprintf(" %d %d in beh\n", i, singleChange);
 					}
 					else
 					{
@@ -814,7 +787,6 @@ void Chain::createInitialStateDifferences()
 			}
 		}
 	}
-//	Rprintf("xx ********%d %d end create initial diff\n", this->linitialStateDifferences.size(), period);
 }
 /**
  *  Adds a single ministep to the vector of endStateDifferences
@@ -1256,7 +1228,6 @@ MiniStep * Chain::pFirstMiniStepForLink(const MiniStep * pLinkMiniStep) const
 	}
 	if (pMiniStep != this->lpLast)
 	{
-	//	Rf_PrintValue(getMiniStepDF(*pMiniStep));
 		throw std::runtime_error("There is no last ministep.");
 	}
 	return pMiniStep;
@@ -1331,11 +1302,8 @@ Chain * Chain::copyChain() const
 
 	pChain->lmu = this->lmu;
 	pChain->lsigma2 = this->lsigma2;
-//	Rprintf("%x\n", pChain);
 	//	SEXP ch2 = getChainDF(*this);
-				//		Rf_PrintValue(ch2);
 				//	SEXP ch1 = getChainDF(*pChain);
-				//		Rf_PrintValue(ch1);
 	for(unsigned i=0; i < this->linitialStateDifferences.size(); i++)
 	{
 		pChain->linitialStateDifferences.push_back(
@@ -1346,11 +1314,6 @@ Chain * Chain::copyChain() const
 		pChain->lendStateDifferences.push_back(
 			this->lendStateDifferences[i]->createCopyMiniStep());
 	}
-// 	for(int i=0; i< this->linitialStateDifferences.size(); i++)
-// 	{
-// 		Rf_PrintValue(getMiniStepDF(*(this->linitialStateDifferences[i])));
-// 		Rf_PrintValue(getMiniStepDF(*(pChain->linitialStateDifferences[i])));
-// 	}
 	return pChain;
 	}
 
