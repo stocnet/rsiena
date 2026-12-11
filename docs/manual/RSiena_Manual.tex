@@ -11515,7 +11515,7 @@ number of actors with the same covariate value as $i$ who also have a tie to $j$
  $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij} \sum_h x_{hj}\, I\{v_i = v_h \} $;\\
  for internal effect parameter $p=2$, the square root of the sum over $h$ is taken;\\
  for internal effect parameter $p=3$, available only for
- covariates with integer values from 0 to 20, the weights are the
+ covariates with integer values from $-20$ to 20, the weights are the
  proportion of actors with the same covariate value as $i$ who also have a tie to $j$:\\
  $\displaystyle s^{\rm net}_{i\vit}(x) = \sum_j x_{ij} \, \frac{\sum_h x_{hj}\, I\{v_i = v_h \}}
                 {\sum_h I\{v_i = v_h \}} $;\\
@@ -11537,7 +11537,7 @@ number of actors with the same covariate value as $i$ who also have a tie to $j$
  $s^{\rm net}_{i\vit}(x) = \sum_j x_{ij} \sum_h x_{hj}\, I\{v_i \neq v_h \} $;\\
  for internal effect parameter $p=2$, the square root of the sum over $h$ is taken;\\
  for internal effect parameter $p=3$, available only for
- covariates with integer values from 0 to 20, it is defined by\\
+ covariates with integer values from $-20$ to 20, it is defined by\\
  $\displaystyle s^{\rm net}_{i\vit}(x) = \sum_j x_{ij} \frac{\sum_h x_{hj}\, I\{v_i \neq v_h \}}
                 {\sum_h I\{v_i \neq v_h \}} $;\\
  for internal effect parameter $p=4$, the square root of the ratio of sums is taken;
@@ -11586,7 +11586,9 @@ number of actors with the same covariate value as $i$ who also have a tie to $j$
  \item {\em outdegree activity to homogeneous covariate}
 \texttt{(homXOutAct2)},\\
  almost the same as \texttt{homXOutAct}, but much more efficiently programmed,
- and only for covariates with integer values from 0 to 20; defined by the
+ and only for covariates with integer values up to 20 (values below 1,
+ also negative values, are not categories; for a centered covariate the
+ original values are used); defined by the
  sum of outgoing ties weighted by the number of outgoing
  ties to those with the same covariate value (as alter),
  but it should be positive:\\
@@ -12178,7 +12180,8 @@ it is necessary to define a data set with two identical variables
  where the indicator function $I\{v_i = u_j \} $ is 1 if the condition $\{v_i = u_j \geq 1\} $
  is satisfied, and 0 if it is not.\\
  This effect is implemented only for $U$ and $V$ that are non-centered categorical
-  actor variables with integer values in the range from 0 to 20.\\
+  actor variables with integer values in the range from $-20$ to 20\\
+  (values below 1 are never equal in the sense of this definition).\\
   The exclusion of values 0 is for the treatment of missing values:
   these can be given \texttt{imputationValues}  equal to 0,
   see the help page for \sfn{as\_covariate\_rsiena} and \sfn{as\_covariate\_rsiena}.
@@ -12186,7 +12189,8 @@ it is necessary to define a data set with two identical variables
  \item \emph{indegree popularity from same covariate1 to same covariate2},\\
  \texttt{(sameXVInPop)} and \texttt{(sameXVInPop2)}.
   This is an elementary effect that is implemented only for non-centered categorical
-  actor variables with values within the range of numbers from 0 to 20.\\
+  actor variables with values within the range of numbers from $-20$ to 20\\
+  (values below 1 are not categories).\\
   It represents the frequency, or relative frequency, of ties
   from actors in the
   same category of covariate $V$ to nodes in the same category of covariate $U$.\\
@@ -13865,7 +13869,7 @@ and the covariate $V$ as \texttt{covar2}.
  or for $p=2$ \\
    $s^{\rm net}_{i\vit}(x) =  \sum_j x_{ij}\, \sqrt{\sum_h w_{hj}\,I\{v_i = v_h\}}   $;\\
  for internal effect parameter $p=3$, available only for
- covariates with integer values from 0 to 20, it is defined by\\
+ covariates with integer values from $-20$ to 20, it is defined by\\
  $\displaystyle s^{\rm net}_{i\vit}(x) = \sum_j x_{ij} \frac{\sum_h w_{hj}\, I\{v_i = v_h \}}
                 {\sum_h I\{v_i = v_h \}} $;\\
  for internal effect parameter $p=4$, the square root of the ratio of sums is taken;
@@ -13878,7 +13882,7 @@ and the covariate $V$ as \texttt{covar2}.
  or for $p=2$ \\
    $s^{\rm net}_{i\vit}(x) =  \sum_j x_{ij}\, \sqrt{\sum_h w_{hi}\,I\{v_i = v_h\}}   $;\\
  for internal effect parameter $p=3$, available only for
- covariates with integer values from 0 to 20, it is defined by\\
+ covariates with integer values from $-20$ to 20, it is defined by\\
  $\displaystyle s^{\rm net}_{i\vit}(x) = \sum_j x_{ij} \frac{\sum_h w_{hi}\, I\{v_i = v_h \}}
                 {\sum_h I\{v_i = v_h \}} $;\\
  for internal effect parameter $p=4$, the square root of the ratio of sums is taken;

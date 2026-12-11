@@ -43,13 +43,17 @@ public:
 protected:
 	int numberCovariateTies(int a) const;
 	int covariateIntValue(int i) const;
+	// one more than the largest category
+	int categoryLimit() const { return this->lcategoryLimit; }
 
 private:
+	void countCategories(int n);
 	//! If `1` value(), missing() and actor_similarity() returns the simulated value
 	//! (if the covariate is a behavior) or the observed value at the end of the
 	//! period.
 	const int lSimulatedOffset {};
 	int * lpCovariateNumbers {};
+	int lcategoryLimit {};
 };
 
 }

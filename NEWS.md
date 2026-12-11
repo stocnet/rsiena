@@ -94,6 +94,23 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
 
 ## Bug corrections
 
+  * `gwesp` and the `gwdsp` effects (`gwdspFF`, `gwdspFB`, the covariate
+    and total versions) for two-mode networks: a shared-partner count of
+    m (the number of second-mode nodes) read one place past the end of the
+    table of weights. The tables now have m + 1 entries. Results could
+    change only where they depended on the memory after the table.
+  * Categorical covariate effects with negative values: `sameXInPop`,
+    `diffXInPop`, `sameXInPopIntn`, `sameXInActIntn` (parameter 3 or 4),
+    `homXOutAct2` and `sameXVInPop` stopped with "minimum of covariate is
+    negative", also for `homXOutAct2` with a centered covariate (the
+    default of `coCovar()`). For `sameXInPop` and related effects all
+    integer values from -20 to 20 are categories (a maximum of 20 was
+    refused too); for `homXOutAct2`, `sameXV` and `sameXVInPop` only the
+    values from 1 on are categories, as defined in the manual, and
+    `homXOutAct2` uses the original values of a centered covariate.
+    `sameXV`, `sameXVInPop` and the other effects for two covariates are
+    now also offered for covariates with negative integer values. Test in
+    `tests/negative_categories.R`.
   * `multi_siena()` saved `PartialBayesResult.RData` in the working
     directory after phase 2 of the main iterations also for
     `saveFreq <= 1`, which according to the help page saves nothing. Test
@@ -571,9 +588,7 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     the tie count; `CovariateDegreeFunction`, `DoubleOutActFunction` and
     `MixedTwoStepFunction` share code instead of duplicating it; the
     unused "different value" branch of `SameCovariateOutTiesFunction` used
-    in-ties; dead members and commented-out code removed. The weight
-    tables of `gwesp` and the `gwdsp` effects have m + 1 entries: for
-    two-mode networks a shared-partner count of m was read past the end.
+    in-ties; dead members and commented-out code removed.
   * C++: `Data` did not delete the networks of the primary settings
     (`lsimVariableData`), a memory leak per estimation with settings; the
     covariate setup read the similarity means per network from

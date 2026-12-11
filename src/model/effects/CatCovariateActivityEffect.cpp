@@ -61,22 +61,13 @@ void CatCovariateActivityEffect::initialize(const Data * pData,
 	Cache * pCache)
 {
 	CatCovariateDependentNetworkEffect::initialize(pData, pState, period, pCache);
-	int min = int(round(this->covariateMinimum()));
-	int max = int(round(this->covariateMaximum()));
-	if (min < 0)
-	{
-		throw logic_error("homXOutAct2: minimum of covariate is negative");
-	}
-	if (max > 20)
-	{
-		throw logic_error("homXOutAct2: covariate has a maximum which is too large");
-	}
 	if ((this->pBehaviorData()) || (this->pContinuousData()))
 	{
 		throw logic_error("homXOutAct2: not implemented for behavioral variables");
 	}
-	this->lcovMax = max;
-	this->lcovMax++;
+	// the categories (values 1 to 20 of the uncentered covariate) as counted
+	// by the base class
+	this->lcovMax = this->categoryLimit();
 	// initialize runs for every period: delete the arrays of the last one
 	// (they leaked)
 	delete[] this->lpNumberTieValues;
@@ -115,8 +106,11 @@ void CatCovariateActivityEffect::preprocessEgo(int ego)
 		 iter.valid();
 		 iter.next())
 	{
-		int j = iter.actor();
-		this->lpNumberTieValues[this->covariateIntValue(j)]++;
+		int b = this->covariateIntValue(iter.actor());
+		if (b >= 1)
+		{
+			this->lpNumberTieValues[b]++;
+		}
 	}
 }
 

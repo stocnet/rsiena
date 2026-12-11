@@ -59,30 +59,27 @@ void SameCovariateInTiesFunction::initialize(const Data * pData,
 	
 	if (this->laverage)
 	{
+		// The categories are the integer values from covMin to covMax;
+		// negative values are categories too (they used to stop the
+		// estimation, and a maximum of 20 was refused).
 		int covMin = int(round(this->covariateMinimum()));
 		int covMax = int(round(this->covariateMaximum()));
-		covMax++;
-	
-		if (covMin < 0)
+		if (covMin < -20)
 		{
-			throw logic_error("sameXInPop: minimum of covariate is negative");		
+			throw logic_error("sameXInPop: covariate has a minimum which is too small");
 		}
 		if (covMax > 20)
 		{
-			throw logic_error("sameXInPop: covariate has a maximum which is too large");		
+			throw logic_error("sameXInPop: covariate has a maximum which is too large");
 		}
+		this->lcovMin = covMin;
 		// initialize runs for every period: delete the array of the last
 		// one (it leaked)
 		delete[] this->lpCovariateNumbers;
-		this->lpCovariateNumbers = new int[covMax] {};
-		
-		for (int i = 0; i < covMax; i++)
-		{
-			this->lpCovariateNumbers[i] = 0;		
-		}
+		this->lpCovariateNumbers = new int[covMax - covMin + 1] {};
 		for (int i = 0; i < this->covariateN(); i++)
 		{
-			this->lpCovariateNumbers[this->covIntValue(i)]++;		
+			this->lpCovariateNumbers[this->covIntValue(i) - covMin]++;
 		}
 	}
 }
@@ -114,7 +111,8 @@ void SameCovariateInTiesFunction::preprocessEgo(int ego)
 // the function works also for non-integer covariates.
 	if (this->laverage)
 	{
-		this->lCovNumberEgo = this->lpCovariateNumbers[this->covIntValue(ego)];
+		this->lCovNumberEgo =
+			this->lpCovariateNumbers[this->covIntValue(ego) - this->lcovMin];
 	}
 }
 

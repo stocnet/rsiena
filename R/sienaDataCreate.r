@@ -29,7 +29,7 @@ addAttributes <- function(x, name, ...) UseMethod("addAttributes")
 ##@lowIntegers utility function DataCreate
 lowIntegers <- function(vals, centr){
 	is.wholenumber <- function(x, tol = 1e-6){abs(x - round(x)) < tol}
-	all(is.wholenumber(vals), na.rm=TRUE) && (min(vals, na.rm=TRUE) >= 0) &&
+	all(is.wholenumber(vals), na.rm=TRUE) && (min(vals, na.rm=TRUE) >= -20) &&
 					(max(vals, na.rm=TRUE) <= 20)  && (!centr)
 }
 

@@ -10,6 +10,7 @@
  *****************************************************************************/
 
 #include "DoubleCovariateCatFunction.h"
+#include <algorithm>
 #include <cmath> /* round, sqrt */
 #include "utils/Utils.h"
 #include "network/Network.h"
@@ -59,18 +60,10 @@ void DoubleCovariateCatFunction::initialize(const Data * pData,
 	DoubleCovariateFunction::initialize(pData, pState, period, pCache);
 	this->lpNetwork = pState->pNetwork(this->lnetworkName);
 // see inline methods in DoubleCovariateCatFunction.h
-	int firstMin = int(round(this->firstCovariateMinimum()));
-	int firstMax = int(round(this->firstCovariateMaximum()));
-	int secondMin = int(round(this->secondCovariateMinimum()));
-	this->lSecondMax = int(round(this->secondCovariateMaximum()));
-	if (firstMin < 0)
-	{
-		throw logic_error("sameXsameV: minimum of first covariate is negative");
-	}
-	if (secondMin < 0)
-	{
-		throw logic_error("sameXsameV: minimum of second covariate is negative");
-	}
+	// Only values >= 1 are categories (0, and negative values, do not count:
+	// they used to stop the estimation).
+	int firstMax = std::max(0, int(round(this->firstCovariateMaximum())));
+	this->lSecondMax = std::max(0, int(round(this->secondCovariateMaximum())));
 	if (firstMax > 20)
 	{
 		throw logic_error("sameXsameV: first covariate has a maximum which is too large");
@@ -91,11 +84,19 @@ void DoubleCovariateCatFunction::initialize(const Data * pData,
 	this->lpSecondCovariateNumbers = new int[this->lSecondMax] {};
 	for (int i = 0; i < this->firstCovariateN(); i++)
 	{
-		this->lpFirstCovariateNumbers[this->firstCovariateIntValue(i)]++;
+		int a = this->firstCovariateIntValue(i);
+		if (a >= 1)
+		{
+			this->lpFirstCovariateNumbers[a]++;
+		}
 	}
 	for (int i = 0; i < this->secondCovariateN(); i++)
 	{
-		this->lpSecondCovariateNumbers[this->secondCovariateIntValue(i)]++;
+		int b = this->secondCovariateIntValue(i);
+		if (b >= 1)
+		{
+			this->lpSecondCovariateNumbers[b]++;
+		}
 	}
 
 	// the kept counts per category of the first covariate
@@ -142,7 +143,11 @@ void DoubleCovariateCatFunction::countTies(int category, int * counts) const
 					(this->firstMissing(i) || this->secondMissing(h))) &&
 				(this->firstCovariateIntValue(i) == category))
 			{
-				counts[this->secondCovariateIntValue(h)]++;
+				int b = this->secondCovariateIntValue(h);
+				if (b >= 1)
+				{
+					counts[b]++;
+				}
 			}
 		}
 	}
@@ -160,9 +165,11 @@ void DoubleCovariateCatFunction::countTies(int category, int * counts) const
 				{
 					// Get the receiver of the outgoing tie.
 					int h = iter.actor();
-					if (!(this->lexcludeMissing && this->secondMissing(h)))
+					int b = this->secondCovariateIntValue(h);
+					if (!(this->lexcludeMissing && this->secondMissing(h)) &&
+						b >= 1)
 					{
-						counts[this->secondCovariateIntValue(h)]++;
+						counts[b]++;
 					}
 				}
 			}
@@ -183,7 +190,9 @@ void DoubleCovariateCatFunction::countTies(int category, int * counts) const
 void DoubleCovariateCatFunction::preprocessEgo(int ego)
 {
 	DoubleCovariateFunction::preprocessEgo(ego);
-	if (this->lexcludeMissing && this->firstMissing(ego))
+	int category = this->firstCovariateIntValue(ego);
+	// value() is 0 for egos without a category (missing, or values < 1)
+	if ((this->lexcludeMissing && this->firstMissing(ego)) || category < 1)
 	{
 		for (int b = 0; b < this->lSecondMax; b++)
 		{
@@ -191,7 +200,6 @@ void DoubleCovariateCatFunction::preprocessEgo(int ego)
 		}
 		return;
 	}
-	int category = this->firstCovariateIntValue(ego);
 	if (!this->covariatesFixed())
 	{
 		// a behavior variable: its values change during the simulation
@@ -206,8 +214,12 @@ void DoubleCovariateCatFunction::preprocessEgo(int ego)
 		if (this->lpKeptNetwork == pNetwork &&
 			count == this->lkeptCount + 1 && pNetwork->lastChangeSender() >= 0)
 		{
-			int sender = pNetwork->lastChangeSender();
-			this->lkeptValid[this->firstCovariateIntValue(sender)] = false;
+			int senderCategory =
+				this->firstCovariateIntValue(pNetwork->lastChangeSender());
+			if (senderCategory >= 1)
+			{
+				this->lkeptValid[senderCategory] = false;
+			}
 		}
 		else
 		{

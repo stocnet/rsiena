@@ -39,7 +39,8 @@ private:
 	bool lsameVariable {};
 	bool lroot {}; // should the square root be taken?
 	bool laverage {}; // should the average be used?
-	int * lpCovariateNumbers {};
+	int * lpCovariateNumbers {}; // indexed by value - lcovMin
+	int lcovMin {};
 	double lCovEgo {};
 	int lCovNumberEgo {};
 };
