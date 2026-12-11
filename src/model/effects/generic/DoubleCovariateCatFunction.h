@@ -14,6 +14,7 @@
 
 #include "DoubleCovariateFunction.h"
 #include <string>
+#include <vector>
 
 
 namespace siena 
@@ -23,9 +24,6 @@ namespace siena
 // Section: Forward declarations
 // ----------------------------------------------------------------------------
 
-//class ConstantCovariate;
-//class ChangingCovariate;
-//class BehaviorLongitudinalData;
 class Network;
 
 
@@ -50,7 +48,6 @@ public:
 	virtual void initialize(const Data * pData, State * pState, int period,
 			Cache * pCache);
 	virtual void preprocessEgo(int ego);	
-	int numberCovariateTies(int a, int b) const;
 	virtual double value(int alter) const;
 
 protected:
@@ -60,29 +57,32 @@ protected:
 	int numberCovariateTies(int b) const;
 
 private:
+	void countTies(int category, int * counts) const;
+
 	const Network * lpNetwork;
 	std::string lnetworkName {};
 
 //	std::string lFirstCovariateName {};
 //	std::string lSecondCovariateName {};
-//	ConstantCovariate * lpFirstConstantCovariate;
-//	ConstantCovariate * lpSecondConstantCovariate;
-//	ChangingCovariate * lpFirstChangingCovariate;
-//	ChangingCovariate * lpSecondChangingCovariate;
-//	BehaviorLongitudinalData * lpFirstBehaviorData;
-//   BehaviorLongitudinalData * lpSecondBehaviorData;
 	bool lexcludeMissing {};
 	bool lbyTies {};
 
 	// An array of counts of tie values
 	// between nodes with ego's covariate value and alters with specific covariate values
 	int * lpNumberTieValues {};
-	int * lpTotalCovariateCombinations {};
 	int * lpFirstCovariateNumbers {};
 	int * lpSecondCovariateNumbers {};
 	bool lroot {}; // should the square root be taken?
 	bool laverage {}; // should the average be used?
 	int lSecondMax {};
+
+	// Counts of ties per category of the first covariate (rows) and value of
+	// the second covariate, kept for constant and changing covariates while
+	// the network does not change (see preprocessEgo).
+	std::vector<std::vector<int> > lkeptCounts;
+	std::vector<bool> lkeptValid;
+	const Network * lpKeptNetwork {};
+	int lkeptCount {};
 };
 
 

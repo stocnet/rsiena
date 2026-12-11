@@ -43,6 +43,9 @@ public:
 	void values(const int * alters, int count, double * out) const override;
 
 private:
+	double commonOutNeighbors() const;
+	double transform(double common, int alter) const;
+
 	bool lroot {}; // should the square root be taken?
 	bool lchange {}; // should the change statistic be calculated?
 	// Lookup table for fast square root calculations:

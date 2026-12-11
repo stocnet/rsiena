@@ -357,4 +357,14 @@ double DoubleCovariateFunction::secondCovariateMaximum() const
 	return maxi;
 }
 
+/**
+ * Returns whether both variables are constant or changing covariates, whose
+ * values do not change within a period (unlike behavior variables).
+ */
+bool DoubleCovariateFunction::covariatesFixed() const
+{
+	return (this->lpFirstConstantCovariate || this->lpFirstChangingCovariate) &&
+		(this->lpSecondConstantCovariate || this->lpSecondChangingCovariate);
+}
+
 }

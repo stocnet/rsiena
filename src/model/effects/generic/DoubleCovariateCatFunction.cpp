@@ -27,30 +27,20 @@ namespace siena
  * Creates a new predicate.
  */
 DoubleCovariateCatFunction::DoubleCovariateCatFunction(std::string covariateName1,
-				std::string covariateName2, 
+				std::string covariateName2,
 				std::string networkName, double parameter, bool excludeMissing,
-				bool byTies): 
+				bool byTies):
 			DoubleCovariateFunction(covariateName1, covariateName2)
 {
 	this->lpNetwork = 0;
 	this->lnetworkName = networkName;
-//	this->lpNetworkCache = 0;
 	this->lroot = (parameter == 2)||(parameter == 4);
 	this->laverage = (parameter >= 3);
 	this->lexcludeMissing = excludeMissing;
 	this->lbyTies = byTies;
-
-//	this->lFirstCovariateName = covariateName1;
-//	this->lSecondCovariateName = covariateName2;
-//	this->lpFirstConstantCovariate = 0;
-//	this->lpSecondConstantCovariate = 0;
-//	this->lpFirstChangingCovariate = 0;
-//	this->lpSecondChangingCovariate = 0;	
-	
-	this->lpTotalCovariateCombinations = 0;
 	this->lpNumberTieValues = 0;
 	this->lpFirstCovariateNumbers = 0;
-	this->lpSecondCovariateNumbers = 0;	
+	this->lpSecondCovariateNumbers = 0;
 }
 
 
@@ -67,58 +57,57 @@ void DoubleCovariateCatFunction::initialize(const Data * pData,
 	Cache * pCache)
 {
 	DoubleCovariateFunction::initialize(pData, pState, period, pCache);
-	this->lpNetwork = pState->pNetwork(this->lnetworkName); 
+	this->lpNetwork = pState->pNetwork(this->lnetworkName);
 // see inline methods in DoubleCovariateCatFunction.h
-
 	int firstMin = int(round(this->firstCovariateMinimum()));
 	int firstMax = int(round(this->firstCovariateMaximum()));
 	int secondMin = int(round(this->secondCovariateMinimum()));
 	this->lSecondMax = int(round(this->secondCovariateMaximum()));
 	if (firstMin < 0)
 	{
-		throw logic_error("sameXsameV: minimum of first covariate is negative");		
+		throw logic_error("sameXsameV: minimum of first covariate is negative");
 	}
 	if (secondMin < 0)
 	{
-		throw logic_error("sameXsameV: minimum of second covariate is negative");		
+		throw logic_error("sameXsameV: minimum of second covariate is negative");
 	}
 	if (firstMax > 20)
 	{
-		throw logic_error("sameXsameV: first covariate has a maximum which is too large");		
+		throw logic_error("sameXsameV: first covariate has a maximum which is too large");
 	}
 	if (this->lSecondMax > 20)
 	{
-		throw logic_error("sameXsameV: second covariate has a maximum which is too large");		
-	}	
-
+		throw logic_error("sameXsameV: second covariate has a maximum which is too large");
+	}
 	firstMax++;
 	this->lSecondMax++;
-
 	// initialize runs for every period: delete the array(s) of the last one
 	// (they leaked)
 	delete[] this->lpNumberTieValues;
-	delete[] this->lpTotalCovariateCombinations;
 	delete[] this->lpFirstCovariateNumbers;
 	delete[] this->lpSecondCovariateNumbers;
 	this->lpNumberTieValues = new int[this->lSecondMax] {};
-	this->lpTotalCovariateCombinations = new int[this->lSecondMax] {};
 	this->lpFirstCovariateNumbers = new int[firstMax] {};
 	this->lpSecondCovariateNumbers = new int[this->lSecondMax] {};
-		
 	for (int i = 0; i < this->firstCovariateN(); i++)
 	{
-		this->lpFirstCovariateNumbers[this->firstCovariateIntValue(i)]++;		
+		this->lpFirstCovariateNumbers[this->firstCovariateIntValue(i)]++;
 	}
-	
 	for (int i = 0; i < this->secondCovariateN(); i++)
 	{
-		this->lpSecondCovariateNumbers[this->secondCovariateIntValue(i)]++;		
+		this->lpSecondCovariateNumbers[this->secondCovariateIntValue(i)]++;
 	}
+
+	// the kept counts per category of the first covariate
+	this->lkeptCounts.assign(firstMax,
+		std::vector<int>(this->lSecondMax, 0));
+	this->lkeptValid.assign(firstMax, false);
+	this->lpKeptNetwork = 0;
+	this->lkeptCount = 0;
 }
 
-
 /**
- * Deallocates this double covariate object.
+ * Deallocates this function.
  */
 DoubleCovariateCatFunction::~DoubleCovariateCatFunction()
 {
@@ -126,97 +115,55 @@ DoubleCovariateCatFunction::~DoubleCovariateCatFunction()
 	this->lpSecondCovariateNumbers = 0;
 	delete[] this->lpFirstCovariateNumbers;
 	this->lpFirstCovariateNumbers = 0;
-	delete[] this->lpTotalCovariateCombinations;
-	this->lpTotalCovariateCombinations = 0;
 	delete[] this->lpNumberTieValues;
 	this->lpNumberTieValues = 0;
 }
 
-void DoubleCovariateCatFunction::preprocessEgo(int ego)
+/**
+ * Counts, for each value b of the second covariate, the ties from actors
+ * with first covariate value category to actors with second covariate
+ * value b (only observed values if missings are excluded).
+ */
+void DoubleCovariateCatFunction::countTies(int category, int * counts) const
 {
-	DoubleCovariateFunction::preprocessEgo(ego);
-	
 	for (int b = 0; b < this->lSecondMax; b++)
 	{
-		this->lpNumberTieValues[b]= 0;
+		counts[b] = 0;
 	}
-	
-	if ((!this->firstMissing(ego))||(!this->lexcludeMissing))
-	{	
-		if (this->lbyTies) // iterate by ties
+	if (this->lbyTies) // iterate by ties
+	{
+		for (TieIterator iter = this->pNetwork()->ties();
+			iter.valid(); iter.next())
 		{
-			if (this->lexcludeMissing)
-			{			
-				for (TieIterator iter = this->pNetwork()->ties();
-										iter.valid(); iter.next())
-				{
-					// Get the sender and receiver of the  tie.
-					int i = iter.ego();
-					int h = iter.alter();
-				// i needs to have the same covariate value as ego:
-					if (!(this->firstMissing(i)))
-					{
-						if ((this->firstCovariateIntValue(i) == this->firstCovariateIntValue(ego)) &&
-											(!this->secondMissing(h)))
-						{
-							this->lpNumberTieValues[this->secondCovariateIntValue(h)]++;
-						}
-					}
-				}
-			}
-			else
-			{		
-				for (TieIterator iter = this->pNetwork()->ties();
-										iter.valid(); iter.next())
-				{
-				// iter.ego needs to have the same covariate value as ego:
-					if (this->firstCovariateIntValue(iter.ego()) == this->firstCovariateIntValue(ego))
-					{
-						this->lpNumberTieValues[this->secondCovariateIntValue(iter.alter())]++;
-					}
-				}
+			int i = iter.ego();
+			int h = iter.alter();
+			// i needs to have the same covariate value as ego:
+			if (!(this->lexcludeMissing &&
+					(this->firstMissing(i) || this->secondMissing(h))) &&
+				(this->firstCovariateIntValue(i) == category))
+			{
+				counts[this->secondCovariateIntValue(h)]++;
 			}
 		}
-		else // iterate by nodes and outTies
+	}
+	else // iterate by nodes and outTies
+	{
+		for (int i = 0; i < this->firstCovariateN(); i++)
 		{
-			if (this->lexcludeMissing)
+			// i needs to have the same covariate value as ego:
+			if (!(this->lexcludeMissing && this->firstMissing(i)) &&
+				(this->firstCovariateIntValue(i) == category))
 			{
-				for (int i = 0; i < this->firstCovariateN(); i++)
+				for (IncidentTieIterator iter =	this->pNetwork()->outTies(i);
+					iter.valid();
+					iter.next())
 				{
-				// i needs to have the same covariate value as ego:
-					if (!(this->firstMissing(i) || this->firstMissing(ego)))
+					// Get the receiver of the outgoing tie.
+					int h = iter.actor();
+					if (!(this->lexcludeMissing && this->secondMissing(h)))
 					{
-						if (this->firstCovariateIntValue(i) == this->firstCovariateIntValue(ego))
-						{
-							for (IncidentTieIterator iter =	this->pNetwork()->outTies(i);
-							iter.valid();
-							iter.next())
-							{
-						// Get the receiver of the outgoing tie.
-								int h = iter.actor();
-								if (!this->secondMissing(h))
-								{	
-									this->lpNumberTieValues[this->secondCovariateIntValue(h)]++;
-								}
-							}
-						}
+						counts[this->secondCovariateIntValue(h)]++;
 					}
-				}
-			}
-			else
-			{		
-				for (int i = 0; i < this->firstCovariateN(); i++)
-				{
-					// i needs to have the same covariate value as ego:	
-					if (this->firstCovariateIntValue(i) == this->firstCovariateIntValue(ego))
-					{
-						for (IncidentTieIterator iter =	this->pNetwork()->outTies(i);
-						iter.valid();
-						iter.next())
-						{
-							this->lpNumberTieValues[this->secondCovariateIntValue(iter.actor())]++;
-						}
-					}	
 				}
 			}
 		}
@@ -224,7 +171,65 @@ void DoubleCovariateCatFunction::preprocessEgo(int ego)
 }
 
 /**
- * Returns the numbers of nodes with value a for the first covariate.
+ * Does the necessary preprocessing work for calculating the alter
+ * function for a specific ego. This method must be invoked before
+ * calling DoubleCovariateCatFunction::value(...).
+ * The counts depend only on the ego's category of the first covariate; for
+ * constant and changing covariates they are kept per category while the
+ * network does not change, and after a single tie change only the category
+ * of its sender is counted again (the counts are integers, so the values
+ * are identical to counting for every ego, as was done before).
+ */
+void DoubleCovariateCatFunction::preprocessEgo(int ego)
+{
+	DoubleCovariateFunction::preprocessEgo(ego);
+	if (this->lexcludeMissing && this->firstMissing(ego))
+	{
+		for (int b = 0; b < this->lSecondMax; b++)
+		{
+			this->lpNumberTieValues[b] = 0;
+		}
+		return;
+	}
+	int category = this->firstCovariateIntValue(ego);
+	if (!this->covariatesFixed())
+	{
+		// a behavior variable: its values change during the simulation
+		this->countTies(category, this->lpNumberTieValues);
+		return;
+	}
+
+	const Network * pNetwork = this->pNetwork();
+	int count = pNetwork->modificationCount();
+	if (this->lpKeptNetwork != pNetwork || count != this->lkeptCount)
+	{
+		if (this->lpKeptNetwork == pNetwork &&
+			count == this->lkeptCount + 1 && pNetwork->lastChangeSender() >= 0)
+		{
+			int sender = pNetwork->lastChangeSender();
+			this->lkeptValid[this->firstCovariateIntValue(sender)] = false;
+		}
+		else
+		{
+			this->lkeptValid.assign(this->lkeptValid.size(), false);
+		}
+		this->lpKeptNetwork = pNetwork;
+		this->lkeptCount = count;
+	}
+	std::vector<int> & kept = this->lkeptCounts[category];
+	if (!this->lkeptValid[category])
+	{
+		this->countTies(category, kept.data());
+		this->lkeptValid[category] = true;
+	}
+	for (int b = 0; b < this->lSecondMax; b++)
+	{
+		this->lpNumberTieValues[b] = kept[b];
+	}
+}
+
+/**
+ * Returns the number of actors with value a on the first covariate.
  */
 int DoubleCovariateCatFunction::firstCovariateNumbers(int a) const
 {
@@ -232,7 +237,7 @@ int DoubleCovariateCatFunction::firstCovariateNumbers(int a) const
 }
 
 /**
- * Returns the numbers of nodes with value b for the second covariate.
+ * Returns the number of actors with value b on the second covariate.
  */
 int DoubleCovariateCatFunction::secondCovariateNumbers(int b) const
 {
@@ -240,7 +245,8 @@ int DoubleCovariateCatFunction::secondCovariateNumbers(int b) const
 }
 
 /**
- * Returns the value of the covariate for the given pair of actors.
+ * Returns the number of ties from actors with the ego's value on the first
+ * covariate to actors with value b on the second covariate.
  */
 int DoubleCovariateCatFunction::numberCovariateTies(int b) const
 {
@@ -261,9 +267,10 @@ double DoubleCovariateCatFunction::value(int alter) const
 		value = numberCovariateTies(this->secondCovariateIntValue(alter));
 		if (this->laverage)
 		{
+			// the ego and the alter are in the counts (for a behavior variable,
+			// those at the start of the period)
 			value /= (this->firstCovariateNumbers(this->firstCovariateIntValue(this->ego())) *
 					this->secondCovariateNumbers(this->secondCovariateIntValue(alter)));
-// the denominator cannot be 0
 		}
 		if (this->lroot)
 		{

@@ -191,7 +191,7 @@ double MixedDyadicCovThreeCyclesFunction::value(int alter) const
 				if (this->lFirstWeight) 
 				{
 					contrib_k *= this->dyadicValue(this->ego(), k);
-				};
+				}
 				if (this->lSecondWeight) 
 				{
 					contrib_k *= this->dyadicValue(h, k);

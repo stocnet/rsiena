@@ -47,9 +47,12 @@ protected:
 	// alter/in-alter functions.
 	inline bool nc() const;
 
-private:
+protected:
+	// Read by the derived functions (which used to keep copies of their own).
 	bool lexcludeMissing {};
 	bool loutgoing {};
+
+private:
 	bool lnc {};
 	double * laverageAlterValues {};
 	double * ltotalAlterValues {};

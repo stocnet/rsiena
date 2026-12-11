@@ -18,8 +18,8 @@ namespace siena
 {
 
 /**
- * Creates a new function as a difference between the value of the two
- * give functions.
+ * Creates a new function as the absolute difference between the values of
+ * the two given functions.
  */
 AbsDiffFunction::AbsDiffFunction(AlterFunction * pFirstFunction,
 	AlterFunction * pSecondFunction)
@@ -74,14 +74,11 @@ void AbsDiffFunction::preprocessEgo(int ego)
  * Returns the value of this function for the given alter. It is assumed
  * that the function has been initialized before and pre-processed with
  * respect to a certain ego.
- * The detour through diff is included to avoid errors of ambiguous calls to std::abs.
  */
 double AbsDiffFunction::value(int alter) const
 {
-//	double diff = this->lpFirstFunction->value(alter) -
-//		this->lpSecondFunction->value(alter);
-	return fabs(double(this->lpFirstFunction->value(alter) -
-				this->lpSecondFunction->value(alter))); 
+	return fabs(this->lpFirstFunction->value(alter) -
+		this->lpSecondFunction->value(alter));
 }
 
 }

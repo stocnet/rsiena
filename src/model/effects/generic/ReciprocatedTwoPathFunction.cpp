@@ -29,7 +29,7 @@ ReciprocatedTwoPathFunction::ReciprocatedTwoPathFunction(string networkName,
 															bool root) :
 	OneModeNetworkAlterFunction(networkName)
 {
-	this->lpTable = 0;;
+	this->lpTable = 0;
 	this->lroot = root;
 	this->lsqrtTable = SqrtTable::instance();
 }

@@ -33,8 +33,6 @@ CovariateDistance2EgoAltSimNetworkFunction(string networkName, string
 	covariateName, bool excludeMissing, bool outgoing) :
 	CovariateDistance2NetworkFunction(networkName, covariateName, excludeMissing, outgoing)
 {
-	this->lexcludeMissing = excludeMissing;
-	this->loutgoing = outgoing;
 }
 
 

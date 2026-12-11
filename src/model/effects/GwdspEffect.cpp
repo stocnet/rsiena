@@ -73,8 +73,10 @@ void GwdspEffect::initialize(const Data * pData,
 	// but not computationally burdensome either)
 	double pow = 1;
 	int m = this->pNetwork()->m();
-	this->lcumulativeWeight.resize(m); // default values 0
-	for (int i = 1; i < m; i++)
+	// shared-partner counts go up to m (two-mode), so m + 1 entries;
+	// before, index m was read out of range
+	this->lcumulativeWeight.resize(m + 1); // default values 0
+	for (int i = 1; i <= m; i++)
 	{
 		pow *= this->lexpfactor;
 		this->lcumulativeWeight[i] = this->lexpmweight * (1 - pow);

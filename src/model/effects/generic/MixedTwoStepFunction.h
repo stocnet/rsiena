@@ -56,6 +56,7 @@ public:
 	virtual int intValue(int alter);
 
 private:
+	void selectTable();
 	MixedConfigurationTable * lpTable;
 	Direction ldirection1 {};
 	Direction ldirection2 {};

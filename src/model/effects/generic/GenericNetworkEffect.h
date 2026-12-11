@@ -54,7 +54,6 @@ protected:
 private:
 	AlterFunction * lpEffectFunction;
 	AlterFunction * lpStatisticFunction;
-	std::string lEffectType {};
 };
 
 }

@@ -27,7 +27,6 @@ public:
 	virtual double value(int alter) const;
 
 private:
-	bool lexcludeMissing {};
 };
 
 }

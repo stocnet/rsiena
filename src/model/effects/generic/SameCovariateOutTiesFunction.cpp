@@ -77,14 +77,14 @@ double SameCovariateOutTiesFunction::value(int alter) const
 	if  (!(this->lexcludeMissing && this->missing(this->ego())))
 	{
 		const Network * pNetwork = this->pNetwork();
-		// Iterate over incoming ties of alter
+		// Iterate over outgoing ties of alter (to h)
 		if (lsameValue)
 		{
 			for (IncidentTieIterator iter =	pNetwork->outTies(alter);
 			iter.valid();
 			iter.next())
 			{
-				// Get the sender of the incoming tie.
+				// Get the receiver of the outgoing tie.
 				int h = iter.actor();
 				// ego needs to have the same covariate value as h:
 				if (!(this->lexcludeMissing && this->missing(h)))
@@ -100,11 +100,13 @@ double SameCovariateOutTiesFunction::value(int alter) const
 		}
 		else
 		{
-			for (IncidentTieIterator iter =	pNetwork->inTies(alter);
+			// (not used by any effect; it used to iterate over the
+			// in-ties of alter, unlike the sameValue branch)
+			for (IncidentTieIterator iter =	pNetwork->outTies(alter);
 			iter.valid();
 			iter.next())
 			{
-				// Get the sender of the incoming tie.
+				// Get the receiver of the outgoing tie.
 				int h = iter.actor();
 				// ego needs to have a different covariate value than h:
 				if (!(this->lexcludeMissing && this->missing(h)))

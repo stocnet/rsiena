@@ -31,7 +31,6 @@ public:
 
 private:
 	double lparameter {};
-	bool lexcludeMissing {};
 	bool ltotal {};
 };
 

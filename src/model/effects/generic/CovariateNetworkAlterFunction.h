@@ -54,8 +54,9 @@ protected:
 	double covmean() const;
 // value of the covariate:
 	inline double covvalue(int alter) const;
-	// non-centered (raw) value; for constant/changing covariates identical to
-	// covvalue(); for behavior variables returns the raw (non-mean-subtracted) value.
+	// non-centered (raw) value: for a constant or changing covariate declared
+	// centered, the stored value plus the observed mean; for behavior
+	// variables the raw (non-mean-subtracted) value.
 	double uncenteredCovvalue(int alter) const;
 	// nc indicates whether the covariate/behavior value should be non
 	// centered; mirrors BehaviorEffect::resolvedValue /

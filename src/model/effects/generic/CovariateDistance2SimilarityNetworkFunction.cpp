@@ -32,7 +32,6 @@ CovariateDistance2SimilarityNetworkFunction(string networkName, string
 	covariateName, bool excludeMissing) :
 	CovariateDistance2NetworkFunction(networkName, covariateName, excludeMissing, true)
 {
-	this->lexcludeMissing = excludeMissing;
 }
 
 

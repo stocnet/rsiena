@@ -34,7 +34,6 @@ CovariateDistance2AlterNetworkFunction(string networkName, string
 	CovariateDistance2NetworkFunction(networkName, covariateName, excludeMissing, true, nc)
 {
 	this->lparameter = parameter;
-	this->lexcludeMissing = excludeMissing;
 	this->ltotal = total;
 }
 

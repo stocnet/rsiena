@@ -34,29 +34,9 @@ CovariateDistance2InAlterNetworkFunction(string networkName, string
 	covariateName, bool excludeMissing, bool total, bool nc) :
 	CovariateDistance2NetworkFunction(networkName, covariateName, excludeMissing, false, nc)
 {
-	this->lexcludeMissing = excludeMissing;
 	this->ltotal = total;
 }
 
-
-
-void CovariateDistance2InAlterNetworkFunction::initialize(const Data * pData,
-	State * pState,
-	int period,
-	Cache * pCache)
-{
-	CovariateDistance2NetworkFunction::initialize(pData, pState, period, pCache);
-}
-
-/**
- * Does the necessary preprocessing work for calculating the
- * predicate for a specific ego. This method must be invoked before
- * calling CovariateDistance2InAlterNetworkFunction::value(...).
- */
-void CovariateDistance2InAlterNetworkFunction::preprocessEgo(int ego)
-{
-	CovariateDistance2NetworkFunction::preprocessEgo(ego);
-}
 
 /**
  * Returns the value of this function for the given alter. It is assumed

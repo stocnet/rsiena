@@ -56,6 +56,7 @@ protected:
 	double secondCovariateMinimum() const;
 	double firstCovariateMaximum() const;
 	double secondCovariateMaximum() const;
+	bool covariatesFixed() const;
 
 private:
 	std::string lFirstCovariateName {};

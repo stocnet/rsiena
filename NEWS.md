@@ -541,6 +541,21 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     `degAbsDiffX`), and the TODO notes in the code that need a decision.
 
 ## Coding
+  * C++, generic alter functions (no change of results):
+    `AlterFunction`'s simulated-state `initialize` now calls the observed-
+    state version instead of doing nothing; `NetworkAlterFunction` checks
+    the network also in the observed-state `initialize`; the distance-2
+    covariate functions no longer keep their own copies of
+    `lexcludeMissing` and `loutgoing`; `DoubleCovariateCatFunction`
+    (`sameXVInPop`) keeps its tie counts per category while the network
+    does not change instead of counting all ties for every ego;
+    `EgoFunction` computes its value once per batch; `DegreeFunction` uses
+    the tie count; `CovariateDegreeFunction`, `DoubleOutActFunction` and
+    `MixedTwoStepFunction` share code instead of duplicating it; the
+    unused "different value" branch of `SameCovariateOutTiesFunction` used
+    in-ties; dead members and commented-out code removed. The weight
+    tables of `gwesp` and the `gwdsp` effects have m + 1 entries: for
+    two-mode networks a shared-partner count of m was read past the end.
   * C++: `Data` did not delete the networks of the primary settings
     (`lsimVariableData`), a memory leak per estimation with settings; the
     covariate setup read the similarity means per network from

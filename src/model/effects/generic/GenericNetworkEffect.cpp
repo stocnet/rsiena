@@ -30,7 +30,6 @@ GenericNetworkEffect::GenericNetworkEffect(const EffectInfo * pEffectInfo,
 {
 	this->lpEffectFunction = pFunction;
 	this->lpStatisticFunction = pFunction;
-	this->lEffectType = pEffectInfo->effectType();
 }
 
 
@@ -44,7 +43,6 @@ GenericNetworkEffect::GenericNetworkEffect(const EffectInfo * pEffectInfo,
 {
 	this->lpEffectFunction = pEffectFunction;
 	this->lpStatisticFunction = pStatisticFunction;
-	this->lEffectType = pEffectInfo->effectType();
 }
 
 

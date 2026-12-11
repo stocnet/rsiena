@@ -56,6 +56,63 @@ void DoubleOutActFunction::initialize(const Data * pData,
 }
 
 /**
+ * Returns the number of common out-neighbors of the ego in the two
+ * networks; it does not depend on the alter.
+ */
+double DoubleOutActFunction::commonOutNeighbors() const
+{
+	double common = 0;
+	for (CommonNeighborIterator iter(this->pFirstNetwork()->outTies(this->ego()),
+			this->pSecondNetwork()->outTies(this->ego()));
+		iter.valid();
+		iter.next())
+	{
+		common++;
+	}
+	return common;
+}
+
+/**
+ * Returns the function value (or its change) for the given number of common
+ * out-neighbors, for an alter with a tie in the second network.
+ */
+double DoubleOutActFunction::transform(double statistic, int alter) const
+{
+	if (lchange)
+	{
+		if (this->lroot)
+		{
+			if (this->firstOutTieExists(alter))
+			{
+				statistic = (statistic * this->lsqrtTable->sqrt(statistic))
+					- ((statistic - 1) * this->lsqrtTable->sqrt(statistic - 1));
+			}
+			else
+			{
+				statistic = ((statistic+1) * this->lsqrtTable->sqrt(statistic+1))
+					- (statistic * this->lsqrtTable->sqrt(statistic));
+			}
+		}
+		else
+		{
+			if (this->firstOutTieExists(alter))
+			{
+				statistic = 2*statistic - 1;
+			}
+			else
+			{
+				statistic = 2*statistic + 1;
+			}
+		}
+	}
+	else if (this->lroot)
+	{
+		statistic = (this->lsqrtTable->sqrt(statistic));
+	}
+	return statistic;
+}
+
+/**
  * Returns the value of this function for the given alter. It is assumed
  * that the function has been initialized before and pre-processed with
  * respect to a certain ego.
@@ -63,55 +120,10 @@ void DoubleOutActFunction::initialize(const Data * pData,
 double DoubleOutActFunction::value(int alter) const
 {
 	double statistic = 0;
-
 	if (this->secondOutTieExists(alter))
 	{
-		const Network * pFirstNetwork = this->pFirstNetwork();
-		const Network * pSecondNetwork = this->pSecondNetwork();
-		for (CommonNeighborIterator iter(pFirstNetwork->outTies(this->ego()), pSecondNetwork->outTies(this->ego()));
-				// for (IncidentTieIterator iter = pFirstNetwork->outTies(this->ego());
-				iter.valid();
-				iter.next())
-		{
-			// if (this->secondOutTieExists(iter.actor()))
-			// {
-			statistic++;
-			// }
-		}
-
-		if (lchange)
-		{
-			if (this->lroot)
-			{
-				if (this->firstOutTieExists(alter))
-				{
-					statistic = (statistic * this->lsqrtTable->sqrt(statistic))
-						- ((statistic - 1) * this->lsqrtTable->sqrt(statistic - 1));
-				}
-				else
-				{
-					statistic = ((statistic+1) * this->lsqrtTable->sqrt(statistic+1))
-						- (statistic * this->lsqrtTable->sqrt(statistic));
-				}
-			}
-			else
-			{
-				if (this->firstOutTieExists(alter))
-				{
-					statistic = 2*statistic - 1;
-				}
-				else
-				{
-					statistic = 2*statistic + 1;
-				}
-			}
-		}
-		else if (this->lroot)
-		{
-			statistic = (this->lsqrtTable->sqrt(statistic));
-		}
+		statistic = this->transform(this->commonOutNeighbors(), alter);
 	}
-
 	return statistic;
 }
 
@@ -133,49 +145,10 @@ void DoubleOutActFunction::values(const int * alters, int count,
 		{
 			if (!counted)
 			{
-				const Network * pFirstNetwork = this->pFirstNetwork();
-				const Network * pSecondNetwork = this->pSecondNetwork();
-				for (CommonNeighborIterator iter(pFirstNetwork->outTies(this->ego()),
-						pSecondNetwork->outTies(this->ego()));
-					iter.valid();
-					iter.next())
-				{
-					common++;
-				}
+				common = this->commonOutNeighbors();
 				counted = true;
 			}
-			statistic = common;
-			if (lchange)
-			{
-				if (this->lroot)
-				{
-					if (this->firstOutTieExists(alter))
-					{
-						statistic = (statistic * this->lsqrtTable->sqrt(statistic))
-							- ((statistic - 1) * this->lsqrtTable->sqrt(statistic - 1));
-					}
-					else
-					{
-						statistic = ((statistic+1) * this->lsqrtTable->sqrt(statistic+1))
-							- (statistic * this->lsqrtTable->sqrt(statistic));
-					}
-				}
-				else
-				{
-					if (this->firstOutTieExists(alter))
-					{
-						statistic = 2*statistic - 1;
-					}
-					else
-					{
-						statistic = 2*statistic + 1;
-					}
-				}
-			}
-			else if (this->lroot)
-			{
-				statistic = (this->lsqrtTable->sqrt(statistic));
-			}
+			statistic = this->transform(common, alter);
 		}
 		out[k] = statistic;
 	}

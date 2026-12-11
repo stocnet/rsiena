@@ -68,41 +68,8 @@ double CovariateDegreeFunction::value(int alter) const
 	double statistic = 0;
 	if  (!(this->lexcludeMissing && this->missing(alter)))
 	{
-		const Network * pNetwork = this->pNetwork();
-		IncidentTieIterator iter;
-		if (lincoming)
-		{
-			if (lforEgo)
-			{
-				iter = pNetwork->inTies(this->ego());
-			}
-			else
-			{
-				iter = pNetwork->inTies(alter);
-			}
-		}
-		else
-		{
-			if (lforEgo)
-			{
-				iter = pNetwork->outTies(this->ego());
-			}
-			else
-			{
-				iter = pNetwork->outTies(alter);
-			}
-		}
-		// iterate over ties in network W
-		while (iter.valid())
-			{
-				// Get the actor at the other end of the tie.
-				int h = iter.actor();
-				if (!(this->lexcludeMissing && this->missing(h)))
-					{
-		statistic = statistic + this->CovariateNetworkAlterFunction::covvalue(h);
-					}
-			iter.next();
-			}
+		// sum over the ties of the ego or the alter in network W
+		statistic = this->tieSum(lforEgo ? this->ego() : alter);
 		if (lsqrtVersion)
 		{
 			if (statistic < 0)

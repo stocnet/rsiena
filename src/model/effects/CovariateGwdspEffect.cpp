@@ -63,11 +63,13 @@ void CovariateGwdspEffect::initialize(const Data * pData,
 
 	// Precompute the GW weights, indexed by the shared-partner count S_ih.
 	// The covariate weight z_h multiplies the transform but does not change
-	// the index, so S_ih <= m() as in the structural GwdspEffect.
+	// the index; S_ih <= m() as in the structural GwdspEffect.
 	double pow = 1;
 	int m = this->pNetwork()->m();
-	this->lcumulativeWeight.resize(m); // default values 0
-	for (int i = 1; i < m; i++)
+	// shared-partner counts go up to m (two-mode), so m + 1 entries;
+	// before, index m was read out of range
+	this->lcumulativeWeight.resize(m + 1); // default values 0
+	for (int i = 1; i <= m; i++)
 	{
 		pow *= this->lexpfactor;
 		this->lcumulativeWeight[i] = this->lexpmweight * (1 - pow);

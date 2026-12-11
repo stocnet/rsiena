@@ -52,8 +52,9 @@ void EgoRecipDegreeFunction::initialize(const Data * pData,
  */
 double EgoRecipDegreeFunction::value(int alter) const
 {// but does not depend on alter
+	// one-mode: checked in OneModeNetworkAlterFunction::initialize
 	const OneModeNetwork * pONetwork =
-		dynamic_cast<const OneModeNetwork *>(this->pNetwork());	
+		static_cast<const OneModeNetwork *>(this->pNetwork());
 	return pONetwork->reciprocalDegree(this->ego());
 }
 
@@ -63,8 +64,9 @@ double EgoRecipDegreeFunction::value(int alter) const
  */
 int EgoRecipDegreeFunction::intValue(int alter)
 {
+	// one-mode: checked in OneModeNetworkAlterFunction::initialize
 	const OneModeNetwork * pONetwork =
-		dynamic_cast<const OneModeNetwork *>(this->pNetwork());	
+		static_cast<const OneModeNetwork *>(this->pNetwork());
 	return pONetwork->reciprocalDegree(this->ego());
 }
 

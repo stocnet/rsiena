@@ -28,7 +28,6 @@ public:
 private:
 	double gwWeight(double total) const;
 
-	bool lexcludeMissing {};
 	double lweight {};
 	double lexpmweight {};
 	double lexpfactor {};

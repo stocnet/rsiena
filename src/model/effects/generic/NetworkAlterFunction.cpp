@@ -60,6 +60,10 @@ void NetworkAlterFunction::initialize(const Data * pData,
 {
 	AlterFunction::initialize(pData, pState, period, pCache);
 	this->lpNetwork = pState->pNetwork(this->lnetworkName);
+	if (!this->lpNetwork)
+	{
+		throw logic_error("Network '" + this->lnetworkName + "' expected.");
+	}
 	this->lpNetworkCache = pCache->pNetworkCache(this->lpNetwork);
 }
 
@@ -80,15 +84,11 @@ void NetworkAlterFunction::initialize(const Data * pData,
 	// Select network state.
 	if (this->lSimulatedOffset == 1)
 	{
-//		string networkName = this->pEffectInfo()->interactionName1();
-//		this->lpNetwork = pSimulatedState->pNetwork(networkName);
 		this->lpNetwork = pSimulatedState->pNetwork(this->lnetworkName);
-//		Rprintf("%s%s\n", "nwa: 1 ", this->lnetworkName);
 	}
 	else
 	{
 		this->lpNetwork = pState->pNetwork(this->lnetworkName);
-//		Rprintf("%s%s\n", "nwa: 0 ", this->lnetworkName);
 	}
 	if (!this->lpNetwork)
 	{

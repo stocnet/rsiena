@@ -76,25 +76,7 @@ void MixedTwoStepFunction::initialize(const Data * pData,
 	Cache * pCache)
 {
 	MixedNetworkAlterFunction::initialize(pData, pState, period, pCache);
-	if (ldirection1 == EITHER && ldirection2 == EITHER)
-		this->lpTable = this->pTwoNetworkCache()->pEETable();
-	if (ldirection1 == FORWARD && ldirection2 == EITHER)
-		this->lpTable = this->pTwoNetworkCache()->pFETable();
-	if (ldirection1 == FORWARD && ldirection2 == RECIPROCAL)
-		this->lpTable = this->pTwoNetworkCache()->pFRTable();
-	if (ldirection1 == EITHER && ldirection2 == RECIPROCAL)
-		this->lpTable = this->pTwoNetworkCache()->pERTable();
-	if (ldirection1 == FORWARD && ldirection2 == FORWARD)
-		this->lpTable = this->pTwoNetworkCache()->pTwoPathTable();
-	if (ldirection1 == BACKWARD && ldirection2 == FORWARD)
-		this->lpTable = this->pTwoNetworkCache()->pOutStarTable();
-	if (ldirection1 == FORWARD && ldirection2 == BACKWARD)
-		this->lpTable = this->pTwoNetworkCache()->pInStarTable();
-	if (ldirection1 == RECIPROCAL && ldirection2 == FORWARD)
-		this->lpTable = this->pTwoNetworkCache()->pRFTable();
-
-	if(this->lpTable == 0)
-		throw std::invalid_argument( "MixedTwoStepFunction expects different direction parameters" );
+	this->selectTable();
 }
 
 
@@ -112,6 +94,17 @@ void MixedTwoStepFunction::initialize(const Data * pData,
 	Cache * pCache)
 {
 	MixedNetworkAlterFunction::initialize(pData, pState, pSimulatedState, period, pCache);
+	this->selectTable();
+}
+
+
+/**
+ * Selects the configuration table of the two-network cache for the two
+ * directions (shared by both initialize versions).
+ */
+void MixedTwoStepFunction::selectTable()
+{
+	this->lpTable = 0;
 	if (ldirection1 == EITHER && ldirection2 == EITHER)
 		this->lpTable = this->pTwoNetworkCache()->pEETable();
 	if (ldirection1 == FORWARD && ldirection2 == EITHER)

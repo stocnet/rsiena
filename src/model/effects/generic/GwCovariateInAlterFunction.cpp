@@ -32,7 +32,6 @@ GwCovariateInAlterFunction::GwCovariateInAlterFunction(string networkName,
 	CovariateDistance2NetworkFunction(networkName, covariateName,
 		excludeMissing, false, true) // loutgoing=false, lraw=true
 {
-	this->lexcludeMissing = excludeMissing;
 	this->lweight = -0.01 * parameter;
 	this->lexpmweight = exp(-this->lweight);
 	this->lexpfactor = 1 - exp(this->lweight);

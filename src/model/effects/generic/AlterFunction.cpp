@@ -47,10 +47,14 @@ void AlterFunction::initialize(const Data * pData,
  * @param[in] pCache the cache object to be used to speed up calculations
  */
 void AlterFunction::initialize(const Data * pData,
-	State * pState, State * pSimulatedState,  
+	State * pState, State * pSimulatedState,
 	int period,
 	Cache * pCache)
 {
+	// Functions without a simulated-state version (for example the composite
+	// functions) are initialized with the observed state, as the
+	// four-argument version does; before, they were not initialized at all.
+	this->initialize(pData, pState, period, pCache);
 }
 
 /**

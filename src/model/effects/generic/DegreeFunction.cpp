@@ -36,11 +36,8 @@ DegreeFunction::DegreeFunction(string networkName, double par) :
  */
 double DegreeFunction::value(int alter) const
 {
-	double statistic = 0;
-	for (int j = 0; j < this->pNetwork()->n(); j++)
-	{
-		statistic = statistic + this->pNetwork()->outDegree(j);
-	}
+	// the average out-degree: the number of ties divided by n
+	double statistic = this->pNetwork()->tieCount();
 	return (statistic/this->pNetwork()->n()) - this->lp;
 }
 

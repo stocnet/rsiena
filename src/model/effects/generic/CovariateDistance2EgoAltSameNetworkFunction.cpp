@@ -36,8 +36,6 @@ CovariateDistance2EgoAltSameNetworkFunction(string networkName, string
 	CovariateDistance2NetworkFunction(networkName, covariateName, 
 								excludeMissing, outgoing)
 {
-	this->lexcludeMissing = excludeMissing;
-	this->loutgoing = outgoing;
 	this->ltrunc = (std::round(parameter) == 0);
 }
 
