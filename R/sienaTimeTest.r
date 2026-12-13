@@ -537,7 +537,7 @@ sienaTimeTest <- function (x, effects=NULL, excludedEffects=NULL,
 	}
 	sienaFitName <- deparse(substitute(x))
 # Check if it looks like a pipe chain 
-	if (grepl("%>%|\\|>", sienaFitName)) 
+	if (grepl("%>%|\\|>", sienaFitName[[1]])) 
 	{
 		sienaFitName <- "sienaFitObject"
 	}

@@ -55,7 +55,7 @@ sienaNet(netarray,
     to be non-decreasing or non-increasing.
     This also will imply that some effects are excluded because they are
     superfluous in such constrained situations.
-    This will be reported in the output of \code{\link{print01Report}}.
+    This will be reported in the output of \code{\link{write_report}}.
 
     For normal operation when this is the case for all periods, usually
     TRUE is the appropriate option. When it is only the case for some of the

@@ -26,7 +26,7 @@ export(
 	make_specification, set_effect, set_interaction, 
    update_theta, update_specification, 
 	test_parameter, write_result, test_time, test_gof,
-	interpret_selection, interpret_influence, transformScript)
+	interpret_selection, interpret_influence, transformScript, combi_sienaFit)
 importFrom("Matrix", "Matrix", "sparseMatrix", "spMatrix", "drop0", 
            "rankMatrix", "mat2triplet")
 importFrom("lattice", "xyplot", "trellis.par.get", "trellis.par.set", "bwplot",
@@ -127,3 +127,4 @@ S3method(vcov, iwlsm)
 S3method(print, chains.data.frame)
 S3method(print, influenceTable)
 S3method(print, selectionTable)
+S3method(print, combi_sienaFit)

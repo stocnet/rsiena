@@ -1704,7 +1704,7 @@ AC_Moran <- function (i, obsData, sims, period, groupName, varName, depth=3)
 		Morans <- Moran(m,x) 
 	}
 	names(Morans) <- paste("d=", 1:depth, sep="")
-	round(Morans, 3)
+	Morans
 }
 
 AC_Geary <- function (i, obsData, sims, period, groupName, varName, depth=3) 
@@ -1734,6 +1734,6 @@ AC_Geary <- function (i, obsData, sims, period, groupName, varName, depth=3)
 		Gearys <- Geary(m,x) 
 	}
 	names(Gearys) <- paste("d=", 1:depth, sep="")
-	round(Gearys, 3)
+	Gearys
 }
 

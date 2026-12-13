@@ -53,12 +53,15 @@ write_result.sienaFit <- function(x, type='tex',
 	{
 		fileName <- deparse(substitute(x))
 # Check if it looks like a pipe chain 
-		if (any((grepl("%>%|\\|>", fileName))))
+		if (any((grepl("%>%|\\|>", fileName[[1]]))))
 		{
 			stop("Cannot auto-generate filename from piped data. Please provide filename explicitly.") 
 		}
 	}
-	fileName <- paste(fileName, '.', type, sep="")
+	if (fileName!="")
+	{
+		fileName <- paste(fileName, '.', type, sep="")
+	}
 	siena_table(x, type=type, fileName=fileName,
 		vertLine=vertLine, tstatPrint=tstatPrint, sig=sig, d=d, ...)
 }
@@ -154,7 +157,7 @@ siena_table <- function(x, type='tex',
 	objectName <- deparse(substitute(x))
 	if (is.null(fileName))
 	{	
-		if (grepl("%>%|\\|>", objectName)) 
+		if (grepl("%>%|\\|>", objectName[[1]])) 
 		{
 			stop("Cannot auto-generate filename from piped data. Please provide filename explicitly.") 
 		}
@@ -502,6 +505,7 @@ siena_table <- function(x, type='tex',
 		else
 		{
 			start.tstat <- ""
+			start.tstat <- ""
 		}
 
 		startTable <- tableSection(c("<TABLE border=1  rules=none frame = hsides>",
@@ -569,7 +573,7 @@ siena_table <- function(x, type='tex',
 			start.tstat <- ""
 			start.tstat2 <- ""
 		}
-		if (is.null(x$startingDate))
+		if ((is.null(x$startingDate)) | (fileName==""))
 		{
 			startdate <- NULL
 		}
@@ -577,9 +581,18 @@ siena_table <- function(x, type='tex',
 		{
 			startdate <- paste("%Estimation date",x$startingDate)
 		}
-		startTable <- tableSection(c(paste("% Table based on", xkind.string, "object",
-					objectName, ',', date()),
-					startdate,
+		if (fileName=="")
+		{
+			startstart <- ""
+		}
+		else
+		{
+			startstart <- paste("% Table based on", xkind.string, "object",
+					objectName, ',', date())
+		}
+# If output goes to the console, no information about start dates;
+# this is because write_report is used in the test in newparallel.R.
+		startTable <- tableSection(c(startstart, startdate,
 				paste("\\begin{tabular}{l",
 					linesep,
 					"r@{.}l r@{.}l",start.tstat,
@@ -812,5 +825,5 @@ siena_table <- function(x, type='tex',
 
 	##Saves the table to a file
 	write.table(table,file=fileName,row.names=F,col.names=F,sep="", quote=FALSE)
-	cat('Results for', objectName, 'written to', fileName,'.\n')
+	cat('Results written to', fileName,'.\n')
 }

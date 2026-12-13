@@ -12,7 +12,7 @@ print('test3')
 alg_alg <- set_algorithm_saom(cond=FALSE, seed=3, n3=50, nsub=2, findiff=TRUE)
 ans <- siena(data=mydata, effects=myeff, batch=TRUE, silent=TRUE,
          control_algo=alg_alg)
-ans
+write_result(ans, sig=TRUE, fileName="")
 (myeff <- set_effect(myeff, list(transTrip, cycle4)))
 (myeff <- set_effect(myeff, cycle4, include=FALSE))
 ##test4
@@ -371,4 +371,5 @@ alg_alg <- set_algorithm_saom(cond=FALSE, seed=321, n3=20, nsub=1)
          control_algo=alg_alg))
 ## delete output files
 if (file.exists('mydata_out.txt')){unlink('mydata_out.txt')}
+if (file.exists('mydata_report.txt')){unlink('mydata_report.txt')}
 if (file.exists('effects.html')){unlink('effects.html')}

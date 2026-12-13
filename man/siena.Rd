@@ -242,15 +242,22 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
  is multiplied by \code{r}.
 }
 \value{
-  \code{siena} returns an object of class \code{\link{sienaFit}}, some parts of which are:
-  \item{OK}{Boolean indicating successful termination}
-  \item{termination }{Character string, values: "OK", "Error", or
-    "UserInterrupt". "UserInterrupt" indicates that the user asked for early
-  termination before phase 3. }
+  \code{siena} returns an object of class \code{\link{sienaFit}}, 
+    some parts of which are:
   \item{f}{Various characteristics of the data and model definition.}
   \item{requestedEffects}{The included effects in the effects object.}
   \item{effects}{The included effects in the effects object to which are added
     the main effects of the requested interaction effects, if any.}
+  \item{x}{The union of the algorithm objects used, 
+      of class \code{sienaAlgorithm}.}
+  \item{initial_theta}{Initial parameter value for estimation.}  
+   \item{thetaUsed}{If \code{thetaValues} is not \code{NULL}, the matrix
+   of parameter values actually used in the simulations of Phase 3.}
+   \item{Phase3nits}{Number of iterations actually performed in phase 3.}   
+  \item{OK}{Boolean indicating successful termination}
+  \item{termination }{Character string, values: "OK", "Error", or
+    "UserInterrupt". "UserInterrupt" indicates that the user asked for early
+  termination before phase 3. }
   \item{theta}{Estimated value of theta, if \code{simOnly=FALSE}
     in \code{control_algo}. Is of class \code{coef_siena}.}
   \item{thetas}{Matrix, returned if \code{returnThetas} and \code{x$nsub >= 1}.
@@ -279,7 +286,6 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
   \item{tconv.max}{overall maximum convergence ratio.}
   \item{ac3}{If \code{x$maxlike=TRUE}:
                     autocorrelations of statistics in Phase 3.}
-  \item{initial_theta}{Initial parameter value for estimation.}
   \item{targets}{Observed statistics; for ML, zero vector.}
   \item{targets2}{Observed statistics by wave,
     starting with second wave; for ML, zero matrix.}
@@ -312,15 +318,12 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
     The contributions have the structure
     \code{returnChangeContributions[[run]][[depvar]][[period]][[ministep]]}.
     }
-   \item{Phase3nits}{Number of iterations actually performed in phase 3.}
-   \item{thetaUsed}{If \code{thetaValues} is not \code{NULL}, the matrix
-   of parameter values actually used in the simulations of Phase 3.}
   Writes text output to the file indicated for \code{siena}
   in \code{control_output} and for \code{siena07} 
   indicated in \code{alg}.
 
   \code{estimate_onestep} returns the one-step estimate in which
-  the parameters indiated in \code{fixed}  are fixed. This is a vector
+  the parameters indicated in \code{fixed}  are fixed. This is a vector
   of class \code{coef_siena}.
 }
 \references{
@@ -377,9 +380,10 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
 
 \seealso{\code{\link{sienadata}}, \code{\link{set_algorithm_saom}},
   \code{\link{sienaEffects}},
-  \code{\link{test_parameter}}.
+  \code{\link{test_parameter}}.\cr
   There are print, summary and xtable methods for \code{\link{sienaFit}}
-  objects: \code{\link{xtable}}, \code{\link{print.sienaFit}}.}
+  objects: \code{\link{print.sienaFit}}, \code{\link{xtable}}, 
+  \code{\link{combi_sienaFit}}.}
 \examples{
 myalgo <- set_algorithm_saom(nsub=2, n3=100, seed=1293)
 # nsub=2, n3=100 is used here for having a brief computation, not for practice.
