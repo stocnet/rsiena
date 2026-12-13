@@ -27,6 +27,7 @@ export(
    update_theta, update_specification, 
 	test_parameter, write_result, test_time, test_gof,
 	interpret_selection, interpret_influence, transformScript,
+	combi_sienaFit,
 	multi_siena, multi_glue, set_algorithm_mcmc, get_priors,
 	extract_sienaBayesFit, extract_posteriorMeans, plotPostMeansMDS,
 	multi_siena_table, shortBayesResults, install_lto)
@@ -133,6 +134,7 @@ S3method(vcov, iwlsm)
 S3method(print, chains.data.frame)
 S3method(print, influenceTable)
 S3method(print, selectionTable)
+S3method(print, combi_sienaFit)
 S3method(print, sienaBayesFit)
 S3method(test_parameter, sienaBayesFit)
 S3method(summary, sienaBayesFit)

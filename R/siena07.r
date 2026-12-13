@@ -78,7 +78,7 @@ siena <- function(data = NULL, effects = NULL,
 		}
 		else
 		{
-			if (grepl("%>%|\\|>", dataName))
+			if (grepl("%>%|\\|>", dataName[[1]]))
 			{
 				stop("For piped data, you need to give an outputName in the output control object.")
 			}				
@@ -124,8 +124,10 @@ siena <- function(data = NULL, effects = NULL,
 	# (the checks for maxlike were here a second time, where any MaxDegree,
 	# also 0, stopped)
 	x <- c(control_model, control_algo, control_out)
+	x$nbrNodes <- nbrNodes
+	class(x) <- "sienaAlgorithmSettings"
 # Note that, if this call of siena comes from sienaBayes,
-# there will be components control_algo$fromBayes
+# there will also be components control_algo$fromBayes
 # and control_algo$ddfra
 	z$returnThetas <- control_out$returnThetas
 

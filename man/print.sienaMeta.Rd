@@ -84,7 +84,7 @@ on Friendship Evolution.
 }
 \author{Ruth Ripley, Tom Snijders
 }
-\seealso{\code{\link{meta_siena}}}
+\seealso{\code{\link{meta_siena}}, \code{\link{combi_sienaFit}}}
 
 \examples{
 \dontrun{

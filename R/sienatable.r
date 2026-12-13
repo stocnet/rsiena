@@ -65,12 +65,16 @@ write_result.sienaFit <- function(x, type='tex',
 	{
 		fileName <- deparse1(substitute(x))
 # Check if it looks like a pipe chain 
-		if (any((grepl("%>%|\\|>", fileName))))
+		if (any((grepl("%>%|\\|>", fileName[[1]]))))
 		{
 			stop("Cannot auto-generate filename from piped data. Please provide filename explicitly.") 
 		}
 	}
-	fileName <- paste(fileName, '.', type, sep="")
+	## fileName = "" writes the table to the console
+	if (fileName != "")
+	{
+		fileName <- paste(fileName, '.', type, sep="")
+	}
 	## siena_table with the expression given for x, so that the table and the
 	## message name the object (they said "x")
 	cl <- as.call(c(list(siena_table, substitute(x)),
@@ -170,7 +174,7 @@ siena_table <- function(x, type='tex',
 	objectName <- deparse1(substitute(x))
 	if (is.null(fileName))
 	{	
-		if (grepl("%>%|\\|>", objectName)) 
+		if (grepl("%>%|\\|>", objectName[[1]])) 
 		{
 			stop("Cannot auto-generate filename from piped data. Please provide filename explicitly.") 
 		}
@@ -523,6 +527,7 @@ siena_table <- function(x, type='tex',
 		else
 		{
 			start.tstat <- ""
+			start.tstat <- ""
 		}
 
 		startTable <- tableSection(c("<TABLE border=1  rules=none frame = hsides>",
@@ -590,7 +595,7 @@ siena_table <- function(x, type='tex',
 			start.tstat <- ""
 			start.tstat2 <- ""
 		}
-		if (is.null(x$startingDate))
+		if ((is.null(x$startingDate)) | (fileName==""))
 		{
 			startdate <- NULL
 		}
@@ -598,9 +603,18 @@ siena_table <- function(x, type='tex',
 		{
 			startdate <- paste("%Estimation date",x$startingDate)
 		}
-		startTable <- tableSection(c(paste("% Table based on", xkind.string, "object",
-					objectName, ',', date()),
-					startdate,
+		if (fileName=="")
+		{
+			startstart <- ""
+		}
+		else
+		{
+			startstart <- paste("% Table based on", xkind.string, "object",
+					objectName, ',', date())
+		}
+# If output goes to the console, no information about start dates;
+# this is because write_report is used in the test in newparallel.R.
+		startTable <- tableSection(c(startstart, startdate,
 				paste("\\begin{tabular}{l",
 					linesep,
 					"r@{.}l r@{.}l",start.tstat,
@@ -837,5 +851,8 @@ siena_table <- function(x, type='tex',
 
 	##Saves the table to a file
 	write.table(latex_table,file=fileName,row.names=F,col.names=F,sep="", quote=FALSE)
-	sienaMessage('Results for', objectName, 'written to', fileName,'.\n')
+	if (fileName != "")
+	{
+		sienaMessage('Results for', objectName, 'written to', fileName,'.\n')
+	}
 }

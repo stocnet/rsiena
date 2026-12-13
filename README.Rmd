@@ -34,13 +34,13 @@ The R package is called RSiena.
 
 The main model in SIENA is the Stochastic Actor-oriented Model (SAOM).
 In this model, the actors who are the nodes of the network change their ties
-(and, if included, their behaviour) step by step between the observations.
+(and, if included, their behavior) step by step between the observations.
 The model represents network dynamics as the result of many tendencies that operate at the same time,
 such as reciprocity, transitivity ("friends of my friends are my friends"),
 homophily (ties between actors who are similar), and the effects of actor and dyadic covariates.
 SIENA estimates the strength of each tendency and tests hypotheses about it,
 while it controls for the other tendencies.
-With networks and behaviour together, SIENA can separate *selection*
+With networks and behavior together, SIENA can separate *selection*
 (actors choose ties to similar others) from *influence*
 (actors become more similar to the others they have ties to).
 
@@ -63,7 +63,7 @@ The main model is the actor-oriented SAOM;
 for non-directed networks, tie-oriented models are also available.
 
 All models in SIENA are Markov chain models.
-They are best suited to ties and behaviour that can be regarded as *states*
+They are best suited to ties and behavior that can be regarded as *states*
 (for example friendship or advice), and less to *events* that do not endure
 (for example messages or meetings).
 For data on events, see the [goldfish](https://stocnet.github.io/goldfish/) package.
@@ -71,12 +71,19 @@ For data on events, see the [goldfish](https://stocnet.github.io/goldfish/) pack
 The analysis is based on simulation of the network, and this can take time.
 The method is applicable in principle to networks of approximately 10 to 1,000 actors;
 in practice, a few hundred actors is already large.
-For many replications of small networks (from about 5 to 60 actors),
-the multilevel option `sienaBayes` is available in the sister package `multiSiena`.
+(The reason for not thinking about larger networks is based on the wish for
+models that have a reasonably good fit, and the anticipation that the currently
+available models do not allow a good representation of the interplay between network structures nearby and far off. Furthermore, computing time might be too large.)
+
+For data consisting of many replications of small networks 
+(from about 5 to 60 actors),
+the multilevel estimation function `multi_siena` is available.
 
 ### Longitudinal data of networks and behavior
 
 This is like longitudinal network data, but in addition there are one or more changing nodal variables that are also treated as dependent variables, and referred to as behavior. The network will influence the dynamics of the behavior, and the behavior will influence the dynamics of the network. In other words, this is about the co-evolution of networks and behavior.
+
+Behavioral data can be of two types: ordered discrete, including binary, with a moderate number of categories (less than, say, 20); or continuous.
 
 ### Multivariate and two-mode networks
 
@@ -102,7 +109,9 @@ mydata   <- make_data_rsiena(friends, drinking)
 # 2. Specify the model: start from the defaults, then add effects
 myeff <- make_specification(mydata)
 # network closure
-myeff <- set_effect(myeff, list(transTrip, cycle3), verbose = FALSE)
+myeff <- set_effect(myeff, list(transTrip, transRecTrip), verbose = FALSE)
+# dependence on degrees
+myeff <- set_effect(myeff, list(outAct, inPop, inAct), verbose = FALSE)
 # selection: drinking of ego and alter, and similarity in drinking
 myeff <- set_effect(myeff, list(egoX, altX, simX), covar1 = "drinking",
                     verbose = FALSE)
@@ -112,17 +121,15 @@ myeff <- set_effect(myeff, avSim, covar1 = "friends", depvar = "drinking",
 
 # 3. Estimate the model (about 10 seconds)
 myalgo <- set_algorithm_saom(seed = 1234)
-ans <- siena(mydata, effects = myeff, control_algo = myalgo, batch = TRUE)
+ans <- siena(mydata, effects = myeff, control_algo = myalgo)
 ans
 ```
-
-If all convergence t-ratios are below 0.1 and the overall maximum convergence
-ratio is below 0.25, the estimation converged.
-The estimates show whether pupils choose friends with similar drinking behaviour
+A rule of thumb is that if all convergence t-ratios are below 0.1 and the overall maximum convergence ratio is below 0.25, the estimation converged.
+The estimates show whether pupils choose friends with similar drinking behavior
 (`drinking similarity`) and whether pupils adapt their drinking to their friends
 (`drinking average similarity`).
 To use your own data, replace the matrices in step 1 with your own adjacency
-matrices (one per wave) and your own behaviour matrix (actors × waves).
+matrices (one per wave) and your own behavior matrix (actors × waves).
 
 ## Documentation and help
 
@@ -139,27 +146,40 @@ matrices (one per wave) and your own behaviour matrix (actors × waves).
 - To report a bug or ask for a new feature, open an
   [issue on GitHub](https://github.com/stocnet/rsiena/issues).
 - [Instats](https://instats.org/seminar/longitudinal-social-network-analysis)
-  offers an on-demand introductory workshop on the SAOM and RSiena, taught by Tom Snijders
-  (18 recorded sessions of 45 minutes).
+  offers an on-demand introductory workshop on the SAOM and RSiena, 
+  taught by Tom Snijders   (18 recorded sessions of 45 minutes);
+  the current text still uses function names that were superseded
+  in a package overhaul early 2026, and will be updated.
   Workshops are also given regularly at the Sunbelt conferences of INSNA.
 
 ### Introductory reading
 
+- Tom A.B. Snijders and Christian E.G. Steglich (2026),
+  *Stochastic Actor-Oriented Models for Longitudinal Networks*.
+  Cambridge University Press, DOI <https://doi.org/10.1017/9781009843713>.   
+  An extensive textbook.
+- András Vörös and Tomáš Diviák (2025). 
+  Studying network change in education with stochastic actor-oriented models.
+  Chapter 17 in *Handbook of Social Network Analysis and Education*. 
+  Edward Elgar Publishing. 
+   DOI <https://doi.org/10.4337/9781035312191.00023>.     
+  An introduction and step-by-step guide.
 - Snijders, T.A.B., van de Bunt, G.G., and Steglich, C.E.G. (2010).
   Introduction to stochastic actor-based models for network dynamics.
   *Social Networks*, 32, 44–60.
-  <https://doi.org/10.1016/j.socnet.2009.02.004>.
+  <https://doi.org/10.1016/j.socnet.2009.02.004>.     
   A tutorial introduction.
-- Snijders, T.A.B. (2017). Stochastic actor-oriented models for network dynamics.
+- Tom A.B. Snijders (2017). 
+   Stochastic actor-oriented models for network dynamics.
   *Annual Review of Statistics and Its Application*, 4, 343–363.
-  <https://doi.org/10.1146/annurev-statistics-060116-054035>.
+  <https://doi.org/10.1146/annurev-statistics-060116-054035>.     
   An overview of the models.
 - Steglich, C.E.G., Snijders, T.A.B., and Pearson, M. (2010).
   Dynamic networks and behavior: Separating selection from influence.
   *Sociological Methodology*, 40, 329–393.
-  <https://doi.org/10.1111/j.1467-9531.2010.01225.x>.
-  The model for the co-evolution of networks and behaviour.
-- Snijders, T.A.B. (2024). [Siena algorithms](https://www.stats.ox.ac.uk/~snijders/siena/Siena_algorithms.pdf).
+  <https://doi.org/10.1111/j.1467-9531.2010.01225.x>.     
+  The model for the co-evolution of networks and behavior.
+- Snijders, T.A.B. (2026). [Siena algorithms](https://github.com/stocnet/rsiena/blob/main/docs/manual/Siena_algorithms.pdf).    
   A sketch of the main algorithms in RSiena, as background for the code.
 
 ## Installation
@@ -182,8 +202,7 @@ install.packages("https://github.com/stocnet/rsiena/releases/latest/download/RSi
 # On Mac
 install.packages("https://github.com/stocnet/rsiena/releases/latest/download/RSiena.tgz", repos = NULL)
 ```
-
-To compile and install the source version from GitHub, install the `{remotes}` package and then run the following.
+If this does not work: to compile and install the source version from GitHub, install the `{remotes}` package and then run the following.
 This needs a compiler for `C++` source files, and it can take some time.
 
 ```r

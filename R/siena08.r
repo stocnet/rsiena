@@ -47,7 +47,7 @@ siena08 <- function(..., projname="sienaMeta", bound=10, alpha=0.05, maxit=20)
 		# TRUE, so that the fits were named "TRUE1" and NA)
 		listName <- deparse1(substitute(list(...))[[2]])
 # Check if it looks like a pipe chain 
-		if (any(grepl("%>%|\\|>", listName)))
+		if (any(grepl("%>%|\\|>", listName[[1]])))
 		{
 			stop("Cannot auto-generate filename from piped data. Please apply this function to an object with a name.") 
 		}

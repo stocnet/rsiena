@@ -5,6 +5,11 @@ description: >
   The estimation results in detail, the choice of effects for an actor
   variable with a selection table, better convergence, and the tests
   that are available in RSiena.
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteEngine{knitr::knitr}
+  %\VignetteIndexEntry{Specifying and estimating a model}
+  %\usepackage[UTF-8]{inputenc}
 ---
 
 ```{r setup, include = FALSE}
@@ -14,9 +19,9 @@ knitr::opts_knit$set(root.dir = tempdir())
 ```
 
 This article continues from [Getting started](getting-started.html).
-It is based on the scripts `Rscript03SienaRunModel.R` and
-`RscriptOnestep.R` by Tom Snijders, with earlier contributions from
-Robin Gauthier, Ruth Ripley, Johan Koskinen, and Paulina Preciado.
+<!---
+It is based on earlier scripts by Tom Snijders, modified by James Holway, with earlier contributions from Robin Gauthier, Ruth Ripley, Johan Koskinen, and Paulina Preciado.
+--->
 
 ## Data and a first model
 
@@ -33,17 +38,17 @@ alcohol <- as_covariate_rsiena(s50a)
 mydata  <- make_data_rsiena(friendship, smoke1, alcohol)
 ```
 
-The first model has transitivity, outdegree activity,
+The first model has transitivity, outdegree activity, indegree popularity,
 three effects of alcohol, and smoking similarity:
 
 ```{r model1}
 myeff <- make_specification(mydata)
-myeff <- set_effect(myeff, list(transTrip, outAct), verbose = FALSE)
+myeff <- set_effect(myeff, list(transTrip, outAct, inPop), verbose = FALSE)
 myeff <- set_effect(myeff, list(egoX, altX, simX), covar1 = "alcohol",
                     verbose = FALSE)
 myeff <- set_effect(myeff, simX, covar1 = "smoke1", verbose = FALSE)
 myalgo <- set_algorithm_saom(seed = 1293)
-ans <- siena(mydata, effects = myeff, control_algo = myalgo, batch = TRUE)
+ans <- siena(mydata, effects = myeff, control_algo = myalgo)
 ans
 ```
 
@@ -53,7 +58,7 @@ The **convergence t-ratio** in the last column checks the convergence
 of the algorithm; it is not a test of the effect.
 All convergence t-ratios should be less than 0.1 in absolute value,
 and the overall maximum convergence ratio should be less than 0.25
-(see Section 7.2 of the manual).
+(see Section 7.3 of the manual).
 
 The results object holds, among other things,
 the estimates, their standard errors, and their covariance matrix:
@@ -90,7 +95,7 @@ myeff2 <- set_effect(myeff2, list(transTrip, outAct), verbose = FALSE)
 myeff2 <- set_effect(myeff2, list(egoX, altX, egoSqX, egoXaltX, diffSqX),
                      covar1 = "alcohol", verbose = FALSE)
 myeff2 <- set_effect(myeff2, simX, covar1 = "smoke1", verbose = FALSE)
-ans2 <- siena(mydata, effects = myeff2, control_algo = myalgo, batch = TRUE)
+ans2 <- siena(mydata, effects = myeff2, control_algo = myalgo)
 ans2
 ```
 
@@ -121,16 +126,20 @@ show how the tendency to have friends depends on ego's alcohol use.
 The model can then be made simpler, one effect at a time.
 Remove the effect with the smallest absolute t-statistic,
 but keep the lower-order effects of an interaction that stays in the model.
-Here we remove `egoXaltX`, and then `altX`:
+Here we remove `altX`, and then `egoXaltX`:
 
 ```{r backward}
-myeff3 <- set_effect(myeff2, list(egoXaltX, altX), covar1 = "alcohol",
+myeff3 <- set_effect(myeff2, altX, covar1 = "alcohol",
                      include = FALSE, verbose = FALSE)
-ans3 <- siena(mydata, effects = myeff3, control_algo = myalgo, batch = TRUE)
+ans3 <- siena(mydata, effects = myeff3, control_algo = myalgo)
 ans3
+myeff4 <- set_effect(myeff3, egoXaltX, covar1 = "alcohol",
+                     include = FALSE, verbose = FALSE)
+ans4 <- siena(mydata, effects = myeff4, control_algo = myalgo)
+ans4
 ```
 
-```{r selplot3, fig.width = 7, fig.height = 4.5}
+g.width = 7, fig.height = 4.5}
 plot(interpret_selection(ans3, mydata, "friendship", "alcohol"))
 ```
 
@@ -152,12 +161,12 @@ and a long phase 3:
 
 ```{r precise}
 algo1 <- set_algorithm_saom(nsub = 1, n2start = 2000, n3 = 5000, seed = 99)
-ans <- siena(mydata, effects = myeff, control_algo = algo1,
-             prevAns = ans, batch = TRUE)
-ans$tconv.max
+ans5 <- siena(mydata, effects = myeff, control_algo = algo1,
+             prevAns = ans4)
+ans5$tconv.max
 ```
 
-Section 7.3 of the manual gives more advice about convergence
+Chapter 7 of the manual gives more advice about convergence
 and the settings of the algorithm.
 
 ## Testing effects
@@ -171,9 +180,9 @@ Divide the estimate by its standard error.
 For alcohol similarity:
 
 ```{r ttest}
-alcsim <- which(ans$effects$shortName == "simX" &
-                ans$effects$interaction1 == "alcohol")
-test_parameter(ans, tested = alcsim)
+(alcsim <- which(ans5$effects$shortName == "simX" &
+                ans5$effects$interaction1 == "alcohol"))
+test_parameter(ans5, tested = alcsim)
 ```
 
 A one-sided test is appropriate when the direction of the effect
@@ -186,24 +195,23 @@ Compare the three alcohol effects in the first model
 with the three alcohol effects in the model from the backward selection:
 
 ```{r wald}
-alc  <- which(ans$effects$interaction1 == "alcohol")
-alc3 <- which(ans3$effects$interaction1 == "alcohol")
-test_parameter(ans, tested = alc)
-test_parameter(ans3, tested = alc3)
+(alc  <- which(ans5$effects$interaction1 == "alcohol"))
+(alc3 <- which(ans5$effects$interaction1 == "alcohol"))
+test_parameter(ans5, tested = alc)
+test_parameter(ans5, tested = alc3)
 ```
 
-### Score tests
+### Score-type tests
 
-A score test tests an effect without estimating it.
+A score-type test tests an effect without estimating it.
 Include the effect, fix it at 0, and mark it to be tested.
 Here we test the effect of indegree popularity:
 
 ```{r score}
 myeff <- set_effect(myeff, inPop, fix = TRUE, test = TRUE, verbose = FALSE)
-ans4 <- siena(mydata, effects = myeff, control_algo = myalgo,
-              prevAns = ans, batch = TRUE)
-inpop <- which(ans4$effects$shortName == "inPop")
-test_parameter(ans4, tested = inpop, method = "score")
+ans6 <- siena(mydata, effects = myeff, control_algo = myalgo)
+(inpop <- which(ans6$effects$shortName == "inPop"))
+test_parameter(ans6, tested = inpop, method = "score")
 ```
 
 See `?test_parameter` for more options.
@@ -213,12 +221,6 @@ See `?test_parameter` for more options.
 Are the parameters the same in the two periods?
 `test_time()` applies a score test for each effect
 and each period.
-
-> Lospinoso, J.A., Schweinberger, M., Snijders, T.A.B. and Ripley, R.M. (2011).
-> Assessing and accounting for time heterogeneity in stochastic actor oriented models.
-> *Advances in Data Analysis and Classification*, 5, 147–176.
-> <https://doi.org/10.1007/s11634-010-0076-1>
-
 ```{r timetest}
 tt <- test_time(ans)
 summary(tt)
@@ -227,6 +229,15 @@ summary(tt)
 If the overall test is significant, the effect-wise and period-wise
 results show where the heterogeneity is.
 `includeTimeDummy()` then adds parameters for the separate periods.
+
+## Literature
+
+
+> Tom A.B. Snijders and Christian Steglich (2027).     
+> Stochastic Actor-Oriented Models for Longitudinal Networks    
+> *Cambridge University Press*    
+> Estimation and testing is treated in Chapter 5;
+> time homogeneity testing in Section 9.2.
 
 ## Summary of the code
 
