@@ -33,6 +33,7 @@ Type 'q()' to quit R.
 > ans <- siena(data=mydata, effects=myeff, batch=TRUE, silent=TRUE,
 +          control_algo=alg_alg)
 > write_result(ans, sig=TRUE, fileName="")
+
 \begin{tabular}{l | r@{.}l r@{.}l  | }
 \hline
 \rule{0pt}{2ex}\relax
@@ -52,7 +53,6 @@ reciprocity                  &   1 & 736$^{\ast\ast\ast}$ & (0 & 514)\\
    {\footnotesize{convergence $t$ ratios all $<$ 0.16.}}\\
 \multicolumn{5}{l}{\footnotesize{Overall maximum convergence ratio 0.24.}}
 \end{tabular}
-Results written to  .
 > (myeff <- set_effect(myeff, list(transTrip, cycle4)))
   effectNumber effectName          shortName include fix   test  initialValue
 1  20          transitive triplets transTrip TRUE    FALSE FALSE          0  
@@ -1854,4 +1854,4 @@ Total of 307 iteration steps.
 > 
 > proc.time()
    user  system elapsed 
-  18.20    0.64   19.43 
+  19.32    0.50   20.25 

@@ -1015,6 +1015,7 @@ section 13. Backup of `robert` before the merges: local branch
 | branch | status |
 |---|---|
 | `develop` (RSiena 1.6.15: pkgdown site, NEWS format) | merged; s50 results identical |
+| released RSiena 1.6.15 (tag `v1.6.15`: `combi_sienaFit`, `write_result(fileName = "")`) | merged; conflicts in CHANGES 13.1a |
 | `lessLocal-pr` (new effects: `actAlt`, `_nc` variants, GW distance-2 and GWDSP covariate effects, GW exposure rate effects, corrected group-level effects; build from `src/sources.list`) | merged, keeping our speed-ups in the covariate classes; all identity checks equal to the pre-merge build; one crash in their `totDist2_nc` fixed |
 | `lessLocal` | contained in `lessLocal-pr` |
 | `sienaMargins` (marginal effects, predict, entropy, sienaRI rewrite) | not merged: left to Christian Steglich and Daniel Gotthardt to finish first (based on 1.6.11, conflicts with the 1.6.15 `interpret_size`); points for its merge in CHANGES 13.3 |

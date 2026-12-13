@@ -90,12 +90,12 @@ install_lto(source = NULL, lib = NULL, jobs = NULL,
   log files in a temporary folder; the function prints where. If the
   installation fails, the end of the log is printed.
 
-  Timings on one Windows computer with gcc 14 (RSiena 1.7.1), compared with
+  Timings on one Windows computer with gcc 14 (RSiena 1.7.0), compared with
   the normal build: the method of moments 18\% faster (50 actors) and 6 to
   8\% (300 actors), maximum likelihood 24\%, \code{\link{multi_siena}}
   25\%, a network with a behavior variable 19\%, and two networks 14\%
   (compared with LTO alone). Part of this, 2 to 6\%, also comes with the
-  normal build of RSiena 1.7.1 on processors with AVX2.
+  normal build of RSiena 1.7.0 on processors with AVX2.
   The estimates were identical to those of the normal build. On other
   platforms, the results can differ in the last digits. This is because
   the compiler can combine floating point operations in a different way.

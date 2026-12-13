@@ -1,4 +1,4 @@
-## Speed of RSiena 1.6.14 and 1.7.1 on the same models (dev/CHANGES_robert.md
+## Speed of RSiena 1.6.14 and 1.7.0 on the same models (dev/CHANGES_robert.md
 ## section 22). Uses only functions that are in both versions; multi_siena is
 ## taken from multiSiena if that is installed in one of the libraries (for
 ## 1.6.14: multiSiena 1.2.40).
@@ -65,7 +65,7 @@ run("ML", siena07(sienaAlgorithmCreate(maxlike = TRUE, nsub = 2, n3 = 200,
 	seed = 4, projname = NULL), data = d1, effects = e1, batch = TRUE,
 	silent = TRUE))
 
-## 5. method of moments, 4 processes (1.6.14: PSOCK cluster; 1.7.1 threads)
+## 5. method of moments, 4 processes (1.6.14: PSOCK cluster; 1.7.0 threads)
 run("MoM4", siena07(sienaAlgorithmCreate(seed = 1, projname = NULL),
 	data = d1, effects = e1, batch = TRUE, silent = TRUE, useCluster = TRUE,
 	nbrNodes = 4))

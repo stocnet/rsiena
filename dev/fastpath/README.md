@@ -1,7 +1,7 @@
 # Fast paths by contribution class: tried, identical results, not worth it
 
 Summary: do not implement this again expecting a large gain. Full details
-are in `dev/CHANGES_robert.md`, section 18 (RSiena 1.7.1, December 2026).
+are in `dev/CHANGES_robert.md`, section 18 (RSiena 1.7.0, December 2026).
 
 ## The idea
 
@@ -76,7 +76,7 @@ all of ego's neighbours, and that cost more than the class saved.
 
 ## How to apply the patch
 
-`git apply dev/fastpath/contribution_classes.patch` (made against 1.7.1),
+`git apply dev/fastpath/contribution_classes.patch` (made against 1.7.0),
 then copy `ContributionClassTable.h` to `src/model/variables/`, and build
 with `R CMD INSTALL --preclean .` (the patch changes headers). The patch
 contains the probe and check modes and the timing-based choice.

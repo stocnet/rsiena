@@ -9,6 +9,11 @@ function, line), the reason, the effect on results and how it was checked.
 Line numbers are those of the current files. `dev/STATE_robert.md` is the
 short overview of the same changes.
 
+Version: 1.7.0. Sections 1 to 13 were first submitted as version 1.7,
+sections 14 to 25 as 1.7.1; neither was released, and both are now 1.7.0,
+which also contains the released RSiena 1.6.15 (section 13.1a). Branch
+`1.7.2` is 1.7.0 plus the corrections of effects that change results.
+
 Contents
 1. Effect on results
 2. Errors, memory and thread safety (C++)
@@ -1097,6 +1102,29 @@ the merges is the local branch `robert-before-upstream-merges`.
 - Results: the s50 estimate is identical to before the merge; the tests
   `set_effect.R` and `varcovar.R` pass.
 
+### 13.1a Released RSiena 1.6.15 (tag `v1.6.15`; merge `2ea652f` on `robert`, `9dd5bc3` on `1.7.2`)
+
+`develop` received more commits before 1.6.15 was released (10 December
+2026): `combi_sienaFit()`, `write_result(fileName = "")` to the console,
+`AC_Moran`/`AC_Geary` without rounding, the pipe-chain checks with
+`[[1]]`, `x$nbrNodes` and the class `sienaAlgorithmSettings` of `ans$x`,
+and website, README and vignette edits. Conflicts:
+- `DESCRIPTION`, `man/RSiena-package.Rd`: kept the version of this branch.
+- `NEWS.md`: the 1.6.15 entry takes the released date and additions.
+- `R/print01Report.r`, `R/sienaprint.r`, `R/sienautils.r`: kept the
+  `deparse1` versions of this branch, which already handle names over
+  several lines (what the `[[1]]` of 1.6.15 is for). 1.6.15's
+  `sienaDataConstraint` tested `net2[[2]]` (NA for a short name).
+- `R/sienatable.r`: this branch's `write_result` (the expression for `x`
+  passed on) with 1.6.15's `fileName = ""`; the message "Results for ...
+  written to" is not printed for the console.
+- `NAMESPACE`: both export lists, and `print.combi_sienaFit`.
+- `man/siena.Rd`: 1.6.15's order of the value items, with `seed` added.
+- `man/set_effect.Rd`: 1.6.15's title.
+- `src/Makevars.win`: stays deleted (the build reads `src/sources.list`;
+  1.6.15's list names classes that `lessLocal-pr` removed).
+- `tests/newparallel.Rout.save`: regenerated.
+
 ### 13.2 `upstream/lessLocal-pr` (new effects, merge `bb9ffa0`)
 
 The new effects are listed in `NEWS.md` (1.7, "Effects (branch
@@ -1199,7 +1227,7 @@ vd), compared with the run before the merges (1306 effects):
   homXOutAct2 need a parameter or covariate that the test data do not
   give; avAlt.2M.tie with parameter 3).
 
-## 14. localML with alter-local effects (1.7.1)
+## 14. localML with alter-local effects (1.7.0)
 
 `localML = TRUE` (ML) updates after a tie flip i -> j only the choice
 probabilities of the egos near i or j; it required all effects to be local.
@@ -1231,7 +1259,7 @@ probabilities of the egos near i or j; it required all effects to be local.
 - `runMLSteps` (`siena07models.cpp`) skips `updateProbabilities` when no
   scores are needed and then goes to the last state of the chain.
 
-## 15. Faster chain likelihood and simulation (1.7.1)
+## 15. Faster chain likelihood and simulation (1.7.0)
 
 ### 15.1 Chain likelihood cache (implemented, measured, removed)
 
@@ -1323,7 +1351,7 @@ All against a build of the same tree without 15.2 and 15.4 (with 14).
   `final_benchmark.R` (6 groups of 25 / 50 actors): S 32.3 -> 27.8 s,
   M 382.6 -> 234.2 s (other jobs running, indicative), posterior means
   identical.
-## 16. Inner loops after profiling (1.7.1)
+## 16. Inner loops after profiling (1.7.0)
 
 Profiled with an in-process sampling profiler (1 ms, stack unwinding,
 symbols from a `-g` build; ML s50, method of moments s50, multi_siena 6 x
@@ -1358,7 +1386,7 @@ network + behaviour s50 with avAlt; multi_siena 6 x 25, nmain 20): theta
 and standard errors identical for MoM, ML and behaviour, multi_siena
 posterior means within 1e-13. Time (single runs): MoM 1.1 -> 1.0 s, ML
 39.0 -> 31.8 s, behaviour 1.5 -> 1.2 s, multi_siena 14.6 -> 12.3 s.
-## 17. Message when the tie change probabilities fail (1.7.1)
+## 17. Message when the tie change probabilities fail (1.7.0)
 
 `NetworkVariable::calculateTieFlipProbabilities` threw "total probability
 non-positive (total = nan, actor, period)". Now
@@ -1380,7 +1408,7 @@ for an increase), so nothing is recomputed. Checked with linear at
 `initialValue = Inf`; normal runs are unchanged (one comparison per
 ministep).
 
-## 18. Contributions per effect; fast paths by contribution class (1.7.1)
+## 18. Contributions per effect; fast paths by contribution class (1.7.0)
 
 Profile (n = 300, `bench_large.R`, MoM): 28% of the time was in
 `calculateTieFlipContributions`, mostly the store of each contribution into
@@ -1442,7 +1470,7 @@ Build note: R's make does not track header dependencies. After a change of
 a class layout in a header, build with `--preclean`; a build without it
 mixed old and new layouts and corrupted the heap (crash 0xC0000374).
 
-## 19. R code of `multi_siena`: profile (1.7.1, nothing changed)
+## 19. R code of `multi_siena`: profile (1.7.0, nothing changed)
 
 `Rprof` with line profiling; on Windows `Rprof` undercounts absolute time,
 so only the shares are used.
@@ -1466,7 +1494,7 @@ could give is 1-2% for small groups, for example a direct quadratic form in
 `dmvnorm2` instead of `mahalanobis` (not bit-identical) and simpler
 `MHaccepts` bookkeeping. Not done.
 
-## 20. Link-time optimization: `install_lto()` (1.7.1)
+## 20. Link-time optimization: `install_lto()` (1.7.0)
 
 The R installers for Windows (and usually macOS) are built without LTO:
 `etc/x64/Makeconf` has `LTO_OPT =` empty, so `R CMD INSTALL --use-LTO` and
@@ -1530,7 +1558,7 @@ contributions without scores, vectorized exp, behaviour layout) were
 already in the code (3.1, 16); option 3 (summing constant terms once)
 needs the class paths of section 18.
 
-## 21. PGO in `install_lto()`, AVX2 paths, LTO warnings, profiler (1.7.1)
+## 21. PGO in `install_lto()`, AVX2 paths, LTO warnings, profiler (1.7.0)
 
 **LTO warnings.** The 11 warnings of the LTO link ("exceeds maximum object
 size", section 20) came from the overflow check of `new T[n]` for an `int`
@@ -1636,7 +1664,7 @@ Candidates: `tieValue` / `changeTieValue` in ML and `multi_siena` (13 to
 `makeChange`), `__dynamic_cast` (2 to 3%, `dynamic_cast` per ministep, e.g.
 `NetworkVariable::probability`), `TwoPathTable` (5 to 9%).
 
-## 22. Tie lookups (tried, removed); RSiena 1.6.14 against 1.7.1
+## 22. Tie lookups (tried, removed); RSiena 1.6.14 against 1.7.0
 
 **Branch-free tie lookups (tried, removed).** The profile of section 21 shows
 `Network::tieValue` and `changeTieValue` at 13 to 15% in ML and
@@ -1651,30 +1679,30 @@ networks -0.6%, n = 300 +2.5%. Not worth it; `TieList.h` is unchanged. The
 number of tie changes is what the chain needs, and a change costs two
 binary searches over a few ties.
 
-**RSiena 1.6.14 against 1.7.1** (`dev/verify/compare_1614.R`, default
+**RSiena 1.6.14 against 1.7.0** (`dev/verify/compare_1614.R`, default
 algorithm unless given; n = 300: `bench_large.R`, n3 200, base and tri
 effect sets). 1.6.14: `dev/verify/lib_multi_ref` with multiSiena 1.2.40
-(`lib_multi_baseline`) for `multi_siena`; 1.7.1: the normal build (as from
+(`lib_multi_baseline`) for `multi_siena`; 1.7.0: the normal build (as from
 CRAN; with the AVX2 paths) and the build of `install_lto()` (LTO, PGO,
-AVX2). Both 1.7.1 builds contained the branch-free lookups above (at most
+AVX2). Both 1.7.0 builds contained the branch-free lookups above (at most
 2% either way). Mains power, performance mode (on battery with the
 "Silent" plan everything ran 3 to 4 times slower); mean of 2 rounds,
 interleaved.
 
-| Model | 1.6.14 | 1.7.1 | 1.7.1 `install_lto()` |
+| Model | 1.6.14 | 1.7.0 | 1.7.0 `install_lto()` |
 |---|---|---|---|
 | MoM, s50, transTrip, cycle3, inPop | 6.55 s | 1.98 s (3.3x) | 1.70 s (3.9x) |
 | network and behaviour | 14.88 s | 4.39 s (3.4x) | 3.78 s (3.9x) |
 | two networks | 36.92 s | 13.00 s (2.8x) | 10.96 s (3.4x) |
 | ML (nsub 2, n3 200) | 138.5 s | 33.0 s (4.2x) | 26.9 s (5.1x) |
-| MoM, 4 processes (1.6.14: PSOCK cluster; 1.7.1: threads) | 2.49 s | 0.91 s (2.7x) | 0.81 s (3.1x) |
+| MoM, 4 processes (1.6.14: PSOCK cluster; 1.7.0: threads) | 2.49 s | 0.91 s (2.7x) | 0.81 s (3.1x) |
 | `multi_siena`, 6 groups of 25, nmain 100 | 207.7 s | 51.1 s (4.1x) | 39.8 s (5.2x) |
 | MoM, n = 300, base | 48.6 s | 6.54 s (7.4x) | 6.04 s (8.0x) |
 | MoM, n = 300, tri | 136.0 s | 11.07 s (12.3x) | 10.17 s (13.4x) |
 
 Estimates: MoM, behaviour, two networks and ML agree with 1.6.14 to the
 printed digits (largest difference 0.00 standard errors; 4 processes 0.10,
-another random stream); the two 1.7.1 builds are identical to each other in
+another random stream); the two 1.7.0 builds are identical to each other in
 every model. `multi_siena`: the chains diverge from the first steps
 (`fastExp`, 9.5) and nmain 100 is too short to compare them; the agreement
 of the posteriors with multiSiena is checked in 9.5 and 10.2.
@@ -1721,7 +1749,7 @@ threshold 0) and `lib_jobs` (both), interleaved, two rounds:
 
 Estimates identical to all printed digits in every run.
 
-## 24. Rate effects against 1.6.14; nwarm and nmain (1.7.1)
+## 24. Rate effects against 1.6.14; nwarm and nmain (1.7.0)
 
 **Rate effects.** The warning fixes changed the code of the diffusion rate
 scores (section 23), so the rate effects were compared with 1.6.14

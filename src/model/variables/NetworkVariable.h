@@ -138,7 +138,7 @@ private:
 	// Two-dimensional arrays of tie flip contributions to effects,
 	// effect-major: [effect][alter] (each effect a contiguous array over the
 	// alters), for the effects in the evaluation, endowment, and tie creation
-	// functions. (Before 1.7.1 [alter][effect]; the values are the same.)
+	// functions. (Before 1.7.0 [alter][effect]; the values are the same.)
 
 	double ** levaluationEffectContribution {};
 	double ** lendowmentEffectContribution {};

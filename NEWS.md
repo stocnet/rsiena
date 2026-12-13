@@ -1,6 +1,6 @@
-# RSiena 1.7.1 (2026-12-08)
+# RSiena 1.7.0 (2026-12-13)
 
-Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
+Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
 
 ## Effects
 
@@ -43,7 +43,69 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     one). Effects objects of such data get these rows, so the numbers of
     the effects after them change.
 
+## Effects (branch `lessLocal-pr`, merged)
+  * New `activity alter` effect, with a non-centered variant
+    (`ActivityAlterEffect.cpp`).
+  * New non-centered variant of the `popularity alter` effect
+    (`PopularityAlterEffect.cpp`).
+  * New alter-wise geometrically weighted version of the distance-2
+    family behavior effects, available in non-centered form only
+    (`TotalGwInAltDist2NCEffect.cpp`).
+  * New `totGwdspFF`/`totGwdspFB` effects (`TotalGwdspEffect.cpp`,
+    plus `_nc` non-centered variants), the network-only controls for
+    the existing `totGwdspFFAlt`/`totGwdspFBAlt` effects: they depend
+    on ego's (geometrically weighted) count of two-paths/two-stars
+    only, not on the alters' behavior values.
+  * New covariate `gwdspFFX`/`gwdspFBX` effects (+ `_nc` variants,
+    `CovariateGwdspEffect.cpp`), the geometrically weighted
+    dyadwise-shared-partner kernel on the network side: for each
+    distance-2 alter, its covariate value is weighted by the GW count
+    of shared partners linking it to ego. Used as a building block for
+    weighted indirect homophily (e.g. in interaction with `egoX`).
+  * New covariate `gwdist2XFF_nc`/`gwdist2XFB_nc` effects
+    (`GwCovariateAlterFunction.cpp`/`GwCovariateInAlterFunction.cpp`):
+    unlike the `gwdspX` kernel above, the geometric weighting here
+    applies to the distance-2 neighborhood reached through a single
+    intermediary, modeling exposure saturation through one gateway
+    rather than damping redundant paths to the same alter. Only
+    available non-centered.
+  * New `gwdspFFExposure`/`gwdspFBExposure` and
+    `gwdist2FFExposure`/`gwdist2FBExposure` diffusion-rate effects
+    (`GwDist2ExposureEffect.cpp`, `GwdspExposureEffect.cpp`), the
+    geometrically weighted counterparts of `totInExposureDist2`/
+    `anyInExposureDist2`.
+  * Group-level effects (`AverageGroupEffect`,
+    `DegreeWeightedAverageGroupEffect`) corrected and expanded.
+  * Added non-centered (`_nc`) variants of the `altX`, `egoX`,
+    `egoXaltX` covariate effects and the `totInDist2`/`gwInAltDist2`
+    distance-2 effects, as lower-order controls; covariate effects now
+    more consistently respect non-centering even when the covariate
+    itself is centered by the user.
+  * `AverageAlterInDist2NCEffect`/`TotalGwdspAlterNCEffect` (separate
+    non-centered classes) replaced by an `nc` constructor flag on
+    `AverageAlterInDist2Effect`/`TotalGwdspAlterEffect`; fixed a bug in
+    `QuadraticShapeNCEffect` (not previously reachable/live).
+  * Removed unused/superseded effect classes `AverageTwoInStarAlterEffect`,
+    `DoubleMixedStarEffect`, `StarMixedStarEffect` and the generic
+    helpers `MixedOnlyTwoPathFunction`, `SameCovariateInTiesFunction2`.
+  * Cleanup of other diffusion rate effects.
+  * `totDist2_nc` no longer crashes R: `EffectFactory` took its network and
+    covariate names as for the two-network effect `totDist2W`.
+
 ## Functionality
+
+  * Faster simulation (C++): about 2.2 to 2.7 times as fast for the method
+    of moments and ML on s50, 5.5 to 8.8 times on a network of 300 actors;
+    results identical to 1.6.14 without `nbrNodes`.
+  * `nbrNodes >= 2` runs threads within the R process instead of a PSOCK
+    cluster, for the method of moments, ML and `multi_siena`; phase 2 scales
+    gain and subphase lengths with `nbrNodes`. ML with more nodes than
+    periods runs extra chains per period.
+  * `multi_siena` (multiSiena 1.2.40) is part of RSiena, faster, with
+    `nbrNodes`, optional adaptive direction sampling (`adsChains`), a revised
+    sampler and groups with different numbers of periods.
+  * New function `get_priors()`: the prior arguments of `multi_siena`, with
+    the right dimensions, named after the effects, with default values.
 
   * `multi_siena()` estimates one group: `data` may be a siena data object
     (from `make_data_rsiena()`). All estimated parameters then have the
@@ -93,6 +155,11 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     `print(summary(myeff), fileName = ...)`, as before.
 
 ## Bug corrections
+
+  * avDeg; sameXTransTrip and related effects with non-integer covariates;
+    ML with `lrt = TRUE`; several errors in `multi_siena`; the `thetaBound`
+    table marked only large positive parameters; and others listed in
+    `dev/CHANGES_robert.md`.
 
   * `gwesp` and the `gwdsp` effects (`gwdspFF`, `gwdspFB`, the covariate
     and total versions) for two-mode networks: a shared-partner count of
@@ -755,6 +822,25 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     draws at once, and the sign patterns by one comparison per pattern,
     instead of a function call per draw.
 
+  * Added `BehaviorEffect::resolvedValue(actor, nc)` and
+    `CovariateDependentNetworkEffect::resolvedValue(actor, nc)`, helpers
+    that resolve a stored actor/covariate value to its centered or
+    non-centered form depending on an `nc` flag, and switched all effect
+    classes with such a flag to use them instead of duplicating the
+    centering logic inline. Note that `BehaviorEffect::value()` returns
+    the non-centered value while `CovariateDependentNetworkEffect::value()`
+    returns the centered value (opposite conventions for the same method
+    name); this is called out in a code comment but worth keeping in mind
+    before extending either further.
+
+## Package
+  * `src/sources.list` restructured to a multi-line, more easily
+    editable format; `update_sources_list.sh` / `update_sources_unix.sh`
+    scripts added to regenerate it automatically, and `configure` /
+    `configure.ac` / `configure.win` / `Makevars` updated accordingly,
+    avoiding a build-time dependency on shell globbing
+    (see Writing R Extensions on `Makevars`).
+
 ## Tests
 
   * `tests/install_lto.R`: the settings, source and version checks of
@@ -807,99 +893,6 @@ Branch `robert`; details in `dev/CHANGES_robert.md`, sections 14 to 25.
     as an endowment effect (fails before the correction above).
   * `tests/newparallel.R` uses `tested = NULL` in `test_gof()` instead of
     `test = NULL`, which only worked by partial matching.
-
-# RSiena 1.7 (2026-12-07)
-
-Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
-
-## Functionality
-
-  * Faster simulation (C++): about 2.2 to 2.7 times as fast for the method
-    of moments and ML on s50, 5.5 to 8.8 times on a network of 300 actors;
-    results identical to 1.6.14 without `nbrNodes`.
-  * `nbrNodes >= 2` runs threads within the R process instead of a PSOCK
-    cluster, for the method of moments, ML and `multi_siena`; phase 2 scales
-    gain and subphase lengths with `nbrNodes`. ML with more nodes than
-    periods runs extra chains per period.
-  * `multi_siena` (multiSiena 1.2.40) is part of RSiena, faster, with
-    `nbrNodes`, optional adaptive direction sampling (`adsChains`), a revised
-    sampler and groups with different numbers of periods.
-  * New function `get_priors()`: the prior arguments of `multi_siena`, with
-    the right dimensions, named after the effects, with default values.
-
-## Bug corrections
-
-  * avDeg; sameXTransTrip and related effects with non-integer covariates;
-    ML with `lrt = TRUE`; several errors in `multi_siena`; the `thetaBound`
-    table marked only large positive parameters; and others listed in
-    `dev/CHANGES_robert.md`.
-
-## Effects (branch `lessLocal-pr`, merged)
-  * New `activity alter` effect, with a non-centered variant
-    (`ActivityAlterEffect.cpp`).
-  * New non-centered variant of the `popularity alter` effect
-    (`PopularityAlterEffect.cpp`).
-  * New alter-wise geometrically weighted version of the distance-2
-    family behavior effects, available in non-centered form only
-    (`TotalGwInAltDist2NCEffect.cpp`).
-  * New `totGwdspFF`/`totGwdspFB` effects (`TotalGwdspEffect.cpp`,
-    plus `_nc` non-centered variants), the network-only controls for
-    the existing `totGwdspFFAlt`/`totGwdspFBAlt` effects: they depend
-    on ego's (geometrically weighted) count of two-paths/two-stars
-    only, not on the alters' behavior values.
-  * New covariate `gwdspFFX`/`gwdspFBX` effects (+ `_nc` variants,
-    `CovariateGwdspEffect.cpp`), the geometrically weighted
-    dyadwise-shared-partner kernel on the network side: for each
-    distance-2 alter, its covariate value is weighted by the GW count
-    of shared partners linking it to ego. Used as a building block for
-    weighted indirect homophily (e.g. in interaction with `egoX`).
-  * New covariate `gwdist2XFF_nc`/`gwdist2XFB_nc` effects
-    (`GwCovariateAlterFunction.cpp`/`GwCovariateInAlterFunction.cpp`):
-    unlike the `gwdspX` kernel above, the geometric weighting here
-    applies to the distance-2 neighborhood reached through a single
-    intermediary, modeling exposure saturation through one gateway
-    rather than damping redundant paths to the same alter. Only
-    available non-centered.
-  * New `gwdspFFExposure`/`gwdspFBExposure` and
-    `gwdist2FFExposure`/`gwdist2FBExposure` diffusion-rate effects
-    (`GwDist2ExposureEffect.cpp`, `GwdspExposureEffect.cpp`), the
-    geometrically weighted counterparts of `totInExposureDist2`/
-    `anyInExposureDist2`.
-  * Group-level effects (`AverageGroupEffect`,
-    `DegreeWeightedAverageGroupEffect`) corrected and expanded.
-  * Added non-centered (`_nc`) variants of the `altX`, `egoX`,
-    `egoXaltX` covariate effects and the `totInDist2`/`gwInAltDist2`
-    distance-2 effects, as lower-order controls; covariate effects now
-    more consistently respect non-centering even when the covariate
-    itself is centered by the user.
-  * `AverageAlterInDist2NCEffect`/`TotalGwdspAlterNCEffect` (separate
-    non-centered classes) replaced by an `nc` constructor flag on
-    `AverageAlterInDist2Effect`/`TotalGwdspAlterEffect`; fixed a bug in
-    `QuadraticShapeNCEffect` (not previously reachable/live).
-  * Removed unused/superseded effect classes `AverageTwoInStarAlterEffect`,
-    `DoubleMixedStarEffect`, `StarMixedStarEffect` and the generic
-    helpers `MixedOnlyTwoPathFunction`, `SameCovariateInTiesFunction2`.
-  * Cleanup of other diffusion rate effects.
-  * `totDist2_nc` no longer crashes R: `EffectFactory` took its network and
-    covariate names as for the two-network effect `totDist2W`.
-## Coding
-  * Added `BehaviorEffect::resolvedValue(actor, nc)` and
-    `CovariateDependentNetworkEffect::resolvedValue(actor, nc)`, helpers
-    that resolve a stored actor/covariate value to its centered or
-    non-centered form depending on an `nc` flag, and switched all effect
-    classes with such a flag to use them instead of duplicating the
-    centering logic inline. Note that `BehaviorEffect::value()` returns
-    the non-centered value while `CovariateDependentNetworkEffect::value()`
-    returns the centered value (opposite conventions for the same method
-    name); this is called out in a code comment but worth keeping in mind
-    before extending either further.
-## Package
-  * `src/sources.list` restructured to a multi-line, more easily
-    editable format; `update_sources_list.sh` / `update_sources_unix.sh`
-    scripts added to regenerate it automatically, and `configure` /
-    `configure.ac` / `configure.win` / `Makevars` updated accordingly,
-    avoiding a build-time dependency on shell globbing
-    (see Writing R Extensions on `Makevars`).
 
 # RSiena 1.6.15 (2026-12-10)
 

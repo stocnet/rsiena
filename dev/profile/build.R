@@ -4,7 +4,7 @@
 ## compiles the sampler (sampler.dll). Windows with Rtools.
 ##
 ## Usage, from the repository folder, with an RSiena that has install_lto
-## (1.7.1 or later) installed in lib.loc of the first argument or the
+## (1.7.0 or later) installed in lib.loc of the first argument or the
 ## default library:
 ##   Rscript dev/profile/build.R <profile-lib> [pgo: TRUE|FALSE]
 args <- commandArgs(trailingOnly = TRUE)
