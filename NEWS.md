@@ -851,6 +851,10 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
     `configure.ac` / `configure.win` / `Makevars` updated accordingly,
     avoiding a build-time dependency on shell globbing
     (see Writing R Extensions on `Makevars`).
+  * GitHub workflows: the actions that ran on the deprecated Node.js 20
+    now use versions that run on Node.js 24: `actions/checkout@v5`,
+    `actions/upload-artifact@v6`, `actions/download-artifact@v7`,
+    `softprops/action-gh-release@v3`.
 
 ## Tests
 
