@@ -45,8 +45,8 @@ public:
 	virtual void preprocessEgo(int ego);
 
 	virtual double calculateContribution(int alter) const;
-	void calculateContributions(const int * alters, int count,
-		double * out) const override;
+	virtual void calculateContributions(const int * alters, int count,
+		double * out) const;
 
 protected:
 	virtual double tieStatistic(int alter);

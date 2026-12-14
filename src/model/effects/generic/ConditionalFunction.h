@@ -51,7 +51,7 @@ public:
 	virtual void preprocessEgo(int ego);
 
 	virtual double value(int alter) const;
-	void values(const int * alters, int count, double * out) const override;
+	virtual void values(const int * alters, int count, double * out) const;
 
 private:
 	AlterPredicate * lpPredicate;

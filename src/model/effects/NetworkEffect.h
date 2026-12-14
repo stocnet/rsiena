@@ -31,8 +31,8 @@
 		} \
 	}
 #define SIENA_DECLARE_NETWORK_BATCH_CONTRIBUTIONS \
-	void calculateContributions(const int * alters, int count, \
-		double * out) const override;
+	virtual void calculateContributions(const int * alters, int count, \
+		double * out) const;
 
 namespace siena
 {
