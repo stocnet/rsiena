@@ -153,6 +153,11 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
   * `summary.sienaEffects()` has no argument `fileName` any more: it was
     accepted but ignored. Output goes to a file with
     `print(summary(myeff), fileName = ...)`, as before.
+  * New argument `n1` of `set_algorithm_saom()` and
+    `sienaAlgorithmCreate()`: the number of iterations in phase 1 (default
+    `NULL`: 7 + 3p as before, 100 + 7p for GMoM). A longer phase 1 gives a
+    more precise derivative matrix for phase 2. Before, this needed a run
+    with `nsub = 0` and a large `n3`, followed by `prevAns`.
 
 ## Bug corrections
 
@@ -605,6 +610,12 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
 
 ## Documentation
 
+  * Manual (sections 7.3.3, 7.4 and 7.13) and the help pages of `siena()`
+    and `set_algorithm_saom()`: phase 2 with `nbrNodes = m` multiplies the
+    gain and divides the subphase lengths by min(sqrt(m), 2), not by m
+    (changed in 1.7.0; the documentation still described the old rule);
+    `nbrNodes` runs threads, without `useCluster` or `initC`; a cluster
+    for several machines is given in `cl`.
   * The example of `print.sienaBayesFit()` uses `nmain = 60` (was 100), so
     that it runs within the 5 seconds R CMD check allows.
   * `siena07()`: a cluster given by `cl` is not stopped; the example stops

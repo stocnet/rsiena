@@ -50,7 +50,7 @@
     useStdInits = FALSE, findiff = FALSE,
     mult = 5, prML = 1, maximumPermutationLength = 40,
     minimumPermutationLength = 2, initialPermutationLength = 20,
-    localML = FALSE)
+    localML = FALSE, n1 = NULL)
 
 set_output_saom(outputName = NULL, lessMem = FALSE,
     returnThetas = FALSE,
@@ -69,7 +69,8 @@ sienaAlgorithmCreate(fn, projname = "Siena", MaxDegree = NULL,
      minimumPermutationLength = 2, initialPermutationLength = 20,
      modelType = NULL, behModelType = NULL, mult = 5, simOnly = FALSE,
      localML = FALSE, truncation = 5, doubleAveraging = 0,
-     standardizeVar = (diagonalize<1), lessMem = FALSE, silent = FALSE)
+     standardizeVar = (diagonalize<1), lessMem = FALSE, silent = FALSE,
+     n1 = NULL)
 
 sienaModelCreate(fn, projname = "Siena", MaxDegree = NULL,
      Offset = NULL, useStdInits = FALSE,
@@ -83,7 +84,8 @@ sienaModelCreate(fn, projname = "Siena", MaxDegree = NULL,
      minimumPermutationLength = 2, initialPermutationLength = 20,
      modelType = NULL, behModelType = NULL, mult = 5, simOnly = FALSE,
      localML = FALSE, truncation = 5, doubleAveraging = 0,
-     standardizeVar = (diagonalize<1), lessMem = FALSE, silent = FALSE)
+     standardizeVar = (diagonalize<1), lessMem = FALSE, silent = FALSE,
+     n1 = NULL)
 }
 \arguments{
   For \code{set_model_saom}:
@@ -173,8 +175,21 @@ sienaModelCreate(fn, projname = "Siena", MaxDegree = NULL,
   \item{nsub}{Number of subphases in phase 2.}
   \item{n2start}{Minimum number of iterations in subphase 1 of phase 2;
     default is \code{2.52*(p+7)}, where \code{p} = number of estimated
-    parameters; if \code{useCluster = TRUE} in the call of
-    \code{\link{siena07}}, this is divided by \code{nbrNodes}.  }
+    parameters. With \code{nbrNodes} \eqn{= m \ge 2} in the call of
+    \code{\link{siena}} or \code{\link{siena07}}, each iteration of phase 2
+    averages \eqn{m} simulations; the default is then divided by
+    \eqn{g = \min(\sqrt{m}, 2)}, and the gain is multiplied by \eqn{g}.
+    A value given for \code{n2start} is used as it is.}
+  \item{n1}{Number of iterations in phase 1, in which the matrix of
+    derivatives used in phase 2 is estimated. The default \code{NULL} gives
+    \code{7 + 3*p} (Method of Moments and maximum likelihood) or
+    \code{100 + 7*p} (Generalized Method of Moments), and at least 50
+    with \code{dolby = TRUE}; a given value must be at least 10, and
+    \code{dolby = TRUE} still raises it to at least 50. A longer phase 1
+    gives a more precise derivative matrix, which can help when the
+    estimation does not converge well. Phase 1 is skipped when
+    \code{prevAns} with a derivative matrix is used in \code{\link{siena}};
+    then \code{n1} has no effect.}
   \item{firstg}{Initial value of scaling ("gain") parameter for updates
     in the Robbins-Monro procedure.}
   \item{reduceg}{Reduction factor for scaling ("gain") parameter for updates

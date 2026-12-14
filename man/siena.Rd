@@ -208,12 +208,15 @@ estimate_onestep(x, fixed=x$fixed, r=1, shortenNames=FALSE)
  The parameter values actually used will be stored in the
  output matrix \code{thetaUsed}.
 
- Multiple processors are used for estimation by MoM to distribute each iteration
- in each subphase over the cluster of nodes. The number of iterations
- accordingly will be divided (approximately) by the number of nodes;
- for phase 2, unless \code{n2start} is specified in \code{control_algo}.
- This implies that if multiple processors are used, think of dividing
- \code{n2start} by \code{nbrNodes}.\cr
+ With \code{nbrNodes} \eqn{= m \ge 2}, estimation by MoM runs the
+ simulations of phases 1 and 3 in parallel. In phase 2, each iteration
+ averages \eqn{m} simulations with the same parameters; the gain is then
+ multiplied, and the minimum subphase lengths divided, by
+ \eqn{g = \min(\sqrt{m}, 2)} (unless \code{n2start} is given in
+ \code{control_algo}, which is then used as it is). Averaging reduces the
+ noise of a step; the progress of the iteration goes with the gain times the
+ number of steps, so that a larger reduction of the number of steps did not
+ converge.\cr
  For estimation by ML, multiple processing is done per period. Therefore,
  for one period (two waves) and one group, this will have no effect.
 

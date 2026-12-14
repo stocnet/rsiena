@@ -527,6 +527,10 @@ algalgorithm <- function(algo){
 	alg0 <- c(alg0, ndtext("n3"))
 	alg0 <- c(alg0, ndtext("nsub"))
 	alg0 <- c(alg0, ndtext("n2start"))
+	if (!is.null(algo$n1) && !identical(algo$n1, "NULL"))
+	{
+		alg0 <- c(alg0, paste("n1=", algo$n1, sep=""))
+	}
 #	if (!is.null(algo$n2start)) #  ndtext("n2start")
 #	{
 #		alg0 <- c(alg0, paste("n2start=", algo$n2start), sep="")

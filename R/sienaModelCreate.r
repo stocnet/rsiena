@@ -73,7 +73,9 @@ set_algorithm_saom <- function(
 # Specification of likelihood algorithm,
 # relevant only for maximum likelihood and Bayesian estimation:
 	mult=5, prML=1, maximumPermutationLength=40,
-	minimumPermutationLength=2, initialPermutationLength=20, localML=FALSE)
+	minimumPermutationLength=2, initialPermutationLength=20, localML=FALSE,
+# Length of phase 1 (at the end, so that positional calls are unchanged):
+	n1 = NULL)
 # Note: sienaModelCreate also contains the keyword `fn`,
 # which allows to use a function for one simulation step in the RM algorithm
 # different from "simstats0c" and "maxlikec".
@@ -147,6 +149,7 @@ set_algorithm_saom <- function(
 	model$FinDiff.method <-  findiff
 	model$nsub <- nsub
 	model$n2start <- n2start
+	model$n1 <- checkPhase1Length(n1)
 	model$dolby <- (dolby && (!maxlike)&& (!gmm))
 	if (diagonalize < 0) {diagonalize <- 0}
 	if (diagonalize > 1) {diagonalize <- 1}
@@ -223,6 +226,25 @@ set_algorithm_saom <- function(
 }
 
 
+##@checkPhase1Length ModelCreate
+## n1: number of iterations in phase 1; NULL for the default (7 + 3p for the
+## method of moments and maximum likelihood, 100 + 7p for GMoM).
+checkPhase1Length <- function(n1)
+{
+	if (is.null(n1))
+	{
+		return(NULL)
+	}
+	if (!is.numeric(n1) || length(n1) != 1 || is.na(n1) || n1 < 10 ||
+		n1 != round(n1))
+	{
+		stop("n1 (the number of iterations in phase 1) should be NULL ",
+			"or a whole number of at least 10", call. = FALSE)
+	}
+	as.integer(n1)
+}
+
+
 ##@set_output_saom ModelCreate
 set_output_saom <- function(outputName=NULL, lessMem=FALSE,
 	returnThetas=FALSE, 
@@ -267,7 +289,7 @@ sienaModelCreate <- function(fn,
 	minimumPermutationLength=2, initialPermutationLength=20,
 	modelType=NULL, behModelType=NULL, mult=5, simOnly=FALSE, localML=FALSE,
 	truncation=5, doubleAveraging=0, standardizeVar=(diagonalize<1),
-	lessMem=FALSE, silent=FALSE)
+	lessMem=FALSE, silent=FALSE, n1=NULL)
 {
 	model <- NULL
 	checking <- any(grepl("_R_CHECK", names(Sys.getenv())))
@@ -391,6 +413,14 @@ sienaModelCreate <- function(fn,
 	else
 	{
 		model$n2start <- n2start
+	}
+	if (fromTransformFunction)
+	{
+		model$n1 <- deparse1(substitute(n1))
+	}
+	else
+	{
+		model$n1 <- checkPhase1Length(n1)
 	}
 	if (fromTransformFunction)
 	{

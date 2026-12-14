@@ -240,6 +240,9 @@ robmon <- function(z, x, useCluster, nbrNodes, initC, clusterString,
     {
       z$n1 <- 100 + 7 * z$pp
     }
+	## n1 of the algorithm object replaces the default (it is missing in
+	## objects from before RSiena 1.7.0, and NULL by default)
+	if (is.numeric(x$n1)) {z$n1 <- x$n1}
 	if (x$dolby){z$n1 <- max(z$n1, 50)}
     if (any(!z$fixed))
     {

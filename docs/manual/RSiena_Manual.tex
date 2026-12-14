@@ -5497,11 +5497,27 @@ For the technical background, see
 which can be downloaded from the \SI website.
 
 \begin{itemize}
+\item \texttt{n1}\\
+    This is the number of iterations in Phase~1, in which the matrix of
+    derivatives used in Phase~2 is estimated. The default is $7 + 3p$
+    ($100 + 7p$ for the Generalized Method of Moments), and at least 50 with
+    \texttt{dolby=TRUE}.
+    A longer Phase~1 gives a more precise derivative matrix, which may help
+    when the estimation does not converge well, especially for models with
+    many parameters or with parameters whose statistics are strongly
+    correlated. Phase~1 is skipped when \sfn{prevAns} is used (the
+    derivative matrix of the earlier estimation is then used), so that
+    \texttt{n1} applies only to estimations without \sfn{prevAns}
+    (or after \sfn{update\_theta}).
 \item \texttt{n2start}\\
     This is the minimum length of Phase~2.1, i.e., the first subphase of phase~2.
     The default value
-     is $2.52\times (p+7)$, where $p$ is the number of estimated parameters,
-     divided by \texttt{nbrNodes}, if multiple processes are used.
+     is $2.52\times (p+7)$, where $p$ is the number of estimated parameters.
+     With \texttt{nbrNodes}~$= m \geq 2$, each iteration in Phase~2 averages
+     $m$ simulations, and the default value is divided by
+     $g = \min(\sqrt{m}, 2)$, while the gain parameter is multiplied by $g$
+     (see Section~\ref{S_multipleProcesses}).
+     A value given for \texttt{n2start} is used as it is.
     The minimum lengths of the subsequent subphases\footnote{These values are
      meant to approximate $(7+p)\times 2^{4(k+2)/3}$.
     With the stepwise gain parameter $a_N$ being halved
@@ -5590,7 +5606,7 @@ It is to be expected that (1.) will be computationally more efficient than (2.)
     The baseline value (see the preceding section\footnote{The value given here
     is the default number of simulation runs in the 4'th subphase.})
     would be \\
-    $(p+7)\times (2.52)^4 / \sfn{nbrNodes}$ \\
+    $(p+7)\times (2.52)^4 / g$, with $g = \min(\sqrt{\sfn{nbrNodes}}, 2)$ \\
     where $p$ is the
     number of estimated parameters (excluding the rate parameters
     estimated by conditioning, if conditional estimation is used).
@@ -5602,7 +5618,10 @@ It is to be expected that (1.) will be computationally more efficient than (2.)
     For $p=20$ parameters, you could use
     \sfn{nsub=1}, \sfn{n2start=4000}, \sfn{firstg=0.01}, \sfn{n3=10000}.
     With multiple processes the value of \sfn{n2start} could be
-    reduced almost proportionately to \sfn{1/nbrNodes}.
+    divided by $g = \min(\sqrt{\sfn{nbrNodes}}, 2)$, i.e., by at most~2;
+    each iteration then averages \sfn{nbrNodes} simulations.
+    Dividing it by \sfn{nbrNodes} itself leaves too few steps
+    for the Robbins-Monro algorithm to converge.
 
     Continue estimation with these algorithmic arguments using \sfn{prevAns},
     further perhaps increasing \sfn{n2start} if necessary.
@@ -6921,14 +6940,32 @@ detectCores()
   of the machine, then there are obvious issues to be dealt with.
 
   There are some examples in the help page for \textsf{siena}.
+\item To run on one computer, it suffices to set \sfn{nbrNodes} in the call of
+  \sfn{siena} to the number of processes, e.g.\ \texttt{nbrNodes = 4}.
+  Since \RS 1.7.0 the simulations then run in threads within the \R process:
+  no further \R processes are started, and the data are not copied.
+  The arguments \sfn{useCluster} and \sfn{initC} are not needed for this.
+  This holds for the Method of Moments, maximum likelihood and
+  \sfn{multi\_siena}.
+
+\item The results with \texttt{nbrNodes} $\geq 2$ are reproducible for a given
+  seed and a given value of \texttt{nbrNodes}, but they differ from those with
+  \texttt{nbrNodes = 1} (and those with other values of \texttt{nbrNodes})
+  within Monte Carlo error, because the random numbers are used in another
+  order.
+
 \item For estimation by Method of Moments (MoM), in Phases 1 and 3
   the simulations are performed in parallel. In Phase~2,
-  multiple (viz., \texttt{nbrNodes} which is an argument
-  given in the call of \sfn{siena}) simulations are done with the same parameters,
+  \texttt{nbrNodes} $= m$ simulations are done with the same parameters,
   and the resulting statistics are averaged for the updating step in the
-  Robbins Monro algorithm. The gain parameter is increased and the
-  number of iterations in Phase~2 reduced to take advantage of
-  the increased accuracy of the update.\\
+  Robbins Monro algorithm. Averaging reduces the noise of a step, but the
+  progress of the algorithm goes with the gain parameter times the number of
+  steps. Therefore the gain parameter is multiplied, and the minimum
+  lengths of the subphases of Phase~2 are divided, by $g = \min(\sqrt{m}, 2)$.
+  (Before \RS 1.7.0, the gain was multiplied by $\sqrt{m}$ and the lengths
+  were divided by $m$; with many processes, e.g.\ $m = 16$, this did not
+  converge.) Phase~2 therefore gains less from multiple processes
+  than Phases~1 and~3.\\
   When using the MoM, decrease in computation time will be somewhat less
   than proportional to the number of processes used, if this number is less than
   (say) 10; larger number of processes will have diminishing proportional
@@ -6936,33 +6973,21 @@ detectCores()
 
 \item For estimation by Maximum Likelihood (ML) and by \sfn{multi\_siena},
   parallelization goes by period; for multi-group data sets, period $\times$
-  group. Therefore, for this type of estimation, the maximum meaningful number
-  of parallel processes is \\ (number of waves -- 1) $\times$ (number of groups).
+  group. For ML with more processes than periods, the extra processes
+  run further chains in the periods, and their results are averaged.
 
-\item The arguments required to run all processes on one computer are fairly
-  simple: in your call to \textsf{siena}, set \sfn{nbrNodes} to the number of
-  processes and \sfn{useCluster} and \sfn{initC} to TRUE.
+\item It is not advisable to use more processes than the computer has cores
+  (see \texttt{detectCores()} above); the overall speed is that of the
+  slowest process.
 
-\item To use more than one machine is more complicated, but it can be done by
-  using, in addition, the \sfn{clusterString} argument.  The computers need to
-  be running incoming \sfn{ssh}.
-\item For machines with exactly the same layout of \R
-  directories on each, simply set \sfn{clusterString} to a character vector of
-  the names of the machines.
-\item For other cases, e.g.\ using Macs alongside Linux,
-  see the documentation for the package \sfn{parallel}.
-
-\item \RS uses sockets for inter-process communication.
-\item On Windows, sub processes are always started using \R scripts. On Linux
-  and Mac there is an option available in \R version 2.14.0 or later via the
-  code interface to \textsf{siena} to ask for the sub processes to be formed by
-  forking. See the help page for details.
-\item Each process needs a copy of the data in memory. If there is insufficient
-  memory available there will be no speed gain as too much time will be spent
-  paging.
-\item In each iteration the main process waits until all the other processes
-  have finished. The overall speed is therefore that of the slowest process, and
-  there should be enough processors to allow them all to run at speed.
+\item To use more than one machine, make a cluster with the
+  package \sfn{parallel}, e.g.\
+  \texttt{cl <- makeCluster(c("machine1", "machine2"))}, and give it to
+  \sfn{siena} in the argument \sfn{cl}. The computers need to
+  be running incoming \sfn{ssh}; see the documentation of the package
+  \sfn{parallel}. The cluster is not stopped by \sfn{siena}, so that it can
+  be used again; stop it with \texttt{stopCluster(cl)}.
+  Each process of such a cluster needs a copy of the data in memory.
 \end{enumerate}
 
 

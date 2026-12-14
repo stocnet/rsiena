@@ -792,6 +792,7 @@ print.sienaAlgorithm <- function(x, ...)
     }
     else
     {
+        if (is.numeric(x$n1)) cat(' Length of phase 1:', x$n1, '\n')
         if (!is.null(x$n2start))cat(' Length of first subphase:', x$n2start, '\n')
         cat(' Starting value of gain parameter:', x$firstg, '\n')
         cat(' Reduction factor for gain parameter:', objectOrNull(x$reduceg), '\n')
