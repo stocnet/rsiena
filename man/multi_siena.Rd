@@ -21,6 +21,7 @@ multi_siena(data, effects,
     priorMu=NULL, priorSigma=NULL, priorDf=NULL, priorKappa=0,
     priorMeanEta=NULL, priorSigEta=NULL,
     priorRatesFromData=2,
+    priorSigmaFromPrewarm=FALSE,
     reductionFactor=0.5,
     saveFreq=100,
     storeScores = FALSE,
@@ -38,7 +39,8 @@ set_algorithm_mcmc(nprewarm=50, nwarm=50, nmain=250,
     initML=FALSE, 
     incidentalBasicRates=FALSE,
     initfgain=0.2, gamma=0.05,
-    adsChains=1, adsGamma=NULL, adsGammaRandom=TRUE)
+    adsChains=1, adsGamma=NULL, adsGammaRandom=TRUE,
+    initialEstimation=c("global", "groups", "none"))
 multi_glue(z1, z2, nwarm2=0)
 }
 \arguments{
@@ -93,6 +95,15 @@ multi_glue(z1, z2, nwarm2=0)
         of estimated rate parameters from initialization phase;
         if the groups have different numbers of periods, 1 is used instead
         (with a warning).}
+  \item{priorSigmaFromPrewarm}{Boolean. If \code{TRUE} (and
+     \code{priorSigma} is \code{NULL}), the prior scale matrix
+     \code{priorSigma} is taken from the pre-warming phase:
+     the average over its iterations of the covariance matrix between the
+     groups of the varying parameters, multiplied by \code{reductionFactor},
+     plus 0.01 for the variances.
+     If \code{priorRatesFromData} is 1 or 2, the rate parameters keep the
+     prior from the data. Needs at least two groups and
+     \code{nprewarm >= 1}; the standard deviations are reported.}
   \item{reductionFactor}{Positive number.
    If \code{priorRatesFromData} = 1 or 2, the prior distribution for the rate
    parameters is the estimated covariance matrix of the estimated rate 
@@ -131,7 +142,16 @@ multi_glue(z1, z2, nwarm2=0)
       performed, but starting at the results provided by \code{prevAns};
       if \code{usePrevOnly=TRUE} but with less than 500 runs in Phase 3,
       then the multi-group estimation will be done only for Phase 3
-      (skipping Phases 1 and 2). }
+      (skipping Phases 1 and 2).\cr
+      \code{prevAns} can also be a list of "sienaFit" objects, one for each
+      group (in the order of the groups in \code{data}), estimated for
+      the groups separately; then \code{initialEstimation = "groups"} is
+      used with these results instead of new groupwise estimations
+      (see \code{initialEstimation}).
+      Effects are matched by dependent variable, short name, type and
+      interaction variables, the rates by dependent variable and period;
+      effects that are not estimated in a result are treated as not
+      estimated in that group.}
   \item{usePrevOnly}{Boolean: see immediately above.}
   \item{prevBayes}{An object of class \code{sienaBayesFit} as returned by 
       function \code{multi_siena}, on which the current function will continue.
@@ -247,6 +267,35 @@ multi_glue(z1, z2, nwarm2=0)
     the value given by \code{adsGamma}; if \code{FALSE}, it is fixed.
     In a comparison (6 groups of 25 actors, 4 chains, 3 seeds) the two gave
     similar results; the random \code{gamma} varied less between seeds.}
+  \item{initialEstimation}{How the starting values are found.\cr
+    \code{"global"} (the default): a method of moments estimation by
+    \code{\link{siena}} for all groups together (or \code{prevAns}),
+    followed by a short estimation for each group of the varying parameters.\cr
+    \code{"groups"}: a method of moments estimation by \code{\link{siena}}
+    for each group separately, of all parameters (or the results in a list
+    given as \code{prevAns}). The non-varying parameters start at the mean
+    of the groupwise estimates; the varying parameters of each group at
+    its own estimate, \code{mu} at their mean and \code{Sigma} at their
+    covariance matrix between the groups (plus 0.01 for the variances).
+    A table of the means and standard deviations between the groups of the
+    groupwise estimates is reported; the estimates and standard errors are
+    in the component \code{groupEstimates} of the result.
+    Effects of variables that are constant within each group (group-level
+    effects, for example \code{egoX} of a group characteristic) cannot be
+    estimated within a group: they are fixed at 0 in the groupwise
+    estimations, and start at the coefficient of the regression of the
+    groupwise density (for behavior: linear shape) estimates on the
+    values of the group-level variables (for a dummy variable: the
+    difference between the mean densities of the two kinds of groups);
+    the densities of the groups are corrected for these.\cr
+    \code{"none"}: no method of moments estimation at all, a purely
+    Bayesian estimation. The parameters start at the initial values in
+    \code{effects} (such as given by \code{\link{make_specification}}),
+    the proposal distributions with standard deviations 0.1
+    (for the rates: 0.1 times the rate); the scale factors and the
+    proposal covariance matrices are adapted during the pre-warming
+    and warming phases, which therefore should not be too short.
+    This is faster to start, but the warming takes longer.}
    \item{z1}{\code{sienaBayes} object.}
    \item{z2}{\code{sienaBayes} object with the same data and model specification
       as \code{z1}.}
@@ -479,7 +528,16 @@ multi_glue(z1, z2, nwarm2=0)
   \item{effectName}{array of names of effects included in the model}
   \item{f$groupNames}{array of names of groups included in the model}
   \item{initialResults}{sienaFit object: result of initial MoM estimation
-  under the assumption of same parameters across groups}
+  under the assumption of same parameters across groups; with
+  \code{initialEstimation} \code{"groups"} or \code{"none"} a list with
+  the starting values (\code{theta}) and \code{requestedEffects}}
+  \item{groupEstimates}{only with \code{initialEstimation = "groups"}:
+    a list with matrices \code{theta} and \code{se} (groups by parameters:
+    the rates by dependent variable and period, then the other effects) of
+    the groupwise estimates and their standard errors (\code{NA} if not
+    estimated in the group), \code{summary}, a data frame with their
+    means and standard deviations between the groups, and (if there are
+    any) \code{groupLevel}, the starting values of the group-level effects}
   \item{ThinParameters}{array of dimensions (\code{nwarm+nmain} iterations
     by groups by parameters): sampled groupwise parameters}
   \item{ThinPosteriorMu}{array of dimensions (\code{nwarm+nmain} iterations

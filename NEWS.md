@@ -94,6 +94,26 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
 
 ## Functionality
 
+  * `interpret_size(..., getChangeStats=TRUE)`: the change statistics and
+    toggle probabilities are given also for the last observation (with the
+    observed values there and the covariates of the last period); the
+    other components are still for the starts of the periods.
+    `RSiena:::getChangeContributions()` has the argument `lastObservation`.
+  * `multi_siena`: `set_algorithm_mcmc(initialEstimation=)` chooses the
+    starting values. `"global"` (the default) as before; `"groups"`:
+    `siena()` for each group separately, the non-varying parameters start
+    at the mean, the varying ones of each group at its own estimate, `mu`
+    and `Sigma` at their mean and covariance matrix between the groups;
+    group-level effects (constant within groups) start at the regression
+    of the groupwise density (linear shape) estimates on them. The means
+    and standard deviations between the groups are reported, and the
+    estimates and standard errors are in `groupEstimates` of the result.
+    `prevAns` can be a list of `siena()` results, one for each group,
+    instead of estimating them. `"none"`: no method of moments estimation,
+    a purely Bayesian estimation from the initial values of the effects.
+  * `multi_siena(priorSigmaFromPrewarm=TRUE)`: the prior scale matrix
+    `priorSigma` from the covariance matrix between the groups of the
+    varying parameters in the pre-warming phase.
   * Faster simulation (C++): about 2.2 to 2.7 times as fast for the method
     of moments and ML on s50, 5.5 to 8.8 times on a network of 300 actors;
     results identical to 1.6.14 without `nbrNodes`.
@@ -161,6 +181,7 @@ Branch `robert`; details in `dev/STATE_robert.md` and `dev/CHANGES_robert.md`.
 
 ## Bug corrections
 
+  * `multi_siena` with `nprewarm=0` made two pre-warming steps (`1:0`).
   * avDeg; sameXTransTrip and related effects with non-integer covariates;
     ML with `lrt = TRUE`; several errors in `multi_siena`; the `thetaBound`
     table marked only large positive parameters; and others listed in

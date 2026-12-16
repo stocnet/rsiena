@@ -19,11 +19,14 @@ set_algorithm_mcmc <- function(nprewarm=50, nwarm=50, nmain=250, nrunMHBatches=2
     initML=FALSE, 
     incidentalBasicRates=FALSE,
 	initfgain=0.2, gamma=0.05,
-	adsChains=1, adsGamma=NULL, adsGammaRandom=TRUE)
+	adsChains=1, adsGamma=NULL, adsGammaRandom=TRUE,
+	initialEstimation=c("global", "groups", "none"))
 # Sets details of mcmc algorithm specification
 {
 	checkWarmMain(nwarm, nmain)
+	initialEstimation <- match.arg(initialEstimation)
 	algo <- list()
+	algo$initialEstimation <- initialEstimation
 	algo$nprewarm <- nprewarm
 	algo$nwarm <- nwarm
 	algo$nmain <- nmain

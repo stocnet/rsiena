@@ -93,8 +93,13 @@
     and \code{meansigmas} (average across waves) are obtained by averaging at the
     variance level and then taking square roots.
     
-    If \code{getChangeStats=TRUE}, the arrays of change statistics 
+    If \code{getChangeStats=TRUE}, the arrays of change statistics
     and toggle probabilities are stored in the created object.
+    They are given for all observation moments, also for the last one;
+    the other components are for the observation moments at the start of
+    the periods only (all but the last).
+    At the last observation the variables have their observed values
+    there, and the changing covariates the values of the last period.
     
     The \code{print} method prints a table of estimates with their 
     \emph{p}-values, the semi-standardized parameter estimates,
@@ -156,7 +161,7 @@ corresponding to the observation moments.
           over waves of \code{sigmas}.}
     \item{- \code{changeStatistics}}{a list of arrays
           (effects by choices by egos)
-          containing, for each observation wave,
+          containing, for each observation wave (including the last),
           the values of the change statistics for making this choice,
           where for one-mode networks the choice is defined by the alters
           with alter=ego referring to 'no change',
@@ -166,7 +171,8 @@ corresponding to the observation moments.
           going down, staying constant, or going up;
           this output is produced only if \code{getChangeStats=TRUE}.}
     \item{- \code{toggleProbabilities}}{an array
-         (egos by choices by waves), where "choices" are as directly above,
+         (egos by choices by waves, including the last wave),
+         where "choices" are as directly above,
          giving the choice probabilities of ego in a ministep,
          when the data are as in this wave;
          this output is produced only if \code{getChangeStats=TRUE}.}

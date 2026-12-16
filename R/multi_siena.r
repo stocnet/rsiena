@@ -20,6 +20,7 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
     priorMu=NULL, priorSigma=NULL, priorDf=NULL, priorKappa=0,
 	priorMeanEta=NULL, priorSigEta=NULL,
     priorRatesFromData=2,
+    priorSigmaFromPrewarm=FALSE,
     reductionFactor=0.5,
     saveFreq=100,
     storeScores = FALSE,
@@ -1113,6 +1114,56 @@ multi_siena <- function(data, effects, control_algo = NULL, control_model = NULL
 			round(z$ThinPosteriorEta[ii,],3), "\nSigma = \n")
 		sienaPrint(round(z$SigmaTemp,digits))
 	}
+	##@setPriorSigmaFromPrewarm internal multi_siena; priorSigma from the
+	## pre-warming phase: the average over its cycles of the covariance
+	## matrix between the groups of the varying parameters, times
+	## reductionFactor (as for the rates; the draws of the groups also vary
+	## by their posterior uncertainty), plus 0.01 on the diagonal. With
+	## priorRatesFromData 1 or 2 the rates keep their prior from the data.
+	setPriorSigmaFromPrewarm <- function(sumCov, n)
+	{
+		if ((n <= 0) || is.null(sumCov))
+		{
+			warning('priorSigmaFromPrewarm needs at least two groups, ',
+				'randomly varying parameters and a pre-warming phase ',
+				'(nprewarm >= 1); priorSigma is not changed.',
+				noBreaks. = TRUE)
+			return(invisible(NULL))
+		}
+		S <- reductionFactor * sumCov / n
+		diag(S) <- diag(S) + 0.01
+		replace <- rep(TRUE, z$p1)
+		if ((z$priorRatesFromData > 0) && !z$incidentalBasicRates)
+		{
+			replace <- z$objectiveInVarying
+		}
+		if (!any(replace))
+		{
+			return(invisible(NULL))
+		}
+		newSigma <- z$priorSigma
+		newSigma[replace, ] <- 0
+		newSigma[, replace] <- 0
+		newSigma[replace, replace] <- S[replace, replace]
+		if (inherits(try(chol(newSigma), silent=TRUE), "try-error"))
+		{
+			warning('The covariance matrix of the pre-warming phase is not ',
+				'positive definite; priorSigma is not changed.',
+				noBreaks. = TRUE)
+			return(invisible(NULL))
+		}
+		z$priorSigma <<- newSigma
+		z$priorSigmaFromPrewarm <<- TRUE
+		sienaMessage('priorSigma from the pre-warming phase (',
+			n, ' cycles); standard deviations:\n')
+		sds <- sqrt(diag(newSigma))
+		if (length(z$effectName) == length(varyingSelection()))
+		{
+			names(sds) <- z$effectName[varyingSelection()]
+		}
+		sienaPrint(round(sds, 3))
+	}
+
 	##@shiftPossible internal multi_siena; whether the joint shift of mu and
 	## the varying parameters of all groups is made
 	shiftPossible <- function()
@@ -1741,13 +1792,53 @@ covtrob <- function(x){
 		effects$test[effects$test] <- FALSE
 	}
 
-	if ((!is.null(prevAns)) & (!inherits(prevAns,'sienaFit')))
+	# how the starting values are found: siena() for all groups together
+	# ("global"), for each group separately ("groups"), or not at all
+	# ("none": the initial values in effects)
+	initialEstimation <- control_mcmc[["initialEstimation", exact=TRUE]]
+	if (is.null(initialEstimation))
+	{
+		initialEstimation <- "global"
+	}
+	initialEstimation <- match.arg(initialEstimation,
+		c("global", "groups", "none"))
+	if ((!is.null(prevAns)) && is.list(prevAns) &&
+		!inherits(prevAns, c('sienaFit', 'sienaBayesFit')))
+	{
+		# a list of results of siena(), one for each group
+		nGroupData <- if (inherits(data, "sienaGroup")) length(data) else 1
+		if ((length(prevAns) != nGroupData) ||
+			!all(vapply(prevAns, inherits, TRUE, what='sienaFit')))
+		{
+			stop('prevAns should be a sienaFit object, or a list of ',
+				nGroupData, ' sienaFit objects, one for each group ',
+				'(in the order of the groups in data).')
+		}
+		if (initialEstimation == "none")
+		{
+			stop('A list of sienaFit objects for prevAns cannot be ',
+				'combined with initialEstimation = "none".')
+		}
+		initialEstimation <- "groups"
+	}
+	else if ((!is.null(prevAns)) & (!inherits(prevAns,'sienaFit')))
 	{
 		if (inherits(prevAns, 'sienaBayesFit'))
 		{
 			warning('Did you mean to use prevBayes instead of prevAns?', noBreaks. = TRUE)
 		}
 		stop('What you used for prevAns is not a sienaFit object')
+	}
+	if ((initialEstimation != "global") && inherits(prevAns, 'sienaFit'))
+	{
+		stop('With initialEstimation = "', initialEstimation, '", prevAns ',
+			'should be NULL or a list of sienaFit objects, one for each group.')
+	}
+	if (priorSigmaFromPrewarm && !is.null(priorSigma))
+	{
+		warning('priorSigma is given; priorSigmaFromPrewarm is not used.',
+			noBreaks. = TRUE)
+		priorSigmaFromPrewarm <- FALSE
 	}
 
 	if (is.null(prevBayes))
@@ -1761,7 +1852,8 @@ covtrob <- function(x){
 						reductionFactor=reductionFactor,
 						prevAns=prevAns, usePrevOnly=usePrevOnly,
 						nbrNodes=nbrNodes,
-						silentstart=silentstart, clusterType=clusterType)
+						silentstart=silentstart, clusterType=clusterType,
+						initialEstimation=initialEstimation)
 #		cat("Initial global model estimates\n")
 #		print(z$initialResults)
 #		flush.console()
@@ -1848,11 +1940,23 @@ covtrob <- function(x){
 		# Pre-warming phase
 		bgain <- initfgain
 		accepts.earlier <- 10
-		for (ii in 1:nprewarm)
+		# (for priorSigmaFromPrewarm) sum of the covariance matrices between
+		# the groups of the varying parameters, at the end of each cycle
+		prewarmCov <- NULL
+		prewarmN <- 0
+		for (ii in seq_len(nprewarm))
 		{
 			MCMCcycle(nrunMH=nrunMHBatches, nSampVar=nSampVarying,
 								nSampCons=nSampConst, nSampRate=nSampRates,
 								bgain=bgain)
+			if (priorSigmaFromPrewarm && (z$nGroup >= 2) && (z$p1 > 0))
+			{
+				Thetas <- bayesGroupParameters(z)[, varyingSelection(),
+					drop=FALSE]
+				prewarmCov <- if (is.null(prewarmCov)) cov(Thetas) else
+					prewarmCov + cov(Thetas)
+				prewarmN <- prewarmN + 1
+			}
 			sienaMessage('Pre-warming step',ii,'(',nprewarm,')\n')
 			accepts <- sum(zm$BayesAcceptances)
 			sienaMessage("Accepts ",sum(accepts),"/",
@@ -1865,6 +1969,10 @@ covtrob <- function(x){
 			flush.console()
 		}
 		sienaMessage('end of pre-warming\n')
+		if (priorSigmaFromPrewarm)
+		{
+			setPriorSigmaFromPrewarm(prewarmCov, prewarmN)
+		}
 		ctime3p<- proc.time()
 		if ((ctime3p-ctime1)[3] > 10)
 		{
@@ -2460,7 +2568,8 @@ initializeBayes <- function(data, effects, algo,
 						priorMeanEta, priorSigEta, priorMu, priorSigma, priorDf, priorKappa,
 						priorRatesFromData, reductionFactor,
 						prevAns, usePrevOnly, nbrNodes,
-						silentstart, clusterType=c("PSOCK", "FORK"))
+						silentstart, clusterType=c("PSOCK", "FORK"),
+						initialEstimation="global")
 {
 	##@precision internal initializeBayes invert z$covtheta
 	## avoiding some inversion problems
@@ -2471,6 +2580,12 @@ initializeBayes <- function(data, effects, algo,
 # Perhaps think of	t(z$dfrac) %*% ginv(z$msfc) %*% z$dfrac
 # But the ...c versions are corrected and have identity rows/columns
 # for fixed parameters. This correction is not to be employed here.
+		# (without a global or groupwise siena(): the precision matrix made
+		# by bayesStartGroups)
+		if (!is.null(z$prec))
+		{
+			return(z$prec)
+		}
 		t(z$dfra) %*% MASS::ginv(z$msf) %*% z$dfra
 	}#end precision in initializeBayes
 
@@ -2709,6 +2824,30 @@ initializeBayes <- function(data, effects, algo,
 		priorRatesFromData <- 0
 	}
 
+	if (ngroups <= 1 && initialEstimation == "groups")
+	{
+		# one group: the groupwise estimate is the global one
+		initialEstimation <- "global"
+		if (is.list(prevAns) && !inherits(prevAns, "sienaFit"))
+		{
+			prevAns <- prevAns[[1]]
+		}
+	}
+	if (initialEstimation != "global")
+	{
+		# starting values without siena() for all groups together:
+		# from siena() for each group separately, or from the initial values
+		startupGlobal <- bayesStartGroups(data, effects, algo,
+			initialEstimation=initialEstimation,
+			prevAnsList=if (is.list(prevAns) &&
+				!inherits(prevAns, "sienaFit")) prevAns else NULL,
+			initgainGlobal=initgainGlobal, nbrNodes=nbrNodes,
+			silentstart=silentstart, clusterType=clusterType)
+		z$groupEstimates <- startupGlobal$groupEstimates
+		prevAns <- NULL
+	}
+	else
+	{
 	# Short specification for initial multigroup model.
 	# initgainGlobal <= 0: no phase 2 (nsub = 0). This branch used to make
 	# an algorithm object that was not used, so that siena() below stopped
@@ -2797,6 +2936,7 @@ initializeBayes <- function(data, effects, algo,
 	}
 	sienaMessage("Initial global estimates\n")
 	sienaPrint(startupGlobal)
+	} # end else (initialEstimation == "global")
 	# (as print.sienaFit returned it)
 	z$initialResults <- startupGlobal
 	if (is.null(z$initialResults$thetaFromFile))
@@ -2806,7 +2946,14 @@ initializeBayes <- function(data, effects, algo,
 	z$initialResults$sf <- NULL
 	z$initialResults$scores <- NULL
 	sienaMessage('\n')
-	effects <- update_theta(effects, startupGlobal)
+	if (inherits(startupGlobal, "sienaFit"))
+	{
+		effects <- update_theta(effects, startupGlobal)
+	}
+	else
+	{
+		effects$initialValue[effects$include] <- startupGlobal$theta
+	}
 	z$initialGlobalEstimates <- effects[effects$include,]
 	sienaMessage("\nmaximum initial global estimate is ",
 		max(abs(startupGlobal$theta), na.rm=TRUE), "\n")
@@ -3137,7 +3284,11 @@ initializeBayes <- function(data, effects, algo,
 		# internally in siena in CalculateDerivative in phase1.r
 		# to prevent a prolonged phase 1 in case of
 		# non-sensitivity for certain parameters.
-		if (sum(!effects[effects$include,"basicRate"]) >= 2)
+		if (initialEstimation != "global")
+		{
+			# (no siena() for the group below)
+		}
+		else if (sum(!effects[effects$include,"basicRate"]) >= 2)
 		{
 			startup1_algo$ddfra <-
 				diag(startupGlobal$dfra)[!effects[effects$include,"basicRate"]]/ngroups
@@ -3176,6 +3327,18 @@ initializeBayes <- function(data, effects, algo,
 			# copies estimated values in startupGlobal to initial values in effects0,
 			# and fixes non-random effects.
 			effects0 <- projectEffects(effects0,effects,startupGlobal,i)
+		}
+		if ((ngroups >= 2) && (initialEstimation != "global"))
+		{
+			# the groupwise estimates (bayesStartGroups) for the varying
+			# parameters, the global values (means of the groups) for the
+			# others
+			startup1 <- bayesGroupStart(startupGlobal, i, use,
+				!effects0$fix[effects0$include])
+			startup1$requestedEffects <- effects0[effects0$include, ]
+		}
+		else if (ngroups >= 2)
+		{
 			sienaMessage("Estimate initial parameters group", i, "\n")
 			# nbrNodes as in the global estimation above; without it this
 			# groupwise step (phase 3 with n3=500 for every group) runs
@@ -3206,9 +3369,15 @@ initializeBayes <- function(data, effects, algo,
 			refRateKeys), i] <- trafo(startup1$theta[rates])
 		# estimate uncertainties for this group:
 
-		covmati <- chol2inv(chol(
-			w*precision(startup1) +
-			((1-w)/ngroups)*prec.PA[use,use,drop=FALSE]))
+		precGroup <- w*precision(startup1) +
+			((1-w)/ngroups)*prec.PA[use,use,drop=FALSE]
+		covmati <- tryCatch(chol2inv(chol(precGroup)),
+			error = function(e)
+			{
+				# (possible without siena() for this group: parameters
+				# without an estimate in the group)
+				chol2inv(chol(precGroup + 0.01*diag(nrow(precGroup))))
+			})
 		# now covmati is the roughly estimated covariance matrix
 		# of the parameter estimate for group i.
 		# Transform this to the trafo scale for the rate parameters:
@@ -3250,6 +3419,13 @@ initializeBayes <- function(data, effects, algo,
 	z$thetaBound <- Inf
 	z <- initializeFRAN(z, algo, data=data, effects=effects,
 				prevAns=prevAns, initC=FALSE)
+	if (!inherits(z$initialResults, "sienaFit"))
+	{
+		# (for siena.table) the numbers of observations, as in the f of a fit
+		z$initialResults$f <- structure(list(),
+			observations=attr(z$f, "observations"))
+	}
+	z$initialEstimation <- initialEstimation
 	z$thetaMat <- initialEstimates
 	z$basicRate <- z$requestedEffects$basicRate
 	z$fix <- z$requestedEffects$fix
@@ -3567,6 +3743,19 @@ initializeBayes <- function(data, effects, algo,
 		z$muTemp <- matrix(meanThetaMat[z$randomParametersInGroup], z$p1, 1)
 	}
 	z$SigmaTemp <- diag(z$p1)
+	if ((initialEstimation == "groups") && (z$nGroup >= 2) && (z$p1 > 0))
+	{
+		# the covariance matrix between the groups of the groupwise
+		# estimates (plus a ridge), as mu is their mean
+		sel <- if (priorRatesFromData < 0) z$varyingGeneralParametersInGroup else
+			z$randomParametersInGroup
+		groupCov <- cov(bayesGroupParameters(z)[, sel, drop=FALSE])
+		diag(groupCov) <- diag(groupCov) + 0.01
+		if (!anyNA(groupCov))
+		{
+			z$SigmaTemp <- groupCov
+		}
+	}
 	z$oneGroup <- oneGroup
 	if (oneGroup)
 	{
@@ -3588,6 +3777,364 @@ initializeBayes <- function(data, effects, algo,
 	z$startingDate <- date()
 	z
 } # end initializeBayes
+
+##@bayesStartGroups used in initializeBayes: starting values without
+## siena() for all groups together. initialEstimation "groups": siena() for
+## each group separately (or the results in prevAnsList); the non-varying
+## parameters start at the mean over the groups, the varying ones of each
+## group at its own estimate (bayesGroupStart), mu at the mean and Sigma at
+## the covariance matrix between the groups. Group-level effects (of a
+## covariate that is constant within each group; their change statistics
+## are proportional to those of the density or linear shape effect) cannot
+## be estimated within a group: they are fixed at 0 there, and start at the
+## coefficient of the regression of the groups' density (linear shape)
+## estimates on the value of the effect relative to the density (for a
+## dummy variable: the difference in the mean density); the density
+## estimates of the groups are corrected for these. initialEstimation
+## "none": the initial values of the effects object, and proposal standard
+## deviations of 0.1 (for the rates 0.1 times the rate), adapted during the
+## warming phase.
+## Returns a list that takes the place of the global siena() result.
+bayesStartGroups <- function(data, effects, algo, initialEstimation,
+	prevAnsList=NULL, initgainGlobal=0.1, nbrNodes=1, silentstart=TRUE,
+	clusterType="PSOCK")
+{
+	ngroups <- length(data)
+	reqEff <- effects[effects$include, ]
+	pp <- nrow(reqEff)
+	rates <- reqEff$basicRate
+	objective <- !rates
+	theta0 <- reqEff$initialValue
+	surrogate0 <- list(requestedEffects=reqEff, theta=theta0)
+	oPS <- attr(effects, "onePeriodSde")
+	if (is.null(oPS)) {oPS <- FALSE}
+	startup_model <- set_model_saom(modelType = algo$modelType,
+		behModelType = algo$behModelType, MaxDegree=algo$MaxDegree,
+		Offset=algo$universalOffset)
+	startup_algo <- set_algorithm_saom(n3=500,
+		nsub=if (initgainGlobal <= 0) 0 else 2, cond=FALSE,
+		firstg=initgainGlobal, seed=algo$randomSeed)
+	startup_out <- set_output_saom(lessMem = TRUE)
+	# estimates by group and global position (NA: not estimated)
+	thetaG <- matrix(NA_real_, ngroups, pp)
+	seG <- matrix(NA_real_, ngroups, pp)
+	shiftG <- matrix(NA_real_, ngroups, pp)
+	groupPrec <- vector("list", ngroups)
+	uses <- vector("list", ngroups)
+	if (initialEstimation == "groups")
+	{
+		sienaMessage("Estimate initial parameters for each group separately\n")
+	}
+	for (i in 1:ngroups)
+	{
+		use <- objective | (reqEff$group == i)
+		uses[[i]] <- use
+		effs <- make_specification(data[[i]], nintn=numberIntn(effects),
+			behNintn=numberBehIntn(effects), onePeriodSde=oPS)
+		effs <- projectEffects(effs, effects, surrogate0, i)
+		incl <- which(effs$include)
+		if (length(incl) != sum(use))
+		{
+			stop("The model specification for group ", i, " could not be ",
+				"made from effects (", length(incl), " instead of ", sum(use),
+				" effects); use initialEstimation = \"global\".")
+		}
+		# all parameters that are estimated in the model (projectEffects
+		# fixed the non-varying ones)
+		nonRate <- incl[!effs$basicRate[incl]]
+		effs$fix[nonRate] <- reqEff$fix[objective]
+		if (initialEstimation == "none")
+		{
+			thetaG[i, use] <- theta0[use]
+			groupPrec[[i]] <- defaultBayesPrecision(theta0[use], rates[use])
+			next
+		}
+		sh <- groupLevelShifts(data[[i]], effs)
+		shiftG[i, use] <- sh
+		if (is.null(prevAnsList))
+		{
+			# group-level effects cannot be estimated within the group
+			glev <- !is.na(sh) & !effs$fix[incl]
+			if (any(glev))
+			{
+				effs$fix[incl[glev]] <- TRUE
+				effs$initialValue[incl[glev]] <- 0
+			}
+			sienaMessage("Group", i, "\n")
+			fit <- siena(data=data[[i]], effects=effs,
+				control_model=startup_model, control_algo=startup_algo,
+				control_out=startup_out, thetaBound=Inf, batch=TRUE,
+				silent=silentstart, nbrNodes=nbrNodes, clusterType=clusterType)
+		}
+		else
+		{
+			fit <- prevAnsList[[i]]
+		}
+		al <- alignGroupFit(fit, effs[incl, ])
+		large <- objective[use] & !is.na(al$theta) & (abs(al$theta) > 40)
+		if (any(large))
+		{
+			message("Group ", i, ": the estimates of ",
+				paste(effs$effectName[incl][large], collapse=", "),
+				" are larger than 40 and are not used.")
+			al$theta[large] <- NA
+			al$se[large] <- NA
+			al$prec[large, ] <- 0
+			al$prec[, large] <- 0
+		}
+		thetaG[i, use] <- al$theta
+		seG[i, use] <- al$se
+		groupPrec[[i]] <- al$prec
+	}
+	theta <- theta0
+	glevCoef <- rep(NA_real_, pp)
+	glevSE <- rep(NA_real_, pp)
+	groupEstimates <- NULL
+	if (initialEstimation == "groups")
+	{
+		# the groupwise estimates as they are (before the correction for
+		# the group-level effects below)
+		groupEstimates <- bayesGroupEstimatesTable(data, reqEff, thetaG, seG)
+		# group-level effects: estimated in no group, group-level in all
+		glevel <- objective & apply(is.na(thetaG), 2, all) &
+			apply(!is.na(shiftG), 2, all)
+		for (v in unique(reqEff$name[glevel]))
+		{
+			base <- which(objective & (reqEff$name == v) & (reqEff$type == "eval") &
+				(reqEff$shortName %in% c("density", "linear")))
+			ks <- which(glevel & (reqEff$name == v))
+			if (length(base) != 1)
+			{
+				next
+			}
+			y <- thetaG[, base]
+			ok <- !is.na(y)
+			X <- cbind(1, shiftG[ok, ks, drop=FALSE])
+			if (sum(ok) < 2)
+			{
+				next
+			}
+			reg <- stats::lm.fit(X, y[ok])
+			b <- reg$coefficients[-1]
+			b[is.na(b)] <- 0
+			glevCoef[ks] <- b
+			dfres <- sum(ok) - reg$rank
+			if (dfres > 0)
+			{
+				s2 <- sum(reg$residuals^2) / dfres
+				V <- tryCatch(s2 * chol2inv(chol(crossprod(X))),
+					error = function(e) NULL)
+				if (!is.null(V))
+				{
+					glevSE[ks] <- sqrt(diag(V)[-1])
+				}
+			}
+			# the density (linear shape) of the groups without the
+			# group-level effects
+			thetaG[, base] <- thetaG[, base] -
+				drop(shiftG[, ks, drop=FALSE] %*% b)
+			sienaMessage("Starting values of group-level effects for ", v,
+				" from the regression of the groups' ", reqEff$shortName[base],
+				" estimates:\n")
+			sienaPrint(stats::setNames(round(b, 4), reqEff$effectName[ks]))
+		}
+		# the global values: the rates of each group, the means of the groups
+		for (k in which(objective))
+		{
+			if (any(!is.na(thetaG[, k])))
+			{
+				theta[k] <- mean(thetaG[, k], na.rm=TRUE)
+			}
+			else if (!is.na(glevCoef[k]))
+			{
+				theta[k] <- glevCoef[k]
+			}
+		}
+		for (k in which(rates))
+		{
+			g <- reqEff$group[k]
+			if (!is.na(thetaG[g, k]))
+			{
+				theta[k] <- thetaG[g, k]
+			}
+		}
+	}
+	# the precision of the global estimate: the sum of those of the groups
+	prec <- matrix(0, pp, pp)
+	for (i in 1:ngroups)
+	{
+		prec[uses[[i]], uses[[i]]] <- prec[uses[[i]], uses[[i]]] + groupPrec[[i]]
+	}
+	noPrec <- !(diag(prec) > 0)
+	noPrec[is.na(noPrec)] <- TRUE
+	if (any(noPrec))
+	{
+		pr <- ifelse(is.na(glevSE) | !(glevSE > 0), 1, 1/glevSE^2)
+		prec[noPrec, ] <- 0
+		prec[, noPrec] <- 0
+		diag(prec)[noPrec] <- pr[noPrec]
+	}
+	groupTheta <- lapply(1:ngroups, function(i) thetaG[i, uses[[i]]])
+	if (any(!is.na(glevCoef)))
+	{
+		groupEstimates$groupLevel <- stats::setNames(glevCoef[!is.na(glevCoef)],
+			paste0(reqEff$name, ": ", reqEff$effectName)[!is.na(glevCoef)])
+	}
+	reqEff$initialValue <- theta
+	list(requestedEffects=reqEff, theta=theta, pp=pp, fixed=reqEff$fix,
+		prec=prec, covtheta=MASS::ginv(prec), groupTheta=groupTheta,
+		groupPrec=groupPrec, groupEstimates=groupEstimates,
+		thetaFromFile=FALSE, initialEstimation=initialEstimation)
+}
+
+##@defaultBayesPrecision used in bayesStartGroups: precision for proposal
+## standard deviations 0.1 for the non-rate parameters and 0.1 times the
+## rate for the rates (0.1 for the log rates)
+defaultBayesPrecision <- function(theta, isRate)
+{
+	sds <- ifelse(isRate, 0.1 * pmax(abs(theta), 0.1), 0.1)
+	diag(1/sds^2, nrow=length(theta))
+}
+
+##@groupLevelShifts used in bayesStartGroups: for the included effects of
+## effs (one group), the ratio of the change statistics to those of the
+## density (network) or linear shape (behavior) effect of the same dependent
+## variable if this ratio is the same for all changes and periods (a
+## group-level effect, not identified within the group), else NA.
+groupLevelShifts <- function(dat, effs)
+{
+	inc <- effs[effs$include, ]
+	shifts <- rep(NA_real_, nrow(inc))
+	cc <- tryCatch(getChangeContributions(dat, effs), error=function(e) NULL)
+	if (is.null(cc))
+	{
+		return(shifts)
+	}
+	depNames <- names(dat$depvars)
+	isContrib <- (inc$type == "eval") &
+		(inc$netType %in% c("oneMode", "bipartite", "behavior"))
+	rowsOrd <- unlist(lapply(depNames, function(v) which(isContrib & (inc$name == v))))
+	if (length(rowsOrd) != length(cc[[1]][[1]]))
+	{
+		return(shifts)
+	}
+	values <- lapply(seq_along(rowsOrd), function(e)
+		unlist(lapply(cc[[1]], function(per) unlist(per[[e]]))))
+	for (v in depNames)
+	{
+		mine <- which(inc$name[rowsOrd] == v)
+		base <- mine[inc$shortName[rowsOrd[mine]] %in% c("density", "linear")]
+		if (length(base) != 1)
+		{
+			next
+		}
+		xb <- values[[base]]
+		for (e in setdiff(mine, base))
+		{
+			xk <- values[[e]]
+			ok <- is.finite(xb) & is.finite(xk)
+			nz <- ok & (xb != 0)
+			if (!any(nz) || any(xk[ok & (xb == 0)] != 0))
+			{
+				next
+			}
+			r <- xk[nz] / xb[nz]
+			if (max(abs(r - r[1])) <= 1e-8 * max(1, abs(r[1])))
+			{
+				shifts[rowsOrd[e]] <- r[1]
+			}
+		}
+	}
+	shifts
+}
+
+##@alignGroupFit used in bayesStartGroups: estimates, standard errors and
+## precision matrix of a siena() result for one group, for the effects of
+## target (the included effects of the group's specification); NA (0 in the
+## precision matrix) for effects that are not estimated in fit.
+alignGroupFit <- function(fit, target)
+{
+	keyOf <- function(e) make.unique(paste(e$name, e$shortName, e$type,
+		e$interaction1, e$interaction2,
+		ifelse(e$basicRate, e$period, ""), sep="|"))
+	fe <- fit$requestedEffects
+	m <- match(keyOf(target), keyOf(fe))
+	n <- nrow(target)
+	ok <- !is.na(m)
+	ok[ok] <- !fe$fix[m[ok]]
+	theta <- rep(NA_real_, n)
+	se <- rep(NA_real_, n)
+	prec <- matrix(0, n, n)
+	theta[ok] <- fit$theta[m[ok]]
+	if (!is.null(fit$covtheta) && any(ok))
+	{
+		cv <- as.matrix(fit$covtheta)[m[ok], m[ok], drop=FALSE]
+		se[ok] <- sqrt(pmax(diag(cv), 0))
+		if (all(is.finite(cv)))
+		{
+			prec[ok, ok] <- MASS::ginv(cv)
+		}
+	}
+	list(theta=theta, se=se, prec=prec)
+}
+
+##@bayesGroupEstimatesTable used in bayesStartGroups: the groupwise
+## estimates and standard errors (groups by parameters: the rates by
+## dependent variable and period, then the other effects), and a message
+## with their means and standard deviations between the groups
+bayesGroupEstimatesTable <- function(data, reqEff, thetaG, seG)
+{
+	rates <- reqEff$basicRate
+	rateKeys <- paste(reqEff$name, reqEff$period)
+	keys <- unique(rateKeys[rates])
+	ngroups <- nrow(thetaG)
+	theta <- matrix(NA_real_, ngroups, length(keys))
+	se <- theta
+	for (i in 1:ngroups)
+	{
+		mine <- which(rates & (reqEff$group == i))
+		theta[i, match(rateKeys[mine], keys)] <- thetaG[i, mine]
+		se[i, match(rateKeys[mine], keys)] <- seG[i, mine]
+	}
+	rateNames <- vapply(keys, function(k)
+		{
+			r <- which(rates & (rateKeys == k))[1]
+			paste0(reqEff$name[r], ": rate period ", reqEff$period[r])
+		}, "", USE.NAMES=FALSE)
+	objNames <- paste0(reqEff$name[!rates], ": ", reqEff$effectName[!rates])
+	theta <- cbind(theta, thetaG[, !rates, drop=FALSE])
+	se <- cbind(se, seG[, !rates, drop=FALSE])
+	groupNames <- names(data)
+	if (is.null(groupNames))
+	{
+		groupNames <- paste("group", 1:ngroups)
+	}
+	dimnames(theta) <- list(groupNames, c(rateNames, objNames))
+	dimnames(se) <- dimnames(theta)
+	n <- colSums(!is.na(theta))
+	means <- colMeans(theta, na.rm=TRUE)
+	sds <- apply(theta, 2, function(x) if (sum(!is.na(x)) >= 2)
+		stats::sd(x, na.rm=TRUE) else NA_real_)
+	means[n == 0] <- NA
+	summ <- data.frame(mean=round(means, 3), sd=round(sds, 3), groups=n,
+		row.names=colnames(theta))
+	sienaMessage("\nGroupwise estimates: mean and standard deviation",
+		"between the groups\n")
+	sienaPrint(summ)
+	list(theta=theta, se=se, summary=summ)
+}
+
+##@bayesGroupStart used in initializeBayes: the starting values of group i
+## (positions use of the global parameters): the groupwise estimates for
+## the varying parameters, the global values for the others
+bayesGroupStart <- function(startupGlobal, i, use, varying)
+{
+	th <- startupGlobal$theta[use]
+	own <- startupGlobal$groupTheta[[i]]
+	sel <- varying & !is.na(own)
+	th[sel] <- own[sel]
+	list(theta=th, prec=startupGlobal$groupPrec[[i]])
+}
 
 ##@projectEffects used in initializeBayes to project model specification
 # modified version of update_theta

@@ -73,7 +73,10 @@ sienaRI <- function(data, ans=NULL, theta=NULL, effects=NULL,
 	{
 		stop("interpret_size does not work for models containing interaction effects")
 	}
-	contributions <- getChangeContributions(data = data, effects = effects)
+	# with getChangeStats also for the last observation (see
+	# expectedRelativeImportance)
+	contributions <- getChangeContributions(data = data, effects = effects,
+		lastObservation = getChangeStats)
 	# contributions[[1]] is periods by effects by actors by actors
 	RI <- expectedRelativeImportance(conts = contributions,
 		effects = effects, theta = fullTheta, thedata=data,
@@ -107,7 +110,12 @@ interpret_size.sienaFit <- function(x, data, getChangeStats=FALSE, ...)
 }
 
 ##@getChangeContributions. Use as RSiena:::getChangeContributions
-getChangeContributions <- function(data, effects)
+## The change contributions at the start of each period, by group, period,
+## effect, ego (a vector over the alters, or over down, no change, up for
+## behavior). lastObservation: one more element per group, for the last
+## observation (the observed values at that observation, the covariates of
+## the last period); no period starts there, so there is no simulation.
+getChangeContributions <- function(data, effects, lastObservation = FALSE)
 {
 	# How to check for settings without algorithm? Is it relevant?
     setup <- sienaSetupForCpp(data, effects,
@@ -121,15 +129,21 @@ getChangeContributions <- function(data, effects)
                  setup$pData, setup$pModel, setup$myeffects,
                  parallelrun = FALSE,
                  returnActorStatistics = FALSE,
-                 returnStaticChangeContributions = TRUE)
+                 returnStaticChangeContributions =
+                     if (isTRUE(lastObservation)) 2L else 1L)
     ans
 }
 
 expectedRelativeImportance <- function(conts, effects, theta, thedata=NULL,
-	getChangeStatistics=FALSE, effectNames = NULL)
+	getChangeStatistics=FALSE, effectNames = NULL,
+	lastObservation = getChangeStatistics)
 {
 	rms <- function(xx){sqrt((1/dim(xx)[2])*rowSums(xx^2,na.rm=TRUE))}
-	periods <- length(conts[[1]])
+	# conts has the contributions at the start of each period, and with
+	# lastObservation also at the last observation; the latter are used only
+	# for the change statistics and toggle probabilities
+	nwaves <- length(conts[[1]])
+	periods <- nwaves - lastObservation
 	effects <- effects[effects$include == TRUE,]
 	noRate <- effects$type != "rate"
 	effects <- effects[noRate,]
@@ -222,13 +236,13 @@ expectedRelativeImportance <- function(conts, effects, theta, thedata=NULL,
 			sigmas <- matrix(NA, sum(currentDepEffs), periods)
 			if (networkTypes[eff] == "behavior")
 			{
-				toggleProbabilities <- array(0, dim=c(actors, 3, periods))
+				toggleProbabilities <- array(0, dim=c(actors, 3, nwaves))
 			}
 			else
 			{
-				toggleProbabilities <- array(0, dim=c(actors, choices, periods))
+				toggleProbabilities <- array(0, dim=c(actors, choices, nwaves))
 			}
-			for(w in 1:periods)
+			for(w in 1:nwaves)
 			{
 				currentDepEffectContributions <- conts[[1]][[w]][currentDepEffs]
 				if (networkTypes[eff] == "bipartite")
@@ -292,6 +306,12 @@ expectedRelativeImportance <- function(conts, effects, theta, thedata=NULL,
 				# The function "entropy" uses the property that non-choices
 				# have probability NA; 
 				# this leads to NA values also for "toggleProbabilities".
+				if (w > periods)
+				{
+					# the last observation: only change statistics and
+					# toggle probabilities (no period starts here)
+					next
+				}
 				entropy_vector <- unlist(lapply(distributions,
 						function(x){entropy(x[1,])}))
 				## If one wishes in the following another measure than the

@@ -133,6 +133,30 @@ StatisticCalculator::StatisticCalculator(const Data * pData,
 	this->calculateStatistics();
 }
 
+/**
+ * Constructor for the change contributions at another observation than the
+ * start of the period: predictorObservation gives the values of the
+ * variables (pState must be the state of that observation), period the
+ * covariates. Used for the last observation, with period the last period.
+ */
+StatisticCalculator::StatisticCalculator(const Data * pData,
+		const Model * pModel, State * pState, int period,
+		bool returnActorStatistics, bool returnStaticChangeContributions,
+		int predictorObservation)
+{
+	this->lpData = pData;
+	this->lpModel = pModel;
+	this->lpState = pState;
+	this->lperiod = period;
+	this->lpredictorObservation = predictorObservation;
+	this->lpPredictorState = new State();
+	this->lpStateLessMissingsEtc = new State();
+	this->lneedActorStatistics = returnActorStatistics;
+	this->lcountStaticChangeContributions = returnStaticChangeContributions;
+
+	this->calculateStatistics();
+}
+
 template<typename T, typename A> // type and allocator
 static void clear_vector_of_array_pointers(vector<T*, A>& v)
 {
@@ -323,6 +347,25 @@ double StatisticCalculator::settingDistance(LongitudinalData * pData,
 
 void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData * pNetworkData)
 {
+	if (this->lpredictorObservation >= 0)
+	{
+		// The state at observation lpredictorObservation (the last one):
+		// the observed network without the missing ties of that observation,
+		// for the predictor as well as for the current network.
+		int obs = this->lpredictorObservation;
+		this->lpPredictorState->pNetwork(pNetworkData->name(),
+			pNetworkData->pNetworkLessMissing(obs));
+		const Network * pObserved = this->lpState->pNetwork(pNetworkData->name());
+		if (pNetworkData->pMissingTieNetwork(obs)->tieCount() == 0)
+		{
+			this->lpStateLessMissingsEtc->pNetwork(pNetworkData->name(), pObserved);
+			return;
+		}
+		Network * pLess = pObserved->clone();
+		subtractNetwork(pLess, pNetworkData->pMissingTieNetwork(obs));
+		this->lpStateLessMissingsEtc->pNetwork(pNetworkData->name(), pLess);
+		return;
+	}
 	const Network * pPredictor = pNetworkData->pNetworkLessMissing(this->lperiod);
 	this->lpPredictorState->pNetwork(pNetworkData->name(), pPredictor);
 
@@ -373,6 +416,9 @@ void StatisticCalculator::calculateStatisticsInitNetwork(NetworkLongitudinalData
 void StatisticCalculator::calculateStatistics()
 {
 	const vector<LongitudinalData *> & rVariables = this->lpData->rDependentVariableData();
+	// the observation of the values at the start
+	int startObservation = (this->lpredictorObservation >= 0) ?
+		this->lpredictorObservation : this->lperiod;
 
 	// set up the predictor and currentLessMissingsEtc states of these variables
 	for (unsigned i = 0; i < rVariables.size(); i++)
@@ -389,12 +435,12 @@ void StatisticCalculator::calculateStatistics()
 		{
 			// create a copy of the start of the period and zero any values missing
 			// at (either end?) start of period
-			const int * values = pBehaviorData->valuesLessMissingStarts(this->lperiod);
+			const int * values = pBehaviorData->valuesLessMissingStarts(startObservation);
 			this->lpPredictorState->behaviorValues(pBehaviorData->name(), values);
 		}
 		else if (pContinuousData)
 		{
-			const double * values = pContinuousData->valuesLessMissingStarts(this->lperiod);
+			const double * values = pContinuousData->valuesLessMissingStarts(startObservation);
 			this->lpPredictorState->continuousValues(pContinuousData->name(), values);
 		}
 		else

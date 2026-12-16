@@ -16,6 +16,7 @@
 
 
 #include <vector>
+#include <algorithm>
 #include <memory>
 #include <cstring>
 #include <R_ext/Random.h>
@@ -732,8 +733,12 @@ SEXP getTargetActorStatistics(SEXP dataptr, SEXP modelptr, SEXP effectslist, SEX
 }
 
 
-SEXP getTargetsChangeContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP PARALLELRUN)
+SEXP getTargetsChangeContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST, SEXP PARALLELRUN,
+	bool lastObservation)
 {
+	// lastObservation: one more element per group, for the last observation
+	// (the state at that observation, the covariates of the last period)
+	int extra = lastObservation ? 1 : 0;
 	vector<Data *> * pGroupData = (vector<Data *> *) R_ExternalPtrAddr(DATAPTR);
 	Model * pModel = (Model *) R_ExternalPtrAddr(MODELPTR);
 
@@ -749,8 +754,9 @@ SEXP getTargetsChangeContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST
 
 	for (size_t group = 0; group < nGroups; group++)
 	{
-		SET_VECTOR_ELT(altStats, group, Rf_allocVector(VECSXP, (*pGroupData)[group]->observationCount()-1));
-		for (int p = 0; p < (*pGroupData)[group]->observationCount()-1; p++)
+		SET_VECTOR_ELT(altStats, group, Rf_allocVector(VECSXP,
+			(*pGroupData)[group]->observationCount() - 1 + extra));
+		for (int p = 0; p < (*pGroupData)[group]->observationCount() - 1 + extra; p++)
 		{
 			SET_VECTOR_ELT(VECTOR_ELT(altStats, group), p, Rf_allocVector(VECSXP, objEffects));
 		}
@@ -760,10 +766,14 @@ SEXP getTargetsChangeContributions(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST
 	{
 		Data * pData = (*pGroupData)[group];
 
-		for (int period = 0; period < pData->observationCount() - 1; period++)
+		int lastPeriod = pData->observationCount() - 2;
+		for (int period = 0; period <= lastPeriod + extra; period++)
 		{
 			State State (pData, period);
-			StatisticCalculator calculator(pData, pModel, &State, period, false, true);
+			// (for the last observation: the covariates of the last period)
+			StatisticCalculator calculator(pData, pModel, &State,
+				std::min(period, lastPeriod), false, true,
+				(period > lastPeriod) ? period : -1);
 			vector<vector<double *>> changeContributions;
 			getChangeContributionStatistics(EFFECTSLIST, &calculator, &changeContributions);
 			int actors = pData->rDependentVariableData()[0]->n();
@@ -845,7 +855,8 @@ SEXP getTargets(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 	// select alternative result type
 	int returnActorStatistics = sexp_to_int(RETURNACTORSTATISTICS, 0);
 	int returnStaticChangeContributions = sexp_to_int(RETURNSTATICCHANGECONTRIBUTIONS, 0);
-	if (returnActorStatistics + returnStaticChangeContributions >= 2)
+	// returnStaticChangeContributions 2: also for the last observation
+	if (returnActorStatistics && returnStaticChangeContributions)
 	{
 		Rf_error("returnActorStatistics and returnStaticChangeContributions are mutually exclusive");
 	}
@@ -853,7 +864,8 @@ SEXP getTargets(SEXP DATAPTR, SEXP MODELPTR, SEXP EFFECTSLIST,
 		return getTargetActorStatistics(DATAPTR, MODELPTR, EFFECTSLIST, PARALLELRUN);
 	}
 	if (returnStaticChangeContributions) {
-		return getTargetsChangeContributions(DATAPTR, MODELPTR, EFFECTSLIST, PARALLELRUN);
+		return getTargetsChangeContributions(DATAPTR, MODELPTR, EFFECTSLIST, PARALLELRUN,
+			returnStaticChangeContributions >= 2);
 	}
 
 	/* get hold of the data vector */

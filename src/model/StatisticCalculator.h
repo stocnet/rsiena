@@ -63,6 +63,10 @@ public:
 	StatisticCalculator(const Data * pData,
 		const Model * pModel, State * pState,
 		int period, bool returnActorStatistics, bool returnStaticChangeContributions);
+	StatisticCalculator(const Data * pData,
+		const Model * pModel, State * pState,
+		int period, bool returnActorStatistics, bool returnStaticChangeContributions,
+		int predictorObservation);
 	virtual ~StatisticCalculator();
 
 	double statistic(EffectInfo * pEffectInfo) const;
@@ -104,6 +108,12 @@ private:
 
 	// The period of the evolution we are interested in
 	int lperiod {};
+
+	// The observation that gives the values of the variables at the start
+	// (the predictor state); -1: observation lperiod. The last observation
+	// (with lperiod the last period, for its covariates) gives the change
+	// contributions at the end of the last period (interpret_size).
+	int lpredictorObservation {-1};
 
 	// indicates whether actor statistics are needed
 	bool lneedActorStatistics {};
